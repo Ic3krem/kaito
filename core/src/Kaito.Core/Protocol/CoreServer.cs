@@ -6,6 +6,7 @@ using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Kaito.Core.Agents;
 using Kaito.Core.Calendar;
 using Kaito.Core.Settings;
 using Kaito.Core.Storage;
@@ -30,6 +31,7 @@ public sealed class CoreServer : IAsyncDisposable
     readonly SettingsStore _settings;
     readonly TaskStore _tasks;
     readonly CalendarService _calendar;
+    readonly KeyStore _keys;
     readonly string _coreJson;
     readonly TcpListener _listener = new(IPAddress.Loopback, 0);
     readonly ConcurrentDictionary<Client, byte> _clients = new();
@@ -44,11 +46,12 @@ public sealed class CoreServer : IAsyncDisposable
     volatile string _limits = "[]";
     int _disposed;
 
-    public CoreServer(SettingsStore settings, TaskStore tasks, CalendarService calendar, string coreJsonPath)
+    public CoreServer(SettingsStore settings, TaskStore tasks, CalendarService calendar, KeyStore keys, string coreJsonPath)
     {
         _settings = settings;
         _tasks = tasks;
         _calendar = calendar;
+        _keys = keys;
         _coreJson = coreJsonPath;
         Token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
         _tokenBytes = Encoding.UTF8.GetBytes(Token);
@@ -63,6 +66,7 @@ public sealed class CoreServer : IAsyncDisposable
         _settings.AiChanged += OnAiChanged;
         _tasks.Changed += OnTasksChanged;
         _calendar.Changed += OnCalendarChanged;
+        _keys.Changed += OnKeysChanged;
         JsonFile.Write(_coreJson, new CoreInfo(LocalEndpoint.Port, Token, Environment.ProcessId, DateTimeOffset.UtcNow),
             KaitoJson.Default.CoreInfo);
         _accept = AcceptLoop();
@@ -74,6 +78,7 @@ public sealed class CoreServer : IAsyncDisposable
         _settings.AiChanged -= OnAiChanged;
         _tasks.Changed -= OnTasksChanged;
         _calendar.Changed -= OnCalendarChanged;
+        _keys.Changed -= OnKeysChanged;
         _stop.Cancel();
         _listener.Stop();
         foreach (var c in _clients.Keys) c.Ws.Abort();
@@ -89,6 +94,18 @@ public sealed class CoreServer : IAsyncDisposable
     {
         var next = _calendar.Next();
         Broadcast(Event("calendar.changed", w => { w.WritePropertyName("next"); WriteEvent(w, next); }));
+    }
+
+    void OnKeysChanged()
+    {
+        try { Broadcast(Event("keys.changed", WriteKeys)); } catch (IOException) { }
+    }
+
+    void WriteKeys(Utf8JsonWriter w)
+    {
+        w.WriteStartObject("keys");
+        foreach (var (p, set) in _keys.Status()) w.WriteBoolean(p, set);
+        w.WriteEndObject();
     }
 
     void Broadcast(byte[] msg, bool uiOnly = false)
@@ -329,6 +346,14 @@ public sealed class CoreServer : IAsyncDisposable
                 case "calendar.next":
                     var next = _calendar.Next();
                     return Ok(id, w => { w.WritePropertyName("event"); WriteEvent(w, next); });
+                case "keys.status":
+                    return Ok(id, WriteKeys);
+                case "keys.set":
+                    _keys.Set(Str(data, "provider", true)!, Str(data, "value", true)!);
+                    return Ok(id, WriteKeys);
+                case "keys.remove":
+                    _keys.Remove(Str(data, "provider", true)!);
+                    return Ok(id, WriteKeys);
                 case "ai.limits":
                     return Ok(id, w => { w.WritePropertyName("limits"); w.WriteRawValue(_limits); });
                 case "ai.limits.publish":

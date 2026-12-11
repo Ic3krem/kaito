@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
+using Kaito.Core.Agents;
 using Kaito.Core.Calendar;
 using Kaito.Core.Protocol;
 using Kaito.Core.Settings;
@@ -13,6 +14,7 @@ namespace Kaito.Core.Tests;
 public sealed class CoreServerTests : IAsyncLifetime
 {
     readonly TempDir _dir = new();
+    readonly MemSecrets _secrets = new();
     CoreServer _server = null!;
 
     public Task InitializeAsync()
@@ -21,6 +23,7 @@ public sealed class CoreServerTests : IAsyncLifetime
             new SettingsStore(_dir.File("settings.json")),
             new TaskStore(_dir.File("tasks.json"), TimeProvider.System),
             new CalendarService(_dir.File("calendar.json"), TimeProvider.System, new NoSecrets(), new HttpClient(), (_, _) => null),
+            new KeyStore(_secrets),
             _dir.File("core.json"));
         _server.Start();
         return Task.CompletedTask;
@@ -283,6 +286,27 @@ public sealed class CoreServerTests : IAsyncLifetime
     {
         await using var c = await TestClient.Connect(_server);
         Assert.Equal("bad_request", (await c.Ask("hello", """{"role":"admin"}""")).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task Keys_set_reply_and_event_have_no_value()
+    {
+        await using var a = await TestClient.Connect(_server);
+        await using var b = await TestClient.Connect(_server);
+        await b.Ask("hello");
+        var set = await a.Ask("keys.set", """{"provider":"openrouter","value":"sk-or-TOPSECRET"}""");
+        Assert.True(set.GetProperty("ok").GetBoolean());
+        Assert.DoesNotContain("TOPSECRET", set.GetRawText());
+        Assert.True(set.GetProperty("data").GetProperty("keys").GetProperty("openrouter").GetBoolean());
+        var ev = await b.Next(m => m.GetProperty("type").GetString() == "event" && m.GetProperty("name").GetString() == "keys.changed");
+        Assert.DoesNotContain("TOPSECRET", ev.GetRawText());
+        Assert.True(ev.GetProperty("data").GetProperty("keys").GetProperty("openrouter").GetBoolean());
+        Assert.Equal("sk-or-TOPSECRET", _secrets.Items["Kaito/key/openrouter"]);
+
+        Assert.True((await a.Ask("keys.status")).GetProperty("data").GetProperty("keys").GetProperty("openrouter").GetBoolean());
+        await a.Ask("keys.remove", """{"provider":"openrouter"}""");
+        Assert.False((await a.Ask("keys.status")).GetProperty("data").GetProperty("keys").GetProperty("openrouter").GetBoolean());
+        Assert.Equal("bad_request", (await a.Ask("keys.set", """{"provider":"aws","value":"x"}""")).GetProperty("error").GetString());
     }
 
     [Fact]
