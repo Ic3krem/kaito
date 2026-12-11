@@ -6,7 +6,7 @@ export { RpcError };
 
 const folderOk = p => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 
-export async function handle(type, data = {}, { store, approvals }) {
+export async function handle(type, data = {}, { store, approvals, orchestrator }) {
   switch (type) {
     case 'projects.list': return { projects: store.projects.list() };
     case 'projects.save': return { project: store.projects.save(data) };
@@ -23,6 +23,10 @@ export async function handle(type, data = {}, { store, approvals }) {
       const reason = !project ? 'project_missing' : !folderOk(project.folder) ? 'folder_missing' : null;
       return { chat, project: project ?? null, events: store.chats.read(data.chatId), readonly: !!reason, ...(reason ? { reason } : {}) };
     }
+    case 'chat.send': return await orchestrator.send(data.chatId, data.text);
+    case 'chat.cancel': orchestrator.cancel(data.chatId); return {};
+    case 'chat.setBrain': return { brain: orchestrator.setBrain(data.chatId, data.brain) };
+    case 'chat.running': return { running: orchestrator.running() };
     case 'approval.list': return { approvals: approvals.list() };
     case 'approval.answer':
       if (typeof data.allow !== 'boolean') throw new RpcError('bad_request');
