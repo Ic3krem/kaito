@@ -38,6 +38,23 @@ static class Messages
         w.WriteEndObject();
     });
 
+    /// <summary>A request relayed to kaito-agents: same envelope minus the token.</summary>
+    public static byte[] Forward(string id, string type, JsonElement data) => Write(w =>
+    {
+        Head(w, type);
+        w.WriteString("id", id);
+        w.WriteStartObject("data");
+        Props(data)(w);
+        w.WriteEndObject();
+    });
+
+    /// <summary>Copies an object's properties into the object being written; anything else writes nothing.</summary>
+    public static Action<Utf8JsonWriter> Props(JsonElement obj) => w =>
+    {
+        if (obj.ValueKind != JsonValueKind.Object) return;
+        foreach (var p in obj.EnumerateObject()) p.WriteTo(w);
+    };
+
     public static void WriteTask(Utf8JsonWriter w, TaskItem t)
     {
         w.WriteStartObject();

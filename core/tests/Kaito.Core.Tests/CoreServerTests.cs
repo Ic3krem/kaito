@@ -158,6 +158,133 @@ public sealed class CoreServerTests : IAsyncLifetime
         Assert.Equal("bad_request", (await c.Ask("ai.limits.publish", """{"items":5}""")).GetProperty("error").GetString());
     }
 
+    static async Task<TestClient> Agents(CoreServer s)
+    {
+        var a = await TestClient.Connect(s);
+        Assert.True((await a.Ask("hello", """{"role":"agents"}""")).GetProperty("ok").GetBoolean());
+        return a;
+    }
+
+    static Func<JsonElement, bool> OfType(string type) => m => m.GetProperty("type").GetString() == type;
+
+    [Fact]
+    public async Task Relay_forwards_chat_request_and_routes_reply_to_sender()
+    {
+        await using var agents = await Agents(_server);
+        await using var ui = await TestClient.Connect(_server);
+        var uiId = await ui.Send("chat.send", """{"chatId":"c1","text":"hi"}""");
+
+        var fwd = await agents.Next(OfType("chat.send"));
+        Assert.Equal("hi", fwd.GetProperty("data").GetProperty("text").GetString());
+        Assert.False(fwd.TryGetProperty("token", out _));
+        var rid = fwd.GetProperty("id").GetString()!;
+
+        var ack = await agents.Ask("relay.reply", $$$"""{"to":"{{{rid}}}","ok":true,"body":{"runId":"x1"}}""");
+        Assert.True(ack.GetProperty("ok").GetBoolean());
+        var reply = await ui.Next(m => OfType("reply")(m) && m.GetProperty("id").GetString() == uiId);
+        Assert.True(reply.GetProperty("ok").GetBoolean());
+        Assert.Equal("x1", reply.GetProperty("data").GetProperty("runId").GetString());
+
+        // a reply is delivered once
+        Assert.Equal("not_found", (await agents.Ask("relay.reply", $$"""{"to":"{{rid}}","ok":true}""")).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task Relay_error_reply_reaches_sender()
+    {
+        await using var agents = await Agents(_server);
+        await using var ui = await TestClient.Connect(_server);
+        var uiId = await ui.Send("projects.remove", """{"id":"p9"}""");
+        var rid = (await agents.Next(OfType("projects.remove"))).GetProperty("id").GetString();
+        await agents.Ask("relay.reply", $$"""{"to":"{{rid}}","ok":false,"error":"not_found"}""");
+        var reply = await ui.Next(m => OfType("reply")(m) && m.GetProperty("id").GetString() == uiId);
+        Assert.Equal("not_found", reply.GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task Relay_without_agents_client_returns_ai_off()
+    {
+        await using var ui = await TestClient.Connect(_server);
+        foreach (var t in new[] { "chat.send", "agents.list", "projects.list", "approval.answer" })
+            Assert.Equal("ai_off", (await ui.Ask(t)).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task Agents_disconnect_fails_pending_with_ai_off()
+    {
+        var agents = await Agents(_server);
+        await using var ui = await TestClient.Connect(_server);
+        var uiId = await ui.Send("chat.list", """{"projectId":"p1"}""");
+        await agents.Next(OfType("chat.list"));
+        await agents.DisposeAsync();
+        var reply = await ui.Next(m => OfType("reply")(m) && m.GetProperty("id").GetString() == uiId);
+        Assert.Equal("ai_off", reply.GetProperty("error").GetString());
+        Assert.Equal("ai_off", (await ui.Ask("chat.list")).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task Relay_event_from_agents_broadcasts_to_ui_only()
+    {
+        await using var agents = await Agents(_server);
+        await using var ui = await TestClient.Connect(_server);
+        await ui.Ask("hello");
+        Assert.True((await agents.Ask("relay.event", """{"name":"chat.delta","data":{"chatId":"c1","text":"a"}}""")).GetProperty("ok").GetBoolean());
+        var ev = await ui.Next(OfType("event"));
+        Assert.Equal("chat.delta", ev.GetProperty("name").GetString());
+        Assert.Equal("a", ev.GetProperty("data").GetProperty("text").GetString());
+
+        // ordering probe: the first event the agents client sees must be this one, not chat.delta
+        await ui.Ask("ai.limits.refresh", """{"id":null}""");
+        Assert.Equal("ai.limits.refreshRequested", (await agents.Next(OfType("event"))).GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task Relay_event_over_64kb_is_delivered()
+    {
+        await using var agents = await Agents(_server);
+        await using var ui = await TestClient.Connect(_server);
+        await ui.Ask("hello");
+        var text = new string('x', 100 * 1024);
+        Assert.True((await agents.Ask("relay.event", $$$"""{"name":"chat.step","data":{"text":"{{{text}}}"}}""")).GetProperty("ok").GetBoolean());
+        Assert.Equal(text.Length, (await ui.Next(OfType("event"))).GetProperty("data").GetProperty("text").GetString()!.Length);
+    }
+
+    [Fact]
+    public async Task Agents_role_cannot_be_target_of_relay_from_itself()
+    {
+        await using var agents = await Agents(_server);
+        Assert.Equal("bad_request", (await agents.Ask("chat.send", """{"text":"loop"}""")).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task Ui_client_cannot_send_relay_reply_or_event()
+    {
+        await using var agents = await Agents(_server);
+        await using var ui = await TestClient.Connect(_server);
+        await ui.Send("chat.list");
+        var rid = (await agents.Next(OfType("chat.list"))).GetProperty("id").GetString();
+        Assert.Equal("bad_request", (await ui.Ask("relay.reply", $$"""{"to":"{{rid}}","ok":true}""")).GetProperty("error").GetString());
+        Assert.Equal("bad_request", (await ui.Ask("relay.event", """{"name":"chat.done","data":{}}""")).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task Second_agents_hello_replaces_first()
+    {
+        await using var first = await Agents(_server);
+        await using var second = await Agents(_server);
+        await using var ui = await TestClient.Connect(_server);
+        await ui.Send("agents.list");
+        Assert.Equal("agents.list", (await second.Next(OfType("agents.list"))).GetProperty("type").GetString());
+        Assert.Equal("bad_request", (await first.Ask("relay.event", """{"name":"chat.done","data":{}}""")).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task Hello_unknown_role_is_bad_request()
+    {
+        await using var c = await TestClient.Connect(_server);
+        Assert.Equal("bad_request", (await c.Ask("hello", """{"role":"admin"}""")).GetProperty("error").GetString());
+    }
+
     [Fact]
     public async Task UnknownType_RepliesUnknownType()
     {
@@ -230,9 +357,16 @@ public sealed class CoreServerTests : IAsyncLifetime
 
         public async Task<JsonElement> Ask(string type, string data = "{}", string? token = null)
         {
+            var id = await Send(type, data, token);
+            return await Next(m => m.GetProperty("type").GetString() == "reply" && m.GetProperty("id").GetString() == id);
+        }
+
+        /// <summary>Sends without waiting for the reply; returns the request id.</summary>
+        public async Task<string> Send(string type, string data = "{}", string? token = null)
+        {
             var id = "c" + Interlocked.Increment(ref _id);
             await SendRaw($$"""{"v":1,"type":"{{type}}","id":"{{id}}","token":"{{token ?? _token}}","data":{{data}}}""");
-            return await Next(m => m.GetProperty("type").GetString() == "reply" && m.GetProperty("id").GetString() == id);
+            return id;
         }
 
         public Task SendRaw(string json) =>

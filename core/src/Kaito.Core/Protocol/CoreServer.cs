@@ -24,7 +24,7 @@ public sealed class CoreServer : IAsyncDisposable
 {
     public const string Version = "0.1.0";
     const int MaxHeader = 8 * 1024;
-    const int MaxMessage = 64 * 1024;
+    const int MaxMessage = 1024 * 1024; // relayed step cards carry up to 64 KB of text, more once JSON-escaped
     static readonly TimeSpan HandshakeTimeout = TimeSpan.FromSeconds(5);
 
     readonly SettingsStore _settings;
@@ -36,6 +36,10 @@ public sealed class CoreServer : IAsyncDisposable
     readonly CancellationTokenSource _stop = new();
     readonly byte[] _tokenBytes;
     Task _accept = Task.CompletedTask;
+    // relayed requests waiting for kaito-agents: relay id -> who asked
+    readonly ConcurrentDictionary<string, Pending> _pending = new();
+    volatile Client? _agents;
+    int _relaySeq;
     // AI limits as kaito-agents last published them (raw items array, relayed as is: core does not read the AI tools itself)
     volatile string _limits = "[]";
     int _disposed;
@@ -87,9 +91,10 @@ public sealed class CoreServer : IAsyncDisposable
         Broadcast(Event("calendar.changed", w => { w.WritePropertyName("next"); WriteEvent(w, next); }));
     }
 
-    void Broadcast(byte[] msg)
+    void Broadcast(byte[] msg, bool uiOnly = false)
     {
-        foreach (var c in _clients.Keys) _ = c.SendAsync(msg);
+        foreach (var c in _clients.Keys)
+            if (!(uiOnly && c.IsAgents)) _ = c.SendAsync(msg);
     }
 
     async Task AcceptLoop()
@@ -132,6 +137,7 @@ public sealed class CoreServer : IAsyncDisposable
             if (client is not null)
             {
                 _clients.TryRemove(client, out _);
+                if (client.IsAgents) AgentsGone(client);
                 client.Ws.Dispose();
             }
         }
@@ -182,7 +188,7 @@ public sealed class CoreServer : IAsyncDisposable
 
     async Task ReceiveLoop(Client c)
     {
-        var buf = new byte[MaxMessage];
+        var buf = new byte[16 * 1024]; // grows on demand up to MaxMessage
         while (c.Ws.State == WebSocketState.Open)
         {
             var n = 0;
@@ -191,8 +197,12 @@ public sealed class CoreServer : IAsyncDisposable
             {
                 if (n == buf.Length)
                 {
-                    await c.Ws.CloseAsync(WebSocketCloseStatus.MessageTooBig, null, _stop.Token);
-                    return;
+                    if (buf.Length == MaxMessage)
+                    {
+                        await c.Ws.CloseAsync(WebSocketCloseStatus.MessageTooBig, null, _stop.Token);
+                        return;
+                    }
+                    Array.Resize(ref buf, Math.Min(buf.Length * 2, MaxMessage));
                 }
                 r = await c.Ws.ReceiveAsync(buf.AsMemory(n), _stop.Token);
                 n += r.Count;
@@ -222,11 +232,35 @@ public sealed class CoreServer : IAsyncDisposable
                 || !root.TryGetProperty("type", out var typeEl) || typeEl.ValueKind != JsonValueKind.String)
                 return Error(id, "bad_request");
             var data = root.TryGetProperty("data", out var d) ? d : default;
+            var type = typeEl.GetString()!;
+            if (IsRelayed(type)) return Relay(client, id, type, data);
 
-            switch (typeEl.GetString())
+            switch (type)
             {
                 case "hello":
+                    switch (Str(data, "role", false))
+                    {
+                        case null or "ui": break;
+                        case "agents": client.IsAgents = true; _agents = client; break; // newest wins
+                        default: return Error(id, "bad_request");
+                    }
                     return Ok(id, w => { w.WriteBoolean("ai", _settings.AiEnabled); w.WriteString("version", Version); });
+                case "relay.reply":
+                    if (!client.IsAgents) return Error(id, "bad_request");
+                    var to = Str(data, "to", true)!;
+                    var ok = Bool(data, "ok");
+                    var body = data.TryGetProperty("body", out var b) ? b : default;
+                    var code = ok ? null : Str(data, "error", true);
+                    if (ok && body.ValueKind is not (JsonValueKind.Object or JsonValueKind.Undefined or JsonValueKind.Null)) return Error(id, "bad_request");
+                    if (!_pending.TryGetValue(to, out var p) || p.Agents != client || !_pending.TryRemove(to, out _)) return Error(id, "not_found");
+                    _ = p.Ui.SendAsync(ok ? Ok(p.Id, Props(body)) : Error(p.Id, code!));
+                    return Ok(id, null);
+                case "relay.event":
+                    if (!client.IsAgents || client != _agents) return Error(id, "bad_request");
+                    var name = Str(data, "name", true)!;
+                    if (!data.TryGetProperty("data", out var evData) || evData.ValueKind != JsonValueKind.Object) return Error(id, "bad_request");
+                    Broadcast(Event(name, Props(evData)), uiOnly: true);
+                    return Ok(id, null);
                 case "settings.setAi":
                     _settings.SetAiEnabled(Bool(data, "on"));
                     return Ok(id, w => w.WriteBoolean("ai", _settings.AiEnabled));
@@ -318,6 +352,32 @@ public sealed class CoreServer : IAsyncDisposable
         catch (IOException) { return Error(id, "storage"); } // Credential Manager or disk refused the write
     }
 
+    static bool IsRelayed(string type) =>
+        type.StartsWith("chat.", StringComparison.Ordinal) || type.StartsWith("agents.", StringComparison.Ordinal) ||
+        type.StartsWith("projects.", StringComparison.Ordinal) || type.StartsWith("approval.", StringComparison.Ordinal);
+
+    /// <summary>Forwards a UI request to kaito-agents; its relay.reply is routed back to the sender.</summary>
+    byte[]? Relay(Client from, string? id, string type, JsonElement data)
+    {
+        if (from.IsAgents) return Error(id, "bad_request");
+        if (_agents is not { } agents) return Error(id, "ai_off");
+        var rid = "r" + Interlocked.Increment(ref _relaySeq);
+        _pending[rid] = new Pending(from, id, agents);
+        // agents may have dropped between the read above and the add: AgentsGone already ran, so answer here
+        if (agents.Ws.State != WebSocketState.Open && _pending.TryRemove(rid, out _)) return Error(id, "ai_off");
+        _ = agents.SendAsync(Forward(rid, type, data));
+        return null;
+    }
+
+    void AgentsGone(Client agents)
+    {
+        Interlocked.CompareExchange(ref _agents, null, agents);
+        foreach (var (rid, p) in _pending)
+            if (p.Agents == agents && _pending.TryRemove(rid, out _)) _ = p.Ui.SendAsync(Error(p.Id, "ai_off"));
+    }
+
+    sealed record Pending(Client Ui, string? Id, Client Agents);
+
     async Task SignInReply(Client c, string? id, string provider)
     {
         byte[] reply;
@@ -343,6 +403,7 @@ public sealed class CoreServer : IAsyncDisposable
     {
         readonly SemaphoreSlim _send = new(1, 1);
         public WebSocket Ws { get; } = ws;
+        public volatile bool IsAgents;
 
         public async Task SendAsync(byte[] msg)
         {
