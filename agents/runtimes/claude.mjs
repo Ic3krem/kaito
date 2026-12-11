@@ -1,33 +1,12 @@
 // Claude runtime over the Claude Agent SDK: as an agent (Claude Code tools in the project folder) or as the brain
 // (read tools + the kaito hand-off tools from an in-process MCP server).
-import path from 'node:path';
 import { z } from 'zod';
 import { RpcError } from '../store.mjs';
+import { classify, READ_TOOLS } from './classify.mjs';
 
-const READ_TOOLS = ['Read', 'Grep', 'Glob'];
+export { classify };
+
 const WRITE_TOOLS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Bash'];
-const INSTALL = /\b(npm|pnpm|yarn|pip|pip3|cargo|dotnet|winget|choco)\s+(i|install|add)\b/;
-const GIT = /\bgit\s+(push|commit|reset|rebase)\b/;
-
-const outside = (p, cwd) => {
-  if (typeof p !== 'string' || !p) return false;
-  const rel = path.relative(cwd, path.resolve(cwd, p));
-  return rel.startsWith('..') || path.isAbsolute(rel);
-};
-
-/** Approval class of one tool call, or null when it never needs asking. */
-export function classify(name, input, cwd) {
-  if (name.startsWith('mcp__kaito__')) return null;
-  const p = input?.file_path ?? input?.notebook_path ?? input?.path;
-  if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(name)) return outside(p, cwd) ? 'outside' : 'edit';
-  if (READ_TOOLS.includes(name)) return outside(p, cwd) ? 'outside' : null;
-  if (name === 'WebFetch' || name === 'WebSearch') return 'network';
-  if (name === 'Bash') {
-    const cmd = String(input?.command ?? '');
-    return INSTALL.test(cmd) ? 'install' : GIT.test(cmd) ? 'git' : 'command';
-  }
-  return 'command';
-}
 
 // ponytail: covers the flat schemas our hand-off tools use (string, number, boolean, string[]); extend if a tool needs nesting.
 function zodShape(schema) {

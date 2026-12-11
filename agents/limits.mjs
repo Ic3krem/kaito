@@ -2,11 +2,12 @@
 // Each reader returns one item: { id, name, plan, status: 'ok'|'off'|'error', note, source, at, bars: [{ label, pct, resets }] }
 // (at and resets in Unix ms; resets null when unknown).
 // A missing or failed source is 'off'/'error' with a note, never 0%. Tokens and CSRF values stay in memory for one request.
-import { spawn, execFile } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import https from 'node:https';
+import { openCodexRpc } from './runtimes/codex-rpc.mjs';
 
 const TIMEOUT = 30e3;
 const item = (id, name, extra) => ({ id, name, plan: '', status: 'off', note: '', source: '', at: Date.now(), bars: [], ...extra });
@@ -73,33 +74,17 @@ export function codexItem(account, limits) {
 export async function readCodex() {
   const exe = which('codex');
   if (!exe) return item('codex', 'Codex', { note: 'Codex is not installed.' });
-  const p = spawn(exe, ['-s', 'read-only', '-a', 'never', 'app-server'], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
-  const waiting = new Map();
-  let buf = '';
-  p.stdout.on('data', d => {
-    buf += d;
-    for (let i; (i = buf.indexOf('\n')) >= 0;) {
-      const line = buf.slice(0, i); buf = buf.slice(i + 1);
-      try { const m = JSON.parse(line); if (m.id != null && waiting.has(m.id)) waiting.get(m.id)(m); } catch {}
-    }
-  });
-  const exited = new Promise((_, no) => { p.on('error', no); p.on('exit', () => no(new Error('codex exited'))); });
-  const timer = new Promise((_, no) => setTimeout(() => no(new Error('timed out')), TIMEOUT));
-  let n = 0;
-  const call = (method, params = {}) => Promise.race([exited, timer, new Promise((ok, no) => {
-    const id = ++n;
-    waiting.set(id, m => m.error ? no(new Error(m.error.message || 'error')) : ok(m.result));
-    p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
-  })]);
+  const rpc = openCodexRpc({ exe, args: ['-s', 'read-only', '-a', 'never', 'app-server'], timeout: TIMEOUT });
+  const call = (m, params) => rpc.call(m, params);
   try {
     await call('initialize', { clientInfo: { name: 'kaito', version: '0.1.0' } });
-    p.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'initialized' }) + '\n');
+    rpc.notify('initialized');
     const account = await call('account/read');
     if (!account?.account) return item('codex', 'Codex', { source: 'Codex', note: 'Not signed in. Open Codex and sign in.' });
     return codexItem(account, await call('account/rateLimits/read'));
   } catch (e) {
     return item('codex', 'Codex', { status: 'error', source: 'Codex app-server', note: `Could not read limits (${e.message}).` });
-  } finally { p.kill(); }
+  } finally { rpc.close(); }
 }
 
 // ---------- Antigravity (Gemini): the agy CLI's own /usage slash command (no model turn, no tokens) ----------
