@@ -120,7 +120,7 @@ impl Dev {
             }
             A::Menu => n.key(crate::notch::Key::MenuKey, now),
             A::Approval => {
-                i.s.apps.push(App { who: "Builder".into(), cmd: CMDS[self.ci % CMDS.len()].into() });
+                i.s.apps.push(App { who: "Builder".into(), cmd: CMDS[self.ci % CMDS.len()].into(), ..Default::default() });
                 self.ci += 1;
                 if let Some(b) = i.s.agents.get_mut(1) { b.t = "waiting on you".into(); }
                 if matches!(n.state(), State::Bump | State::Rest) { n.set(State::Pill, now); }

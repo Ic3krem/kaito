@@ -2,7 +2,7 @@
 //! Layout numbers come from the original HTML prototype (head 36, panes 104, foot 6+26+13+10, radii 12/22).
 use super::eyes::EyePose;
 use super::kit::{self, circle, font, inset, rect, rgba, rrect, text, text_center, text_right, white, width, W};
-use super::sample::{mmss, Battery, Meet, Music, State, Toast, Track};
+use super::sample::{mmss, Agent, App, Battery, Meet, Music, State, Toast, Track};
 use crate::calendar::{self as cal, CalEvent};
 use crate::lyrics::{self, Lyrics, Query};
 use crate::signals::{MediaCmd, MediaSession, NowPlaying, Signal};
@@ -87,6 +87,9 @@ pub struct Island {
     cal: Option<Vec<CalEvent>>,
     meet_skip: Option<String>,
     pub cal_err: bool,
+    /// Chats with a run in kaito-agents (chat ids), and when the user last tried to switch AI off over them.
+    runs: Vec<String>,
+    ai_off_ask: Option<u64>,
     fade: [f32; 3],
     hits: RefCell<Vec<(RectF, Hit)>>,
 }
@@ -95,7 +98,7 @@ impl Island {
     pub fn sample() -> Self {
         Island {
             s: State::sample(), tab: Tab::Today, ai: true, ask: TextInput::new(500), add: TextInput::new(500), add_open: false,
-            focus: None, clock: String::new(), live: None, core_out: Vec::new(), limits: Vec::new(), media_live: false, battery_live: false, np: None, sessions: Vec::new(), hot: None, cover: None, media_out: Vec::new(), lyrics_pref: None, lyrics_out: Vec::new(), pref_out: None, lyrics: None, lyrics_asked: String::new(), lyrics_view: false, sent_until: 0, cal: None, meet_skip: None, cal_err: false, fade: [0.0; 3], hits: RefCell::new(Vec::new()),
+            focus: None, clock: String::new(), live: None, core_out: Vec::new(), limits: Vec::new(), media_live: false, battery_live: false, np: None, sessions: Vec::new(), hot: None, cover: None, media_out: Vec::new(), lyrics_pref: None, lyrics_out: Vec::new(), pref_out: None, lyrics: None, lyrics_asked: String::new(), lyrics_view: false, sent_until: 0, cal: None, meet_skip: None, cal_err: false, runs: Vec::new(), ai_off_ask: None, fade: [0.0; 3], hits: RefCell::new(Vec::new()),
         }
     }
 
@@ -104,6 +107,13 @@ impl Island {
     /// applyAI()
     pub fn set_ai(&mut self, on: bool) {
         self.ai = on;
+        if !on {
+            // kaito-agents denies what was pending and stops its runs when AI goes off
+            self.s.apps.retain(|a| a.id.is_none());
+            for a in &mut self.s.agents { a.busy = false; }
+            self.runs.clear();
+            self.ai_off_ask = None;
+        }
         if !on && matches!(self.tab, Tab::Agents | Tab::Approvals) { self.tab = Tab::Today; }
     }
 
@@ -150,6 +160,10 @@ impl Island {
         }
         match s.agents.iter().filter(|a| a.busy).count() {
             0 => line(TopKind::None, self.clock.clone()),
+            1 if self.live == Some(true) => {
+                let a = s.agents.iter().find(|a| a.busy).unwrap();
+                line(TopKind::None, format!("{}: {}", a.n, a.t))
+            }
             n => line(TopKind::None, format!("{n} agents working")),
         }
     }
@@ -338,6 +352,12 @@ impl Island {
                 if self.media_live { self.media_out.push(MediaCmd::SetVolume(self.s.vol)); }
                 Action::None
             }
+            Hit::Allow | Hit::Deny if s.apps.first().is_some_and(|a| a.id.is_some()) => {
+                let a = s.apps.remove(0);
+                self.core_out.push(("approval.answer".into(), serde_json::json!({ "id": a.id, "allow": h == Hit::Allow })));
+                if self.s.apps.is_empty() { self.tab = Tab::Today; }
+                Action::Relayout
+            }
             Hit::Allow | Hit::Deny => {
                 if !s.apps.is_empty() { s.apps.remove(0); }
                 if let Some(a) = s.agents.get_mut(1) { a.t = if h == Hit::Allow { "running tests" } else { "replanning" }.into(); }
@@ -480,8 +500,81 @@ impl Island {
         if self.live == Some(true) { self.core_out.push(("ai.limits.refresh".into(), serde_json::json!({ "id": id }))); }
     }
 
-    pub fn request_ai(&mut self, on: bool) {
+    /// The AI switch. Switching off while chats run first asks (a toast); a second switch-off within 10 s stops them.
+    pub fn request_ai_at(&mut self, on: bool, now: u64) {
+        if !on && self.live == Some(true) && !self.runs.is_empty() && !self.ai_off_ask.is_some_and(|t| now.saturating_sub(t) < 10_000) {
+            self.ai_off_ask = Some(now);
+            let n = self.runs.len();
+            // ponytail: a toast instead of a dialog; the menu switch springs back on its next refresh
+            self.toast(TopKind::Low, &format!("Stop {n} running chat{}? Switch AI off again", if n > 1 { "s" } else { "" }), 10_000, None, now);
+            return;
+        }
+        self.ai_off_ask = None;
         if self.live == Some(true) { self.core_out.push(("settings.setAi".into(), serde_json::json!({"on": on}))); } else { self.set_ai(on); }
+    }
+
+    pub fn running_chats(&self) -> usize { self.runs.len() }
+
+    /// approval.request from kaito-agents. True: wake the notch.
+    pub fn apply_approval(&mut self, r: &serde_json::Value) -> bool {
+        let Some(id) = r["id"].as_str() else { return false };
+        if self.s.apps.iter().any(|a| a.id.as_deref() == Some(id)) { return false; }
+        let str_of = |k: &str| r[k].as_str().unwrap_or_default().to_string();
+        self.s.apps.push(App { who: str_of("agent"), cmd: str_of("detail"), id: Some(id.into()), cls: str_of("cls") });
+        true
+    }
+
+    /// approval.cleared: answered here, in the chat window, or denied by a cancel.
+    pub fn clear_approval(&mut self, id: &str) {
+        self.s.apps.retain(|a| a.id.as_deref() != Some(id));
+        if self.s.apps.is_empty() && self.tab == Tab::Approvals { self.tab = Tab::Today; }
+    }
+
+    /// An approval.list reply (on connect): the live queue becomes exactly that list.
+    pub fn set_approvals(&mut self, list: &serde_json::Value) {
+        self.s.apps.retain(|a| a.id.is_none());
+        for r in list.as_array().into_iter().flatten() { self.apply_approval(r); }
+    }
+
+    /// chat.step: the agent's row (Agents tab, menu jobs, pill) follows its step.
+    pub fn apply_step(&mut self, st: &serde_json::Value) {
+        let (Some(name), Some(status)) = (st["agent"].as_str(), st["status"].as_str()) else { return };
+        if let Some(chat) = st["chatId"].as_str() { if !self.runs.iter().any(|c| c == chat) { self.runs.push(chat.into()); } }
+        let i = match self.s.agents.iter().position(|a| a.n == name) {
+            Some(i) => i,
+            None => {
+                const COLORS: [u32; 5] = [0xc9a6ff, 0x3ee08f, 0x6fb5ff, 0xffb020, 0xff7ab8];
+                let c = COLORS[name.bytes().map(u32::from).sum::<u32>() as usize % COLORS.len()];
+                self.s.agents.push(Agent { n: name.into(), c, t: String::new(), m: String::new(), busy: false });
+                self.s.agents.len() - 1
+            }
+        };
+        let a = &mut self.s.agents[i];
+        if let Some(m) = st["model"].as_str() { a.m = m.into(); }
+        let short = |s: &str| s.lines().next().unwrap_or_default().chars().take(40).collect::<String>();
+        match status {
+            "running" => {
+                a.busy = true;
+                if let Some(t) = st["task"].as_str() { a.t = short(t); } else if let Some(t) = st["tool"].as_str() { a.t = format!("using {t}"); }
+            }
+            other => { a.busy = false; a.t = match other { "done" => "done", "failed" => "failed", _ => "stopped" }.into(); }
+        }
+    }
+
+    /// chat.done. True when it raised a toast that should wake the pill (your own Stop shows nothing).
+    pub fn apply_done(&mut self, d: &serde_json::Value, now: u64) -> bool {
+        if let Some(chat) = d["chatId"].as_str() { self.runs.retain(|c| c != chat); }
+        if d["ok"].as_bool() == Some(true) { return self.toast(TopKind::Done, "Kaito finished", 3000, None, now); }
+        let why = match d["error"].as_str().unwrap_or("error") {
+            "cancelled" => return false,
+            "needs_key" => "needs a key",
+            "needs_signin" => "sign-in needed",
+            "not_installed" => "tool not installed",
+            "unreachable" => "can't reach the model",
+            "folder_missing" => "project folder missing",
+            other => other,
+        }.to_string();
+        self.toast(TopKind::Low, &format!("Kaito stopped: {why}"), 4000, None, now)
     }
 
     /// A calendar.range reply. `wall` = Unix ms now.
@@ -1142,7 +1235,7 @@ impl Island {
         let bw = if side { 0.0 } else { 96.0 + 12.0 };
         let aw = RectF { x: c.x, y: c.y, w: c.w - bw, h: c.h };
         let n = self.s.apps.len();
-        let y = self.lab(cv, aw, &format!("{} wants to run", app.who), &if n > 1 { format!("1 of {n}") } else { String::new() });
+        let y = self.lab(cv, aw, &format!("{} wants to {}", app.who, app.verb()), &if n > 1 { format!("1 of {n}") } else { String::new() });
         let code = RectF { x: c.x + 10.0, y: y + 2.0, w: aw.w - 20.0, h: 26.0 };
         rrect(cv, code, 6.0, rgba(0, 0.25));
         text(cv, &app.cmd, code.x + 7.0, code.y + 13.0, &font(W::Mono, 11.5), white(0.85), code.w - 14.0);

@@ -25,7 +25,7 @@ fn top_line_priority_matches_artifact() {
     i.s.meet = Some(Meet { title: "Standup".into(), left_s: 299, join: None, id: None });
     let t = i.top_line(0);
     assert_eq!((t.text.as_str(), t.act.as_deref()), ("Standup in 4:59", Some("Join")));
-    i.s.apps.push(kaito_notch::ui::sample::App { who: "Builder".into(), cmd: "rm -rf build/".into() });
+    i.s.apps.push(kaito_notch::ui::sample::App { who: "Builder".into(), cmd: "rm -rf build/".into(), ..Default::default() });
     assert_eq!(i.top_line(0).text, "Builder needs you");
     i.s.toast = Some(Toast { kind: TopKind::Vol, text: "70%".into(), act: None, until: 10_000 });
     assert_eq!(i.top_line(0).kind, TopKind::Vol);
@@ -68,11 +68,11 @@ fn ai_off_hides_agent_tabs() {
 }
 
 #[test]
-fn quick_add_placeholder_until_agents_exist() {
+fn tell_kaito_with_ai_quick_add_without() {
     let mut i = island();
-    // AI on, but agents wait for the AI layer (AGENTS_READY): Tell Kaito is Quick add
-    assert_eq!(i.ask_placeholder(), "Quick add: task, reminder or event…");
-    assert_eq!(i.tabs(), vec![Tab::Today, Tab::Music]);
+    // AI on (v2: kaito-agents runs agents): Tell Kaito, Agents and Approvals tabs
+    assert_eq!(i.ask_placeholder(), "Tell Kaito what to do…   Ctrl+Alt+K");
+    assert_eq!(i.tabs(), vec![Tab::Today, Tab::Agents, Tab::Music, Tab::Approvals]);
     i.set_ai(false);
     assert_eq!(i.ask_placeholder(), "Quick add: task, reminder or event…");
 }
@@ -509,4 +509,109 @@ fn drop_shots() {
         i.paint(s.canvas(), n.island_geo(), n.edge(), n.open_h(), n.pill_w(), EyePose::default(), t);
         std::fs::write(out.join(format!("{name}.png")), s.image_snapshot().encode(None, skia_safe::EncodedImageFormat::PNG, None).unwrap().as_bytes()).unwrap();
     }
+}
+
+// ---- v2: real approvals and run status from kaito-agents (relayed by kaito-core) ----
+
+fn live_ai() -> Island {
+    let mut i = island();
+    i.live = Some(true);
+    i.set_ai(true);
+    i.s.apps.clear();
+    i.s.agents.clear();
+    i.s.mus.play = false;
+    i.core_out.clear();
+    i
+}
+
+#[test]
+fn approval_request_shows_needs_you_with_agent_name() {
+    let mut i = live_ai();
+    assert!(i.apply_approval(&json!({"id":"a1","chatId":"c1","agent":"Coder","cls":"install","detail":"npm install left-pad"})));
+    assert_eq!(i.top_line(0).text, "Coder needs you");
+    assert_eq!(i.s.apps[0].what(), "install npm install left-pad");
+    i.on_open();
+    assert_eq!(i.tab, Tab::Approvals);
+}
+
+#[test]
+fn allow_returns_answer_action_and_removes_on_cleared() {
+    use kaito_notch::ui::island::Hit;
+    let mut i = live_ai();
+    i.apply_approval(&json!({"id":"a1","agent":"Coder","cls":"command","detail":"npm test"}));
+    i.apply_approval(&json!({"id":"a2","agent":"Coder","cls":"git","detail":"git push"}));
+    i.click(Hit::Allow, 0.0, 0);
+    assert_eq!(i.core_out, vec![("approval.answer".to_string(), json!({"id":"a1","allow":true}))]);
+    assert_eq!(i.s.apps.len(), 1);
+    i.clear_approval("a1"); // the echo of our own answer changes nothing
+    i.clear_approval("a2"); // answered elsewhere (chat window)
+    assert!(i.s.apps.is_empty());
+    i.apply_approval(&json!({"id":"a3","agent":"Coder","cls":"edit","detail":"x.js"}));
+    i.click(Hit::Deny, 0.0, 0);
+    assert_eq!(i.core_out[1], ("approval.answer".to_string(), json!({"id":"a3","allow":false})));
+}
+
+#[test]
+fn approval_list_replaces_live_queue() {
+    let mut i = live_ai();
+    i.apply_approval(&json!({"id":"old","agent":"A","cls":"git","detail":"x"}));
+    i.set_approvals(&json!([{"id":"b1","agent":"Planner","cls":"network","detail":"https://x"}]));
+    assert_eq!(i.s.apps.iter().map(|a| a.id.clone().unwrap()).collect::<Vec<_>>(), ["b1"]);
+}
+
+#[test]
+fn running_step_text_in_pill() {
+    let mut i = live_ai();
+    i.apply_step(&json!({"chatId":"c1","runId":"r1","stepId":"s1","agent":"Coder","model":"codex","status":"running","task":"add a sum function"}));
+    assert_eq!(i.top_line(0).text, "Coder: add a sum function");
+    i.apply_step(&json!({"chatId":"c1","runId":"r1","stepId":"s1","agent":"Coder","status":"running","delta":"thinking"}));
+    assert_eq!(i.top_line(0).text, "Coder: add a sum function"); // deltas don't flicker the pill
+    i.apply_step(&json!({"chatId":"c1","runId":"r1","stepId":"s1","agent":"Coder","status":"running","tool":"shell"}));
+    assert_eq!(i.top_line(0).text, "Coder: using shell");
+    i.apply_step(&json!({"chatId":"c1","runId":"r1","stepId":"s2","agent":"Reviewer","status":"running","task":"review"}));
+    assert_eq!(i.top_line(0).text, "2 agents working");
+    i.apply_step(&json!({"chatId":"c1","runId":"r1","stepId":"s1","agent":"Coder","status":"done","text":"ok","files":[]}));
+    i.apply_step(&json!({"chatId":"c1","runId":"r1","stepId":"s2","agent":"Reviewer","status":"done"}));
+    assert!(i.s.agents.iter().all(|a| !a.busy));
+    assert_eq!(i.running_chats(), 1, "the chat runs until chat.done");
+}
+
+#[test]
+fn done_shows_toast() {
+    let mut i = live_ai();
+    i.apply_step(&json!({"chatId":"c1","runId":"r1","stepId":"s1","agent":"Coder","status":"running","task":"x"}));
+    assert!(i.apply_done(&json!({"chatId":"c1","runId":"r1","ok":true}), 1000));
+    assert_eq!(i.top_line(1000).text, "Kaito finished");
+    assert_eq!(i.running_chats(), 0);
+    assert!(i.apply_done(&json!({"chatId":"c2","runId":"r2","ok":false,"error":"needs_key"}), 2000));
+    assert_eq!(i.top_line(2000).text, "Kaito stopped: needs a key");
+    assert!(!i.apply_done(&json!({"chatId":"c3","runId":"r3","ok":false,"error":"cancelled"}), 3000), "your own Stop needs no toast");
+}
+
+#[test]
+fn ai_off_clears_approvals() {
+    let mut i = live_ai();
+    i.apply_approval(&json!({"id":"a1","agent":"Coder","cls":"command","detail":"npm test"}));
+    i.apply_step(&json!({"chatId":"c1","runId":"r1","stepId":"s1","agent":"Coder","status":"running","task":"x"}));
+    i.set_ai(false);
+    assert!(i.s.apps.is_empty());
+    assert!(i.s.agents.iter().all(|a| !a.busy));
+    assert_eq!(i.running_chats(), 0);
+}
+
+#[test]
+fn ai_off_with_runs_needs_confirm() {
+    let mut i = live_ai();
+    i.apply_step(&json!({"chatId":"c1","runId":"r1","stepId":"s1","agent":"Coder","status":"running","task":"x"}));
+    i.request_ai_at(false, 1000);
+    assert!(i.core_out.is_empty(), "first switch-off only asks");
+    assert_eq!(i.top_line(1000).text, "Stop 1 running chat? Switch AI off again");
+    i.request_ai_at(false, 5000);
+    assert_eq!(i.core_out, vec![("settings.setAi".to_string(), json!({"on": false}))]);
+    // an old ask expires
+    let mut j = live_ai();
+    j.apply_step(&json!({"chatId":"c1","runId":"r1","stepId":"s1","agent":"Coder","status":"running","task":"x"}));
+    j.request_ai_at(false, 1000);
+    j.request_ai_at(false, 20_000);
+    assert!(j.core_out.is_empty());
 }

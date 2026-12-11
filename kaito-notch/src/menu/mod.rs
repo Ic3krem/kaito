@@ -35,17 +35,17 @@ impl Page {
     /// Pages that only exist while the AI layer is on.
     pub fn ai(self) -> bool { matches!(self, Page::Connections | Page::Agents | Page::Automations | Page::Scheduler) }
 
-    /// Sample-only pages, hidden until the AI layer runs agents (crate::AGENTS_READY).
-    pub fn preview(self) -> bool { matches!(self, Page::Agents | Page::Automations | Page::Scheduler) }
+    /// Sample-only pages, hidden until they are built.
+    pub fn preview(self) -> bool { matches!(self, Page::Automations | Page::Scheduler) || (self == Page::Agents && !crate::AGENTS_READY) }
 }
 
 /// Sidebar order (artifact renderNav): base pages, the AI group when on, Settings last.
 pub fn visible_pages(ai: bool) -> Vec<Page> {
-    Page::ALL.into_iter().filter(|p| (ai || !p.ai()) && (crate::AGENTS_READY || !p.preview())).collect()
+    Page::ALL.into_iter().filter(|p| (ai || !p.ai()) && !p.preview()).collect()
 }
 
 /// A page that is gone (AI switched off) falls back to Home, as the artifact's go().
-pub fn resolve(page: Page, ai: bool) -> Page { if page.ai() && !ai || page.preview() && !crate::AGENTS_READY { Page::Home } else { page } }
+pub fn resolve(page: Page, ai: bool) -> Page { if page.ai() && !ai || page.preview() { Page::Home } else { page } }
 
 /// 880 × 560, centred along the island's edge, beside it (never over it), inside the work area.
 /// A work area smaller than the menu shrinks the menu.
@@ -289,7 +289,7 @@ impl View {
             next: events.and_then(|e| next_card(e, wall, local_ms)),
             week: week(events.unwrap_or(&[]), now_local, local_ms),
             media,
-            approvals: s.apps.iter().map(|a| (a.who.clone(), a.cmd.clone())).collect(),
+            approvals: s.apps.iter().map(|a| (a.who.clone(), a.what())).collect(),
             jobs: s.agents.iter().map(|a| (a.n.clone(), a.t.clone(), a.busy)).collect(),
             limits: isl.limits.clone(),
             now_ms: wall,
@@ -347,10 +347,12 @@ mod tests {
     #[test]
     fn nav_ai_on_shows_ai_pages() {
         let v = visible_pages(true);
-        assert_eq!(v.len(), 7, "agents, automations and scheduler wait for the AI layer");
+        assert_eq!(v.len(), 8, "automations and scheduler are not built yet");
         assert_eq!(v[5], Page::Connections);
-        assert_eq!(v[6], Page::Settings);
-        assert_eq!(resolve(Page::Agents, true), Page::Home);
+        assert_eq!(v[6], Page::Agents);
+        assert_eq!(v[7], Page::Settings);
+        assert_eq!(resolve(Page::Agents, true), Page::Agents);
+        assert_eq!(resolve(Page::Scheduler, true), Page::Home);
         assert!(Page::ALL.iter().all(|p| Page::from_id(p.id()) == Some(*p)));
     }
 

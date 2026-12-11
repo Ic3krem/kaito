@@ -317,7 +317,7 @@ pub fn run(on_event: Box<dyn FnMut(Event)>, dev: bool) -> windows::core::Result<
     start_signals();
     use crate::menu::ui::{set_hooks, Hooks};
     set_hooks(Hooks {
-        set_ai: Box::new(|on| { update(|_, i, _| { i.request_ai(on); String::new() }); }),
+        set_ai: Box::new(|on| { update(|_, i, now| { i.request_ai_at(on, now); String::new() }); }),
         add_task: Box::new(|t| { update(|_, i, _| { let t = t.trim(); if !t.is_empty() { i.add_task(t.to_string()); } String::new() }); }),
         move_task: Box::new(|idx, c| { update(|_, i, _| { i.move_task(idx, &c); String::new() }); }),
         add_event: Box::new(|t, s, e, all, j| {
@@ -455,7 +455,10 @@ impl App {
                     self.island.live = Some(*on);
                     if !on { self.island.core_out.clear(); }
                     self.island.request_calendar(crate::calendar::wall_ms());
-                    if *on { self.island.core_out.push(("ai.limits".into(), serde_json::json!({}))); }
+                    if *on {
+                        self.island.core_out.push(("ai.limits".into(), serde_json::json!({})));
+                        self.island.core_out.push(("approval.list".into(), serde_json::json!({}))); // ai_off reply when AI is off: harmless
+                    }
                 }
                 CoreMsg::Reply { ok: true, body, .. } => {
                     if let Some(items) = body.get("items") { self.island.set_tasks_from_core(items); }
@@ -464,6 +467,7 @@ impl App {
                     }
                     if let Some(acc) = body.get("accounts") { self.island.set_accounts(acc); }
                     if let Some(l) = body.get("limits") { self.island.limits = crate::limits::parse(l); }
+                    if let Some(a) = body.get("approvals") { self.island.set_approvals(a); }
                     if let Some(ai) = body.get("ai").and_then(|v| v.as_bool()) { self.island.set_ai(ai); }
                     if body.get("account").is_some() && std::mem::take(&mut self.ics_pending) {
                         let now = self.now();
@@ -483,7 +487,15 @@ impl App {
                     "tasks.changed" => self.island.core_out.push(("tasks.list".into(), serde_json::json!({}))),
                     "calendar.changed" => self.island.request_calendar(crate::calendar::wall_ms()),
                     "ai.limits.changed" => if let Some(l) = data.get("limits") { self.island.limits = crate::limits::parse(l); },
-                    "settings.changed" => if let Some(ai) = data.get("ai").and_then(|v| v.as_bool()) { self.island.set_ai(ai) },
+                    "settings.changed" => if let Some(ai) = data.get("ai").and_then(|v| v.as_bool()) {
+                        self.island.set_ai(ai);
+                        // kaito-agents starts a moment later; its pending approvals (after a restart) arrive with this
+                        if ai { self.island.core_out.push(("approval.list".into(), serde_json::json!({}))); }
+                    },
+                    "approval.request" => if self.island.apply_approval(data) { let now = self.now(); self.notch.wake(now); },
+                    "approval.cleared" => if let Some(id) = data.get("id").and_then(|v| v.as_str()) { self.island.clear_approval(id) },
+                    "chat.step" => self.island.apply_step(data),
+                    "chat.done" => { let now = self.now(); if self.island.apply_done(data, now) { self.notch.wake(now); } }
                     _ => {}
                 },
             }

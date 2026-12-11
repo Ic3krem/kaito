@@ -191,8 +191,8 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
     win.set_s_press(match crate::settings_local::long_press(&prefs) { None => 2, Some(ms) if ms >= 800 => 1, _ => 0 });
     win.set_s_edge(crate::settings_local::edge(&prefs).and_then(|e| crate::settings_local::EDGES.iter().position(|(x, _)| *x == e)).unwrap_or(0) as i32);
     win.set_s_game(i32::from(crate::settings_local::game(&prefs) == crate::notch::GameMode::Stats));
-    win.set_approvals(ModelRc::new(VecModel::from(v.approvals.iter().map(|(w, c)| Approval { who: w.as_str().into(), what: format!("run {c}").into() }).collect::<Vec<_>>())));
-    win.set_jobs(ModelRc::new(VecModel::from(v.jobs.iter().map(|(n, t, busy)| Job { name: n.as_str().into(), who: "Sample agent".into(), status: t.as_str().into(), dot: (if t.contains("waiting") { "w" } else if *busy { "ok" } else { "" }).into() }).collect::<Vec<_>>())));
+    win.set_approvals(ModelRc::new(VecModel::from(v.approvals.iter().map(|(w, c)| Approval { who: w.as_str().into(), what: c.as_str().into() }).collect::<Vec<_>>())));
+    win.set_jobs(ModelRc::new(VecModel::from(v.jobs.iter().map(|(n, t, busy)| Job { name: n.as_str().into(), who: "".into(), status: t.as_str().into(), dot: (if t.contains("waiting") { "w" } else if *busy { "ok" } else { "" }).into() }).collect::<Vec<_>>())));
 }
 
 fn wire(win: &MenuWindow) {
