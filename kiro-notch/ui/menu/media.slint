@@ -1,0 +1,125 @@
+// Media page (.np + chips + Sound): what Windows says is playing, with play, skip and the session list.
+import { T, Heading, Sub, Icon } from "theme.slint";
+import { SoundCard } from "sound.slint";
+
+export struct SessionChip { app: string, title: string, playing: bool, current: bool }
+
+component RoundBtn inherits Rectangle {
+    in property <string> d;
+    in property <string> label;
+    in property <bool> big;
+    callback clicked;
+    width: big ? 48px : 44px;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: big ? (ta.has-hover ? T.ink.darker(8%) : T.ink) : (ta.has-hover ? #26272b : #1c1d20);
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+    Path {
+        width: 18px;
+        height: 18px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.d;
+        fill: root.big ? #111111 : T.ink;
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component MediaPage inherits Rectangle {
+    in property <string> title;
+    in property <string> artist;
+    in property <string> app;
+    in property <string> pos;
+    in property <string> len;
+    in property <float> progress;
+    in property <bool> playing;
+    in property <[SessionChip]> sessions;
+    in property <int> volume;
+    in property <[string]> outputs;
+    in property <int> output;
+    in property <bool> live;
+    callback prev();
+    callback play();
+    callback next();
+    callback set-volume(int);
+    callback set-output(int);
+
+    VerticalLayout {
+        spacing: 14px;
+        alignment: start;
+        if root.title == "": Sub { text: "Nothing playing. Start music or a video in any app and it shows here."; font-size: 14px; wrap: word-wrap; }
+        if root.title != "": HorizontalLayout {
+            spacing: 18px;
+            // .art: gradient cover (ponytail: the real cover art stays on the notch for now)
+            Rectangle {
+                width: 150px;
+                height: 150px;
+                border-radius: 16px;
+                clip: true;
+                background: @linear-gradient(135deg, #3b5bdb 0%, #8fe8bf 100%);
+                Rectangle { x: -18px; y: 84px; width: 108px; height: 108px; border-radius: 54px; background: #ffffff26; }
+                Rectangle { x: 94px; y: 18px; width: 57px; height: 57px; border-radius: 28px; background: #0000002a; }
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                Sub { text: "Playing in " + root.app; }
+                Heading { text: root.title; font-size: 22px; overflow: elide; }
+                Sub { text: root.artist; overflow: elide; }
+                Rectangle {
+                    height: 14px;
+                    Rectangle { y: 5px; height: 4px; border-radius: 2px; background: #2c2d31; }
+                    Rectangle { y: 5px; height: 4px; width: parent.width * clamp(root.progress, 0, 1); border-radius: 2px; background: T.on; }
+                }
+                HorizontalLayout {
+                    Sub { text: root.pos; font-size: 12px; }
+                    Sub { text: root.len; font-size: 12px; horizontal-alignment: right; }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    RoundBtn { d: "M6 5h2v14H6zM20 5v14L9 12z"; label: "Previous"; clicked => { root.prev(); } }
+                    RoundBtn {
+                        big: true;
+                        d: root.playing ? "M7 5h4v14H7zM13 5h4v14h-4z" : "M8 5v14l11-7z";
+                        label: root.playing ? "Pause" : "Play";
+                        clicked => { root.play(); }
+                    }
+                    RoundBtn { d: "M16 5h2v14h-2zM4 5v14l11-7z"; label: "Next"; clicked => { root.next(); } }
+                }
+            }
+        }
+        if root.sessions.length > 0: Heading { text: "Playing on this PC"; font-size: 16px; }
+        if root.sessions.length > 0: HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            for s in root.sessions: Rectangle {
+                height: 30px;
+                min-width: chip.preferred-width + 24px;
+                border-radius: 15px;
+                background: s.current ? #2a2c30 : #1c1d20;
+                border-width: s.current ? 1px : 0px;
+                border-color: #3a3c42;
+                accessible-role: list-item;
+                accessible-label: s.app + ", " + s.title + (s.playing ? ", playing" : ", paused");
+                chip := HorizontalLayout {
+                    x: 12px;
+                    spacing: 8px;
+                    Rectangle { width: 8px; height: 8px; y: 11px; border-radius: 4px; background: s.playing ? T.on : T.mute; }
+                    Text { text: s.app + " · " + s.title; font-size: 13px; color: T.ink; vertical-alignment: center; max-width: 220px; overflow: elide; }
+                }
+            }
+        }
+        SoundCard {
+            volume: root.volume;
+            outputs: root.outputs;
+            output: root.output;
+            live: root.live;
+            set-volume(v) => { root.set-volume(v); }
+            set-output(i) => { root.set-output(i); }
+        }
+        Sub { text: "Windows shares what each app is playing, with play and skip for the one the notch follows. Queues, likes and lyrics stay inside the app."; font-size: 12px; wrap: word-wrap; }
+    }
+}

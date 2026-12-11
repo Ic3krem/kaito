@@ -1,0 +1,55 @@
+// kiro-agents: runs only while AI is on. kiro-core starts it and stops it by closing stdin (also closed if kiro-core dies).
+// Today it reads AI plan limits and publishes them to kiro-core, which relays them to the notch.
+import fs from 'node:fs';
+import path from 'node:path';
+import { READERS } from './limits.mjs';
+
+process.stdin.resume();
+process.stdin.on('end', () => process.exit(0));
+process.stdin.on('close', () => process.exit(0));
+
+const EVERY = 10 * 60e3;   // background refresh
+const FRESH = 60e3;        // a "refresh all" (menu opened) within this of the last read is skipped
+const items = new Map();   // id -> latest item, kept across reads so one Reconnect only replaces its own row
+let ws = null, token = null, n = 0, lastAll = 0;
+const busy = new Set();
+
+function send(type, data) {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ v: 1, id: `a${++n}`, type, token, data }));
+}
+const publish = () => send('ai.limits.publish', { items: Object.keys(READERS).map(id => items.get(id)).filter(Boolean) });
+
+async function read(ids) {
+  await Promise.all(ids.filter(id => !busy.has(id)).map(async id => {
+    busy.add(id);
+    try { items.set(id, await READERS[id]()); }
+    catch (e) { items.set(id, { id, name: id, plan: '', status: 'error', note: `Could not read limits (${e.message}).`, source: '', at: Date.now(), bars: [] }); }
+    finally { busy.delete(id); }
+    publish(); // each source appears as soon as it answers
+  }));
+}
+function readAll(force) {
+  if (!force && Date.now() - lastAll < FRESH) return publish();
+  lastAll = Date.now();
+  return read(Object.keys(READERS));
+}
+
+function connect() {
+  let info;
+  try { info = JSON.parse(fs.readFileSync(path.join(process.env.APPDATA || '', 'Kiro', 'core.json'), 'utf8')); }
+  catch { return setTimeout(connect, 3e3); }
+  token = info.token;
+  ws = new WebSocket(`ws://127.0.0.1:${info.port}/`);
+  ws.onopen = () => readAll(true);
+  ws.onmessage = e => {
+    let m; try { m = JSON.parse(String(e.data)); } catch { return; }
+    if (m.type !== 'event' || m.name !== 'ai.limits.refreshRequested') return;
+    const id = m.data?.id;
+    if (id && READERS[id]) read([id]); else if (!id) readAll(false);
+  };
+  ws.onclose = () => { ws = null; setTimeout(connect, 3e3); };
+  ws.onerror = () => {};
+}
+
+connect();
+setInterval(() => readAll(true), EVERY);

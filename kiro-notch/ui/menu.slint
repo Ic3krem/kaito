@@ -1,0 +1,388 @@
+// The Kiro menu window (design/kiro-complete/menu.html #menu): sidebar + page. Created on open, dropped on close.
+import { ScrollView } from "std-widgets.slint";
+import { T, Heading, Sub, Icon, Btn, Switch } from "menu/theme.slint";
+import { TasksPage, TaskRow, TaskColumn } from "menu/tasks.slint";
+import { SettingsPage } from "menu/settings.slint";
+import { HomePage } from "menu/home.slint";
+import { MediaPage, SessionChip } from "menu/media.slint";
+import { CalendarPage, WeekEvent } from "menu/calendar.slint";
+import { ControlsPage, Disp, BtDev } from "menu/controls.slint";
+import { ConnectionsPage, AgentsPage, AutomationsPage, SchedulerPage, Approval, Job, Conn, ConnBar } from "menu/ai.slint";
+
+export { TaskRow, TaskColumn, SessionChip, WeekEvent, Approval, Job }
+
+export struct NavItem { id: string, label: string, icon: string, badge: int, group: string }
+
+// .nav
+component NavBtn inherits Rectangle {
+    in property <NavItem> item;
+    in property <bool> on;
+    callback go(string);
+    height: 32px;
+    border-radius: 8px;
+    background: on ? #1c1d20 : ta.has-hover ? #151618 : transparent;
+    accessible-role: button;
+    accessible-label: item.label;
+    accessible-action-default => { go(item.id); }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 9px;
+        Icon { d: root.item.icon; tint: root.on ? white : #cfd0d4; y: (parent.height - self.height) / 2; }
+        Text { text: root.item.label; color: root.on ? white : #cfd0d4; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
+        if root.item.badge > 0: Rectangle {
+            y: (parent.height - 18px) / 2;
+            height: 18px;
+            min-width: 18px;
+            border-radius: 9px;
+            background: T.red;
+            Text { text: root.item.badge; font-size: 11px; font-weight: 600; color: white; horizontal-alignment: center; vertical-alignment: center; }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.go(root.item.id); }
+    }
+}
+
+export component MenuWindow inherits Window {
+    title: "Kiro menu";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: "Inter";
+    default-font-size: 14px;
+
+    in property <[NavItem]> nav;
+    in property <NavItem> settings-item;
+    in property <bool> ai;
+    in property <string> page: "home";
+    in property <string> page-title: "Home";
+    in property <string> page-action;
+    in property <string> version;
+    in property <[TaskColumn]> task-columns;
+    in property <bool> offline;
+    in property <string> offline-text;
+    // home
+    in property <string> date;
+    in property <string> next-title;
+    in property <string> next-note;
+    in property <int> due-today;
+    in property <int> doing-count;
+    in property <int> done-count;
+    // calendar
+    in property <[string]> week-days;
+    in property <int> week-today;
+    in property <int> first-hour;
+    in property <int> hours;
+    in property <[WeekEvent]> week-events;
+    in property <[WeekEvent]> all-day;
+    in property <float> now-line: -1;
+    in property <[string]> lengths;
+    in-out property <string> cal-error;
+    in property <bool> can-add;
+    // media + sound
+    in property <string> m-title;
+    in property <string> m-artist;
+    in property <string> m-app;
+    in property <string> m-pos;
+    in property <string> m-len;
+    in property <float> m-progress;
+    in property <bool> m-playing;
+    in property <[SessionChip]> sessions;
+    in property <int> volume;
+    in property <[string]> outputs;
+    in property <int> output;
+    in property <bool> media-live;
+    // agents
+    in property <[Approval]> approvals;
+    in property <[Job]> jobs;
+    in property <[Conn]> conns;
+    in property <float> sys-cpu: -1;
+    in property <float> sys-gpu: -1;
+    in property <float> sys-ram: -1;
+    in property <float> sys-disk: -1;
+    in property <float> sys-net: -1;
+    callback power(string);
+    in property <string> focus-big;
+    in property <string> focus-note;
+    in property <bool> s-startup;
+    in property <int> s-press;
+    in property <int> s-edge;
+    in property <int> s-game;
+    callback setting(string, string);
+    in property <int> t-wifi: -1;
+    in property <string> t-wifi-text;
+    in property <int> t-bt: -1;
+    in property <int> t-air: -1;
+    in property <int> t-mic: -1;
+    in property <bool> t-awake;
+    in property <int> t-mode: -1;
+    in property <[Disp]> t-displays;
+    in property <[BtDev]> t-bt-devices;
+    callback tool(string);
+    callback tile(string, bool);
+    callback set-mode(int);
+    callback set-brightness(int, int);
+    in property <string> claude-big;
+    in property <string> claude-note;
+    // a short message at the bottom (sample actions)
+    in-out property <string> toast;
+
+    callback go(string);
+    callback close-menu();
+    callback set-ai(bool);
+    callback add-task(string);
+    callback move-task(int, string);
+    callback touched();
+    callback add-event(string, int, string, int, string) -> bool;
+    callback remove-event(string);
+    callback media(string);
+    callback set-volume(int);
+    callback set-output(int);
+    callback decide(bool);
+    callback refresh-limits(string);
+
+    forward-focus: keys;
+    toast-timer := Timer {
+        interval: 1800ms;
+        running: root.toast != "";
+        triggered => { root.toast = ""; }
+    }
+    keys := FocusScope {
+        key-pressed(e) => {
+            root.touched();
+            if (e.text == Key.Escape) {
+                root.close-menu();
+                return accept;
+            }
+            reject
+        }
+        Rectangle {
+            background: T.win;
+            border-radius: 16px;
+            clip: true;
+            HorizontalLayout {
+                // sidebar
+                Rectangle {
+                    width: 184px;
+                    background: T.side;
+                    VerticalLayout {
+                        padding-top: 12px;
+                        padding-bottom: 12px;
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 1px;
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            padding-bottom: 10px;
+                            spacing: 10px;
+                            height: 40px;
+                            Rectangle {
+                                width: 30px;
+                                height: 21px;
+                                y: 4px;
+                                border-radius: 8px;
+                                background: black;
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 4px;
+                                    padding-top: 7px;
+                                    padding-bottom: 7px;
+                                    Rectangle { width: 5px; border-radius: 3px; background: white; }
+                                    Rectangle { width: 5px; border-radius: 3px; background: white; }
+                                }
+                            }
+                            Heading { text: "Kiro"; font-size: 15px; vertical-alignment: center; }
+                        }
+                        for item in root.nav: VerticalLayout {
+                            padding-left: 0px;
+                            if item.group != "": HorizontalLayout { padding-left: 10px; Sub { text: item.group; font-size: 12px; height: 27px; vertical-alignment: bottom; horizontal-alignment: left; } }
+                            NavBtn {
+                                item: item;
+                                on: root.page == item.id;
+                                go(id) => { root.go(id); }
+                            }
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                        NavBtn {
+                            item: root.settings-item;
+                            on: root.page == root.settings-item.id;
+                            go(id) => { root.go(id); }
+                        }
+                        // .aisw
+                        Rectangle {
+                            height: 48px;
+                            border-radius: 10px;
+                            background: #141416;
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Text { text: "AI agents"; color: T.ink; font-size: 14px; }
+                                    Sub { text: root.ai ? "On" : "Off · utility only"; font-size: 12px; }
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Switch { checked: root.ai; label: "AI agents"; toggled(on) => { root.set-ai(on); } }
+                                }
+                            }
+                        }
+                    }
+                }
+                // page
+                VerticalLayout {
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        padding-top: 12px;
+                        padding-bottom: 10px;
+                        spacing: 12px;
+                        height: 52px;
+                        Heading { text: root.page-title; font-size: 20px; vertical-alignment: center; horizontal-stretch: 1; }
+                        Sub { text: root.page-action; }
+                        Rectangle {
+                            width: 30px;
+                            height: 30px;
+                            border-radius: 15px;
+                            background: xa.has-hover ? #26272b : #1c1d20;
+                            accessible-role: button;
+                            accessible-label: "Close menu";
+                            accessible-action-default => { root.close-menu(); }
+                            Icon { d: "M6 6l12 12M18 6L6 18"; width: 14px; height: 14px; x: 8px; y: 8px; }
+                            xa := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.close-menu(); }
+                            }
+                        }
+                    }
+                    Rectangle { height: 1px; background: T.line; }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            padding-top: 14px;
+                            padding-bottom: 18px;
+                            if root.page == "tasks": TasksPage {
+                                columns: root.task-columns;
+                                offline: root.offline;
+                                offline-text: root.offline-text;
+                                add(s) => { root.add-task(s); }
+                                move(i, c) => { root.move-task(i, c); }
+                                touched => { root.touched(); }
+                            }
+                            if root.page == "settings": SettingsPage {
+                                ai: root.ai;
+                                version: root.version;
+                                set-ai(on) => { root.set-ai(on); }
+                                startup: root.s-startup;
+                                press: root.s-press;
+                                edge: root.s-edge;
+                                game: root.s-game;
+                                setting(k, v) => { root.setting(k, v); }
+                            }
+                            if root.page == "home": HomePage {
+                                date: root.date;
+                                next-title: root.next-title;
+                                next-note: root.next-note;
+                                due: root.due-today;
+                                doing: root.doing-count;
+                                done: root.done-count;
+                                ai: root.ai;
+                                claude-big: root.claude-big;
+                                claude-note: root.claude-note;
+                                focus-big: root.focus-big;
+                                focus-note: root.focus-note;
+                                go(id) => { root.go(id); }
+                            }
+                            if root.page == "calendar": CalendarPage {
+                                days: root.week-days;
+                                today: root.week-today;
+                                first-hour: root.first-hour;
+                                hours: root.hours;
+                                events: root.week-events;
+                                all-day: root.all-day;
+                                now: root.now-line;
+                                lengths: root.lengths;
+                                error: root.cal-error;
+                                can-add: root.can-add;
+                                add(t, d, s, l, j) => { return root.add-event(t, d, s, l, j); }
+                                remove(id) => { root.remove-event(id); }
+                                touched => { root.touched(); }
+                            }
+                            if root.page == "media": MediaPage {
+                                title: root.m-title;
+                                artist: root.m-artist;
+                                app: root.m-app;
+                                pos: root.m-pos;
+                                len: root.m-len;
+                                progress: root.m-progress;
+                                playing: root.m-playing;
+                                sessions: root.sessions;
+                                volume: root.volume;
+                                outputs: root.outputs;
+                                output: root.output;
+                                live: root.media-live;
+                                prev => { root.media("prev"); }
+                                play => { root.media("play"); }
+                                next => { root.media("next"); }
+                                set-volume(v) => { root.set-volume(v); }
+                                set-output(i) => { root.set-output(i); }
+                            }
+                            if root.page == "controls": ControlsPage {
+                                volume: root.volume;
+                                outputs: root.outputs;
+                                output: root.output;
+                                media-live: root.media-live;
+                                set-volume(v) => { root.set-volume(v); }
+                                set-output(i) => { root.set-output(i); }
+                                note(t) => { root.toast = t; }
+                                cpu: root.sys-cpu;
+                                gpu: root.sys-gpu;
+                                ram: root.sys-ram;
+                                disk: root.sys-disk;
+                                net: root.sys-net;
+                                power(a) => { root.power(a); }
+                                wifi: root.t-wifi;
+                                wifi-text: root.t-wifi-text;
+                                bt: root.t-bt;
+                                air: root.t-air;
+                                mic: root.t-mic;
+                                awake: root.t-awake;
+                                mode: root.t-mode;
+                                displays: root.t-displays;
+                                bt-devices: root.t-bt-devices;
+                                tool(id) => { root.tool(id); }
+                                tile(id, on) => { root.tile(id, on); }
+                                set-mode(i) => { root.set-mode(i); }
+                                set-brightness(i, p) => { root.set-brightness(i, p); }
+                            }
+                            if root.page == "connections": ConnectionsPage { conns: root.conns; refresh(id) => { root.refresh-limits(id); } note(t) => { root.toast = t; } }
+                            if root.page == "agents": AgentsPage {
+                                approvals: root.approvals;
+                                jobs: root.jobs;
+                                decide(ok) => { root.decide(ok); }
+                                note(t) => { root.toast = t; }
+                            }
+                            if root.page == "automations": AutomationsPage { note(t) => { root.toast = t; } }
+                            if root.page == "scheduler": SchedulerPage { note(t) => { root.toast = t; } }
+                        }
+                    }
+                }
+            }
+        }
+        if root.toast != "": Rectangle {
+            x: (parent.width - self.width) / 2 + 92px;
+            y: parent.height - 52px;
+            height: 34px;
+            width: tt.preferred-width + 28px;
+            border-radius: 17px;
+            background: #2a2c30;
+            accessible-role: text;
+            accessible-label: root.toast;
+            tt := Text { text: root.toast; color: T.ink; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+        }
+    }
+}

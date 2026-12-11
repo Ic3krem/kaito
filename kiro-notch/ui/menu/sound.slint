@@ -1,0 +1,40 @@
+// The Sound card (artifact volCard), shared by Media and Controls. Live volume; output shows the Windows default.
+import { Slider, ComboBox } from "std-widgets.slint";
+import { T, Heading, Sub, Card } from "theme.slint";
+
+export component SoundCard inherits Card {
+    in property <int> volume;
+    in property <[string]> outputs;
+    in property <int> output;
+    in property <bool> live;
+    callback set-volume(int);
+    callback set-output(int);
+    VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+        Heading { text: "Sound"; font-size: 14px; }
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: "Volume"; color: T.ink; font-size: 14px; width: 90px; vertical-alignment: center; }
+            Slider {
+                minimum: 0;
+                maximum: 100;
+                value: root.volume;
+                accessible-label: "Volume";
+                changed(v) => { root.set-volume(round(v)); }
+            }
+            Sub { text: root.volume + "%"; width: 40px; horizontal-alignment: right; }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Sub { text: "Output"; width: 90px; }
+            if root.live: Text { text: root.outputs.length > 0 ? root.outputs[root.output] : "None"; color: T.ink; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            if !root.live: ComboBox {
+                model: root.outputs;
+                current-index: root.output;
+                selected => { root.set-output(self.current-index); }
+            }
+        }
+        if root.live: Sub { text: "Change the output in Windows sound settings."; font-size: 12px; wrap: word-wrap; }
+    }
+}

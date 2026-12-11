@@ -1,0 +1,53 @@
+// Home page (.cards): next meeting, tasks, focus (the notch Pomodoro); with AI on, Claude limits.
+import { T, Heading, Sub, Card } from "theme.slint";
+
+component HomeCard inherits Card {
+    in property <string> title;
+    in property <string> big;
+    in property <string> note;
+    callback clicked;
+    min-height: 108px;
+    accessible-role: groupbox;
+    accessible-label: title;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 4px;
+        alignment: start;
+        Heading { text: root.title; font-size: 14px; }
+        Heading { text: root.big; font-size: 24px; font-weight: 600; wrap: word-wrap; }
+        Sub { text: root.note; font-size: 12px; wrap: word-wrap; }
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+export component HomePage inherits Rectangle {
+    in property <string> date;
+    in property <string> next-title;
+    in property <string> next-note;
+    in property <int> due;
+    in property <int> doing;
+    in property <int> done;
+    in property <string> focus-big;
+    in property <string> focus-note;
+    in property <bool> ai;
+    in property <string> claude-big;
+    in property <string> claude-note;
+    callback go(string);
+
+    VerticalLayout {
+        spacing: 14px;
+        alignment: start;
+        Sub { text: root.date; font-size: 14px; }
+        GridLayout {
+            spacing: 10px;
+            Row {
+                HomeCard { title: "Next meeting"; big: root.next-title; note: root.next-note; clicked => { root.go("calendar"); } }
+                HomeCard { title: "Tasks"; big: root.due + " due today"; note: root.doing + " in progress · " + root.done + " done"; clicked => { root.go("tasks"); } }
+                HomeCard { title: "Focus"; big: root.focus-big; note: root.focus-note; }
+            }
+            if root.ai: Row {
+                HomeCard { title: "Claude limits"; big: root.claude-big; note: root.claude-note; clicked => { root.go("connections"); } }
+            }
+        }
+    }
+}
