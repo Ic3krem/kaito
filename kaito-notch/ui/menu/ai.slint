@@ -101,7 +101,7 @@ export component AgentsPage inherits Rectangle {
     in property <[Approval]> approvals;
     in property <[Job]> jobs;
     callback decide(bool);
-    callback note(string);
+    callback chat(string);
     VerticalLayout {
         spacing: 8px;
         alignment: start;
@@ -112,9 +112,8 @@ export component AgentsPage inherits Rectangle {
                 Heading { text: "New job"; font-size: 14px; }
                 HorizontalLayout {
                     spacing: 6px;
-                    job := Field { placeholder: "Describe the job…"; }
-                    ComboBox { model: ["Auto (Kaito picks)", "Claude", "Codex", "Gemini", "OpenCode"]; width: 170px; }
-                    Btn { text: "Start"; primary: true; height: 32px; clicked => { root.note("Sample: agents start with the AI layer"); job.text = ""; } }
+                    job := Field { placeholder: "Describe the job… (opens the chat)"; }
+                    Btn { text: job.text == "" ? "Open chat" : "Start"; primary: true; height: 32px; clicked => { root.chat(job.text); job.text = ""; } }
                 }
             }
         }

@@ -41,6 +41,8 @@ pub struct Hooks {
     pub media: Box<dyn Fn(crate::ui::island::Hit)>,
     pub set_volume: Box<dyn Fn(u8)>,
     pub set_output: Box<dyn Fn(usize)>,
+    /// Open the chat window, sending this text when it is not empty.
+    pub chat: Box<dyn Fn(String)>,
     /// Approve (true) or deny the first waiting request.
     pub decide: Box<dyn Fn(bool)>,
     /// Read one AI source again (Some(id)) or all that are stale (None).
@@ -293,6 +295,7 @@ fn wire(win: &MenuWindow) {
             Ok(()) => close_soon(), // out of the way of the snip, the recorder, the pixel or Settings
         }
     });
+    win.on_chat(|t| { touched(); if let Some(h) = hooks() { (h.chat)(t.to_string()); } });
     win.on_decide(|ok| { touched(); if let Some(h) = hooks() { (h.decide)(ok); } });
     win.on_move_task(|i, c| { touched(); if let Some(h) = hooks() { (h.move_task)(i.max(0) as usize, c.to_string()); } });
 }

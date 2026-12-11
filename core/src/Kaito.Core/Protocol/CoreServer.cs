@@ -19,7 +19,8 @@ public sealed record CoreInfo(int Port, string Token, int Pid, DateTimeOffset St
 
 /// <summary>
 /// Loopback WebSocket for the notch/office front ends. No web framework: TcpListener, a minimal HTTP upgrade,
-/// then System.Net.WebSockets. Browsers are refused (they always send Origin); every message carries the token.
+/// then System.Net.WebSockets. Browsers are refused (they always send Origin), except Kaito's own chat window
+/// (WebView2 page on a virtual host no web site can claim); every message carries the token.
 /// </summary>
 public sealed class CoreServer : IAsyncDisposable
 {
@@ -160,6 +161,9 @@ public sealed class CoreServer : IAsyncDisposable
         }
     }
 
+    /// <summary>The chat window's page origin (kaito-notch src/chat/mod.rs maps this host to the chat/ folder).</summary>
+    public const string ChatOrigin = "https://kaito-chat.example";
+
     static async Task<bool> Handshake(NetworkStream s, CancellationToken ct)
     {
         var buf = new byte[MaxHeader];
@@ -182,7 +186,7 @@ public sealed class CoreServer : IAsyncDisposable
             headers[line[..colon].Trim()] = line[(colon + 1)..].Trim();
         }
 
-        if (headers.ContainsKey("Origin")) return await Refuse(s, "403 Forbidden", ct);
+        if (headers.TryGetValue("Origin", out var origin) && origin != ChatOrigin) return await Refuse(s, "403 Forbidden", ct);
         if (end + 4 != n
             || !lines[0].StartsWith("GET ", StringComparison.Ordinal)
             || !headers.TryGetValue("Upgrade", out var up) || !up.Contains("websocket", StringComparison.OrdinalIgnoreCase)

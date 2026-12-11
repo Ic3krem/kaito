@@ -25,7 +25,7 @@ pub enum Tab { Today, Agents, Music, Approvals }
 pub enum InputId { Ask, AddTask }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Hit { Tab(Tab), Gear, LyricsYes, LyricsNo, LyricsView, Pact, PPlay, PReset, TAdd, Task(usize), Join, MPrev, MPlay, MNext, Dev, Vol(RectF), Allow, Deny, Input(InputId), Send, Give(usize), Unpark(usize), Zone(Zone) }
+pub enum Hit { Tab(Tab), Gear, Chat, LyricsYes, LyricsNo, LyricsView, Pact, PPlay, PReset, TAdd, Task(usize), Join, MPrev, MPlay, MNext, Dev, Vol(RectF), Allow, Deny, Input(InputId), Send, Give(usize), Unpark(usize), Zone(Zone) }
 
 /// The two drop zones shown while files are dragged over the island (artifact `.dropz`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,6 +61,8 @@ pub struct Island {
     pub live: Option<bool>,
     /// Requests for kaito-core (kind, data); the host sends and clears them.
     pub core_out: Vec<(String, serde_json::Value)>,
+    /// Open the chat window (with this text to send, or empty), drained by the host.
+    pub chat_out: Option<String>,
     /// AI plan limits relayed by kaito-core (empty until kaito-agents publishes).
     pub limits: Vec<crate::limits::AiLimit>,
     /// Music/volume/battery come from Windows (signals) instead of the sample.
@@ -98,7 +100,7 @@ impl Island {
     pub fn sample() -> Self {
         Island {
             s: State::sample(), tab: Tab::Today, ai: true, ask: TextInput::new(500), add: TextInput::new(500), add_open: false,
-            focus: None, clock: String::new(), live: None, core_out: Vec::new(), limits: Vec::new(), media_live: false, battery_live: false, np: None, sessions: Vec::new(), hot: None, cover: None, media_out: Vec::new(), lyrics_pref: None, lyrics_out: Vec::new(), pref_out: None, lyrics: None, lyrics_asked: String::new(), lyrics_view: false, sent_until: 0, cal: None, meet_skip: None, cal_err: false, runs: Vec::new(), ai_off_ask: None, fade: [0.0; 3], hits: RefCell::new(Vec::new()),
+            focus: None, clock: String::new(), live: None, core_out: Vec::new(), chat_out: None, limits: Vec::new(), media_live: false, battery_live: false, np: None, sessions: Vec::new(), hot: None, cover: None, media_out: Vec::new(), lyrics_pref: None, lyrics_out: Vec::new(), pref_out: None, lyrics: None, lyrics_asked: String::new(), lyrics_view: false, sent_until: 0, cal: None, meet_skip: None, cal_err: false, runs: Vec::new(), ai_off_ask: None, fade: [0.0; 3], hits: RefCell::new(Vec::new()),
         }
     }
 
@@ -367,6 +369,7 @@ impl Island {
             Hit::Input(id) => { self.focus = Some(id); Action::Focus(id) }
             Hit::Send => { self.submit(InputId::Ask, now); Action::Relayout }
             Hit::Give(_) if !self.ai => { self.toast(TopKind::Low, "Turn on AI agents to give files to Kaito", 3000, None, now); Action::Relayout }
+            Hit::Chat => { self.chat_out = Some(String::new()); Action::Relayout }
             Hit::Give(i) => {
                 if i < s.shelf.len() {
                     let f = shelf_name(&s.shelf.remove(i)).to_string();
@@ -394,7 +397,9 @@ impl Island {
                 let v = self.ask.take();
                 if v.is_empty() { return; }
                 if !self.agents() && self.live == Some(false) { self.ask.insert(&v); return; }
-                if self.agents() {
+                if self.agents() && self.live == Some(true) {
+                    self.chat_out = Some(v); // the chat window sends it to the brain of the last-used project
+                } else if self.agents() {
                     if let Some(a) = self.s.agents.first_mut() { a.t = format!("on it: {}", v.chars().take(26).collect::<String>()); a.busy = true; }
                 } else {
                     self.add_task(v);
@@ -1070,7 +1075,8 @@ impl Island {
         let wc = r[0];
         self.card(cv, wc);
         let busy: Vec<_> = self.s.agents.iter().filter(|a| a.busy).collect();
-        let mut y = self.lab(cv, wc, "Working", &format!("{} busy", busy.len()));
+        let mut y = self.lab(cv, wc, "Working", &if self.live == Some(true) { "Open chat ›".to_string() } else { format!("{} busy", busy.len()) });
+        if self.live == Some(true) { self.push(RectF { y: wc.y, h: 26.0, ..wc }, Hit::Chat); }
         for a in busy.iter().take(3) {
             let cy = y + 10.0;
             circle(cv, wc.x + 13.5, cy, 3.5, rgba(a.c, 1.0));

@@ -141,6 +141,7 @@ export component MenuWindow inherits Window {
     callback set-volume(int);
     callback set-output(int);
     callback decide(bool);
+    callback chat(string);
     callback refresh-limits(string);
 
     forward-focus: keys;
@@ -364,7 +365,7 @@ export component MenuWindow inherits Window {
                                 approvals: root.approvals;
                                 jobs: root.jobs;
                                 decide(ok) => { root.decide(ok); }
-                                note(t) => { root.toast = t; }
+                                chat(t) => { root.chat(t); }
                             }
                             if root.page == "automations": AutomationsPage { note(t) => { root.toast = t; } }
                             if root.page == "scheduler": SchedulerPage { note(t) => { root.toast = t; } }

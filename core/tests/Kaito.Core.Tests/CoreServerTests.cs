@@ -332,6 +332,19 @@ public sealed class CoreServerTests : IAsyncLifetime
             "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
             "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nOrigin: https://example.com\r\n\r\n");
         Assert.StartsWith("HTTP/1.1 403", reply);
+        reply = await RawHandshake(
+            "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nOrigin: https://kaito-chat.example.evil.com\r\n\r\n");
+        Assert.StartsWith("HTTP/1.1 403", reply);
+    }
+
+    [Fact]
+    public async Task ChatWindowOrigin_Accepted()
+    {
+        var reply = await RawHandshake(
+            "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nOrigin: https://kaito-chat.example\r\n\r\n");
+        Assert.StartsWith("HTTP/1.1 101", reply);
     }
 
     [Fact]
@@ -353,7 +366,7 @@ public sealed class CoreServerTests : IAsyncLifetime
         try
         {
             int n;
-            while ((n = await s.ReadAsync(buf, cts.Token)) > 0) sb.Append(Encoding.ASCII.GetString(buf, 0, n));
+            while (!sb.ToString().Contains("\r\n\r\n") && (n = await s.ReadAsync(buf, cts.Token)) > 0) sb.Append(Encoding.ASCII.GetString(buf, 0, n));
         }
         catch (IOException) { }
         return sb.ToString();

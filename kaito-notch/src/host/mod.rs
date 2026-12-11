@@ -167,6 +167,10 @@ impl App {
         if let Some(c) = &self.core {
             for (kind, data) in self.island.core_out.drain(..) { c.request(&kind, data); }
         }
+        if let Some(ask) = self.island.chat_out.take() {
+            // outside this borrow of the app: creating the window sends messages that can reach the island
+            slint::Timer::single_shot(std::time::Duration::ZERO, move || open_chat(&ask));
+        }
         self.notch.input_focused = self.island.focus.is_some();
         let (hwnd, now, show) = (self.hwnd(), self.now(), self.show());
         if !self.frame_on {
@@ -333,6 +337,7 @@ pub fn run(on_event: Box<dyn FnMut(Event)>, dev: bool) -> windows::core::Result<
         }),
         set_output: Box::new(|idx| { update(|_, i, _| { i.set_output(idx); String::new() }); }),
         refresh_limits: Box::new(|id| { update(|_, i, _| { i.refresh_limits(id.as_deref()); String::new() }); }),
+        chat: Box::new(|text| { update(|_, i, _| { i.chat_out = Some(text); String::new() }); }),
         decide: Box::new(|ok| { update(|_, i, now| { i.click(if ok { Hit::Allow } else { Hit::Deny }, 0.0, now); String::new() }); }),
         closed: Box::new(|| {}),
         tool: Box::new(|id| {
@@ -489,6 +494,8 @@ impl App {
                     "ai.limits.changed" => if let Some(l) = data.get("limits") { self.island.limits = crate::limits::parse(l); },
                     "settings.changed" => if let Some(ai) = data.get("ai").and_then(|v| v.as_bool()) {
                         self.island.set_ai(ai);
+                        // AI off = v1 weight: no WebView2 left running
+                        if !ai { slint::Timer::single_shot(std::time::Duration::ZERO, crate::chat::close); }
                         // kaito-agents starts a moment later; its pending approvals (after a restart) arrive with this
                         if ai { self.island.core_out.push(("approval.list".into(), serde_json::json!({}))); }
                     },
@@ -507,6 +514,14 @@ impl App {
 }
 
 /// Change the notch from outside the window procedure (the dev panel), then lay out, redraw and re-arm timers.
+fn open_chat(ask: &str) {
+    let r = match core_client::read_core_json(&core_client::default_core_json()) {
+        Some(core) => crate::chat::open(&core, Some(ask)),
+        None => Err("Kaito core is not running".into()),
+    };
+    if let Err(e) = r { update(|_, i, now| { i.toast(crate::ui::island::TopKind::Low, &format!("Chat: {e}"), 4000, None, now); String::new() }); }
+}
+
 pub fn update(f: impl FnOnce(&mut Notch, &mut Island, u64) -> String) -> String {
     with(|a| {
         let now = a.now();

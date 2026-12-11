@@ -615,3 +615,15 @@ fn ai_off_with_runs_needs_confirm() {
     j.request_ai_at(false, 20_000);
     assert!(j.core_out.is_empty());
 }
+
+#[test]
+fn tell_kaito_and_chat_link_open_the_chat_window() {
+    use kaito_notch::ui::island::{Hit, InputId};
+    let mut i = live_ai();
+    i.ask.insert("add a sum function");
+    i.submit(InputId::Ask, 0);
+    assert_eq!(i.chat_out.take().as_deref(), Some("add a sum function"));
+    assert!(i.core_out.is_empty());
+    i.click(Hit::Chat, 0.0, 0);
+    assert_eq!(i.chat_out.take().as_deref(), Some(""));
+}

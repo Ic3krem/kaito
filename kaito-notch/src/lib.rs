@@ -3,6 +3,7 @@
 pub const AGENTS_READY: bool = true;
 
 pub mod calendar;
+pub mod chat;
 pub mod core_client;
 pub mod dev;
 pub mod host;
