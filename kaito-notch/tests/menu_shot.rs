@@ -1,0 +1,56 @@
+//! Look check: the menu pages rendered to out/shots/menu-<page>.png. Needs a desktop session.
+use kaito_notch::calendar::{iso_ms, next_card, CalEvent};
+use kaito_notch::menu::{task_columns, ui::preview, week, Media, Page, View};
+use kaito_notch::signals::MediaSession;
+use kaito_notch::ui::sample::Task;
+use slint::ComponentHandle;
+
+#[test]
+#[ignore]
+fn menu_pages_render() {
+    let t = |t: &str, d: bool, doing: bool, tag: &str, due: Option<&str>| Task { t: t.into(), d, doing, tag: tag.into(), due: due.map(Into::into), ..Default::default() };
+    let tasks = [t("Review notch spec", true, false, "Kaito", None), t("Pick the menu fonts", false, true, "Kaito", Some("2026-12-10")),
+        t("Answer Writer about the report", false, false, "Work", Some("2026-12-11")), t("Book the dentist", false, false, "", None)];
+    let e = |id: &str, title: &str, s: &str, en: &str, p: &str, all: bool| CalEvent { id: id.into(), title: title.into(), start: iso_ms(s).unwrap(), end: iso_ms(en).unwrap(), all_day: all, join: None, provider: p.into() };
+    let evs = vec![
+        e("local-1", "Standup", "2026-12-10T09:30:00Z", "2026-12-10T09:45:00Z", "local", false),
+        e("m1", "Design review", "2026-12-10T09:30:00Z", "2026-12-10T11:00:00Z", "microsoft", false),
+        e("local-2", "Lunch with Sam", "2026-12-08T12:00:00Z", "2026-12-08T13:00:00Z", "local", false),
+        e("g1", "Gym", "2026-12-11T17:00:00Z", "2026-12-11T18:30:00Z", "google", false),
+        e("i1", "Christmas Eve", "2026-12-24T00:00:00Z", "2026-12-25T00:00:00Z", "ics", true),
+        e("local-3", "Holiday", "2026-12-12T00:00:00Z", "2026-12-13T00:00:00Z", "local", true),
+    ];
+    let now = iso_ms("2026-12-10T08:40:00Z").unwrap();
+    let media = Media {
+        title: "Night Drive".into(), artist: "Sample Artist".into(), app: "Spotify".into(), pos_s: 74, len_s: 212, playing: true, vol: 62,
+        outputs: vec!["Speakers".into(), "Headphones".into()], output: 0, live: false,
+        sessions: vec![MediaSession { app: "Spotify".into(), title: "Night Drive".into(), playing: true, current: true }, MediaSession { app: "Chrome".into(), title: "Talk video".into(), playing: false, current: false }],
+    };
+    let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../out/shots");
+    std::fs::create_dir_all(&out).unwrap();
+    for (page, ai) in [(Page::Tasks, false), (Page::Settings, true), (Page::Home, true), (Page::Calendar, false), (Page::Media, false), (Page::Controls, false), (Page::Connections, true), (Page::Agents, true), (Page::Automations, true), (Page::Scheduler, true)] {
+        let view = View {
+            ai, offline: false, columns: task_columns(&tasks, "2026-12-10"), due_today: 1, date: "Thursday, December 10".into(),
+            next: next_card(&evs, now, |t| t), week: week(&evs, now, |t| t), media: media.clone(),
+            approvals: vec![("Claude".into(), "npm install in kaito-notch".into()), ("Codex".into(), "cargo test".into())],
+            jobs: vec![("Refactor scheduler tests".into(), "Running · 4 min".into(), true), ("Summarise inbox".into(), "waiting on you".into(), false)],
+            limits: kaito_notch::limits::parse(&serde_json::json!([
+                {"id":"claude","name":"Claude","plan":"Team","status":"ok","source":"Claude Code","at":now - 120_000,"bars":[{"label":"5-hour","pct":21,"resets":now + 190 * 60_000},{"label":"Weekly","pct":72,"resets":now + 4 * 86_400_000}]},
+                {"id":"codex","name":"Codex","plan":"Team","status":"ok","source":"Codex app-server","at":now - 60_000,"bars":[{"label":"5-hour","pct":0,"resets":now + 300 * 60_000},{"label":"Weekly","pct":91,"resets":now + 6 * 86_400_000}]},
+                {"id":"antigravity","name":"Antigravity","plan":"Gemini","status":"off","note":"Not running. Open Antigravity to read its limits.","at":now,"bars":[]},
+                {"id":"opencode","name":"OpenCode","status":"off","note":"Installed. It uses your own API keys, so there are no plan limits to show.","at":now,"bars":[]}
+            ])),
+            now_ms: now,
+            pomo: Some((true, 18 * 60 + 5)),
+        };
+        let win = preview(&view, page).unwrap();
+        win.window().set_size(slint::LogicalSize::new(880.0, 560.0));
+        win.show().unwrap();
+        let px = win.window().take_snapshot().unwrap();
+        win.hide().unwrap();
+        let info = skia_safe::ImageInfo::new((px.width() as i32, px.height() as i32), skia_safe::ColorType::RGBA8888, skia_safe::AlphaType::Unpremul, None);
+        let img = skia_safe::images::raster_from_data(&info, skia_safe::Data::new_copy(px.as_bytes()), px.width() as usize * 4).unwrap();
+        let png = img.encode(None, skia_safe::EncodedImageFormat::PNG, None).unwrap();
+        std::fs::write(out.join(format!("menu-{}.png", page.id())), png.as_bytes()).unwrap();
+    }
+}

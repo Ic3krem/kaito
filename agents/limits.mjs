@@ -92,7 +92,7 @@ export async function readCodex() {
     p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
   })]);
   try {
-    await call('initialize', { clientInfo: { name: 'kiro', version: '0.1.0' } });
+    await call('initialize', { clientInfo: { name: 'kaito', version: '0.1.0' } });
     p.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'initialized' }) + '\n');
     const account = await call('account/read');
     if (!account?.account) return item('codex', 'Codex', { source: 'Codex', note: 'Not signed in. Open Codex and sign in.' });

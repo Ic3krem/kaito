@@ -1,0 +1,236 @@
+// AI pages: Connections, Agents, Automations, Scheduler. Sample data from the artifact until the AI layer lands;
+// Agents' "Waiting for you" is the island's approval queue, so Approve/Deny match the notch.
+import { ComboBox } from "std-widgets.slint";
+import { T, Heading, Sub, Btn, Card, Dot, Switch, Field } from "theme.slint";
+
+export struct Approval { who: string, what: string }
+export struct Job { name: string, who: string, status: string, dot: string }
+
+component Bar inherits VerticalLayout {
+    in property <string> name;
+    in property <int> used;
+    in property <string> note;
+    spacing: 4px;
+    HorizontalLayout {
+        Sub { text: root.name; font-size: 13px; }
+        Sub { text: root.used + "% used"; font-size: 13px; horizontal-alignment: right; }
+    }
+    Rectangle {
+        height: 6px;
+        border-radius: 3px;
+        background: #2a2b2f;
+        Rectangle { x: 0; width: parent.width * root.used / 100; border-radius: 3px; background: root.used > 85 ? T.red : root.used > 60 ? T.amber : T.on; }
+    }
+    if root.note != "": Sub { text: root.note; font-size: 11px; }
+}
+
+component ListRow inherits Rectangle {
+    min-height: 48px;
+    HorizontalLayout { spacing: 12px; padding-top: 10px; padding-bottom: 10px; @children }
+    Rectangle { y: parent.height - 1px; height: 1px; background: T.line; }
+}
+
+export struct ConnBar { label: string, pct: int, note: string }
+// status: ok | off | error. meta: "Claude Code · 2 min ago" or the state in words. busy: a Reconnect is in flight.
+export struct Conn { id: string, name: string, plan: string, status: string, note: string, meta: string, busy: bool, bars: [ConnBar] }
+
+export component ConnectionsPage inherits Rectangle {
+    in property <[Conn]> conns;
+    callback refresh(string);
+    callback note(string);
+    // one row per subscription: who + plan | both limit bars (or why there are none) | Reconnect
+    VerticalLayout {
+        spacing: 10px;
+        alignment: start;
+        if root.conns.length == 0: Card {
+            VerticalLayout {
+                padding: 16px;
+                Sub { text: "Waiting for kaito-agents to read your AI tools. It runs while AI agents is on and needs Node.js."; font-size: 13px; wrap: word-wrap; }
+            }
+        }
+        if root.conns.length > 0: Card {
+            VerticalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                for c in root.conns: ListRow {
+                    min-height: 64px;
+                    VerticalLayout {
+                        width: 190px;
+                        alignment: center;
+                        spacing: 2px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Heading { text: c.name; font-size: 14px; }
+                            if c.plan != "": Sub { text: c.plan; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            Dot { kind: c.status == "ok" ? "ok" : c.status == "error" ? "w" : ""; y: 5px; }
+                            Sub { text: c.meta; font-size: 12px; overflow: elide; }
+                        }
+                    }
+                    if c.bars.length > 0: HorizontalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 16px;
+                        for b in c.bars: VerticalLayout { alignment: center; horizontal-stretch: 1; Bar { name: b.label; used: b.pct; note: b.note; } }
+                    }
+                    if c.bars.length == 0: Sub { text: c.note; font-size: 12px; horizontal-stretch: 1; vertical-alignment: center; wrap: word-wrap; }
+                    VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            alignment: end;
+                            width: 120px;
+                            Btn {
+                                text: c.busy ? "Checking…" : c.status == "off" ? "Check again" : "Reconnect";
+                                small: true;
+                                label: (c.status == "off" ? "Check " : "Reconnect ") + c.name;
+                                clicked => { if !c.busy { root.refresh(c.id); } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Sub { text: "Kaito reads limits from each tool's own app on this PC (Claude Code, Codex, the Antigravity app) and never stores your tokens. A tool that cannot be read shows why, never 0%. Refreshed every 10 minutes and when you open this page."; font-size: 12px; wrap: word-wrap; }
+    }
+}
+
+export component AgentsPage inherits Rectangle {
+    in property <[Approval]> approvals;
+    in property <[Job]> jobs;
+    callback decide(bool);
+    callback note(string);
+    VerticalLayout {
+        spacing: 8px;
+        alignment: start;
+        Card {
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+                Heading { text: "New job"; font-size: 14px; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    job := Field { placeholder: "Describe the job…"; }
+                    ComboBox { model: ["Auto (Kaito picks)", "Claude", "Codex", "Gemini", "OpenCode"]; width: 170px; }
+                    Btn { text: "Start"; primary: true; height: 32px; clicked => { root.note("Sample: agents start with the AI layer"); job.text = ""; } }
+                }
+            }
+        }
+        Heading { text: "Waiting for you"; font-size: 16px; height: 34px; vertical-alignment: bottom; }
+        if root.approvals.length == 0: Sub { text: "No approvals waiting."; height: 30px; }
+        for a[i] in root.approvals: ListRow {
+            Dot { kind: "r"; y: 10px; }
+            Text { text: a.who + " wants to " + a.what; color: T.ink; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+            // the island's queue answers its first request: only the first row has buttons
+            if i == 0: Btn { text: "Deny"; small: true; clicked => { root.decide(false); } }
+            if i == 0: Btn { text: "Approve"; small: true; primary: true; clicked => { root.decide(true); } }
+        }
+        Heading { text: "Jobs"; font-size: 16px; height: 34px; vertical-alignment: bottom; }
+        for j in root.jobs: ListRow {
+            Dot { kind: j.dot; y: 10px; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text { text: j.name; color: T.ink; font-size: 14px; font-weight: 600; }
+                Sub { text: j.who; font-size: 12px; }
+            }
+            Sub { text: j.status; }
+        }
+    }
+}
+
+export component AutomationsPage inherits Rectangle {
+    callback note(string);
+    property <int> sel: 0;
+    property <[{ n: string, on: bool, last: string, nodes: [{ t: string, s: string, ai: bool }] }]> flows: [
+        { n: "Morning brief", on: true, last: "Today 8:00 · ok", nodes: [{ t: "Schedule", s: "Weekdays 8:00" }, { t: "Calendar", s: "Today's events" }, { t: "Tasks", s: "Due today" }, { t: "Claude agent", s: "Write the brief", ai: true }, { t: "Notch", s: "Show pop-up" }] },
+        { n: "Downloads sorter", on: true, last: "Today 11:42 · ok", nodes: [{ t: "File watch", s: "Downloads" }, { t: "Switch", s: "By type" }, { t: "Files", s: "Move to folder" }] },
+        { n: "PR review", on: false, last: "Yesterday 17:10 · failed", nodes: [{ t: "Webhook", s: "GitHub push" }, { t: "Codex agent", s: "Review diff", ai: true }, { t: "Approval", s: "Wait for you" }, { t: "HTTP", s: "Post comment" }] },
+    ];
+    VerticalLayout {
+        spacing: 10px;
+        alignment: start;
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            for f[i] in root.flows: Btn { text: f.n; small: true; primary: i == root.sel; clicked => { root.sel = i; } }
+            Btn { text: "+ New flow"; small: true; clicked => { root.note("Sample: the flow canvas arrives with the AI layer"); } }
+        }
+        Card {
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
+                HorizontalLayout {
+                    Heading { text: root.flows[root.sel].n; font-size: 14px; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: end;
+                        Sub { text: root.flows[root.sel].on ? "On" : "Off"; }
+                        Switch { checked: root.flows[root.sel].on; label: "Flow on"; }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 0px;
+                    alignment: start;
+                    for n[i] in root.flows[root.sel].nodes: HorizontalLayout {
+                        if i > 0: Rectangle {
+                            width: 18px;
+                            Rectangle { y: (parent.height - 2px) / 2; height: 2px; background: #3a3b40; }
+                        }
+                        Rectangle {
+                            width: 110px;
+                            height: 52px;
+                            border-radius: 12px;
+                            background: T.bg;
+                            border-width: 1px;
+                            border-color: n.ai ? #2f5a48 : #2b2c31;
+                            VerticalLayout {
+                                padding-left: 10px;
+                                padding-right: 6px;
+                                alignment: center;
+                                Text { text: n.t; color: T.ink; font-size: 13px; font-weight: 600; overflow: elide; }
+                                Text { text: n.s; color: T.mute; font-size: 12px; overflow: elide; }
+                            }
+                        }
+                    }
+                }
+                Sub { text: "Last run: " + root.flows[root.sel].last; font-size: 12px; }
+            }
+        }
+        Sub { text: "Agent nodes check the plan-limit guard before they start. Sample data."; font-size: 12px; }
+    }
+}
+
+export component SchedulerPage inherits Rectangle {
+    callback note(string);
+    VerticalLayout {
+        spacing: 0px;
+        alignment: start;
+        for s in [
+            { t: "8:00", n: "Morning brief", k: "auto", r: "Weekdays" },
+            { t: "11:00", n: "Downloads sorter", k: "auto", r: "Every hour" },
+            { t: "13:00", n: "Codex: run test suite on main", k: "agent", r: "Daily" },
+            { t: "18:00", n: "Claude: summarise what changed today", k: "agent", r: "Weekdays" },
+        ]: ListRow {
+            Sub { text: s.t; width: 48px; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text { text: s.n; color: T.ink; font-size: 14px; font-weight: 600; }
+                Sub { text: s.r; font-size: 12px; }
+            }
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 20px;
+                    width: kind.preferred-width + 14px;
+                    border-radius: 6px;
+                    background: s.k == "agent" ? #1d3b30 : #2b2440;
+                    kind := Text { text: s.k == "agent" ? "Agent run" : "Automation"; font-size: 12px; color: s.k == "agent" ? T.on : #c9b6ff; horizontal-alignment: center; vertical-alignment: center; }
+                }
+            }
+        }
+        HorizontalLayout { padding-top: 12px; alignment: start; Btn { text: "+ Schedule"; small: true; clicked => { root.note("Sample: scheduling arrives with the AI layer"); } } }
+        Sub { text: "When agents and automations run. Reminders and focus blocks live in Calendar. Turning AI off pauses these; nothing is deleted. Sample data."; font-size: 12px; wrap: word-wrap; height: 44px; }
+    }
+}
