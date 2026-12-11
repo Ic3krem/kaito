@@ -15,6 +15,7 @@
  * @property {'autonomous'|'approvals'|'readonly'} mode   effective mode (stricter of project and agent)
  * @property {string[]} [approve]    approval classes asked for in 'approvals' mode
  * @property {BrainTool[]} [tools]   brain tools; agents get their runtime's own tools instead
+ * @property {string[]} [agentTools]  agent runs: the runtime's tools to offer (claude: SDK tool names); empty = runtime default
  * @property {string|null} [resumeId] session/thread to continue
  * @property {AbortSignal} [signal]
  * @property {(e: RunEvent) => void} onEvent
