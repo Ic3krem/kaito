@@ -6,7 +6,7 @@ export { RpcError };
 
 const folderOk = p => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 
-export async function handle(type, data = {}, { store }) {
+export async function handle(type, data = {}, { store, approvals }) {
   switch (type) {
     case 'projects.list': return { projects: store.projects.list() };
     case 'projects.save': return { project: store.projects.save(data) };
@@ -23,6 +23,10 @@ export async function handle(type, data = {}, { store }) {
       const reason = !project ? 'project_missing' : !folderOk(project.folder) ? 'folder_missing' : null;
       return { chat, project: project ?? null, events: store.chats.read(data.chatId), readonly: !!reason, ...(reason ? { reason } : {}) };
     }
+    case 'approval.list': return { approvals: approvals.list() };
+    case 'approval.answer':
+      if (typeof data.allow !== 'boolean') throw new RpcError('bad_request');
+      approvals.answer(data.id, data.allow); return {};
     default: throw new RpcError('unknown_type');
   }
 }

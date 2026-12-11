@@ -70,6 +70,18 @@ test('slug_is_unique', () => {
   assert.equal(s.agents.save({ ...a, goodAt: 'tests' }).slug, a.slug); // editing keeps it
 });
 
+test('approval rpc', async () => {
+  const { createApprovals } = await import('./approvals.mjs');
+  const approvals = createApprovals(() => {});
+  const p = approvals.ask({ chatId: 'c', agent: 'A', cls: 'git', detail: 'git push' });
+  const ctx = { store: openStore(tmp()), approvals };
+  const [req] = (await handle('approval.list', {}, ctx)).approvals;
+  assert.equal(await code(handle('approval.answer', { id: req.id, allow: 'yes' }, ctx)), 'bad_request');
+  await handle('approval.answer', { id: req.id, allow: true }, ctx);
+  assert.equal(await p, true);
+  assert.equal(await code(handle('approval.answer', { id: req.id, allow: true }, ctx)), 'not_found');
+});
+
 test('agent validation and unknown types', async () => {
   const s = openStore(tmp());
   assert.equal(await code(handle('agents.save', { name: '', runtime: 'claude' }, { store: s })), 'bad_request');
