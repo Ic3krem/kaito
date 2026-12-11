@@ -1,5 +1,5 @@
 {
-  "name": "kiro-agents",
+  "name": "kaito-agents",
   "private": true,
   "type": "module",
   "scripts": { "test": "node --test" },

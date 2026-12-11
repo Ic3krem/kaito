@@ -1,0 +1,106 @@
+// Tasks page: the artifact's kanban (.kan .col .tk), live from kaito-core. Drag a card to another column, or use →.
+import { T, Btn, Sub, Heading, Field } from "theme.slint";
+
+export struct TaskRow { idx: int, title: string, tag: string, due: string }
+export struct TaskColumn { key: string, name: string, items: [TaskRow] }
+
+export component TasksPage inherits Rectangle {
+    in property <[TaskColumn]> columns;
+    in property <bool> offline;
+    in property <string> offline-text;
+    callback add(string);
+    callback move(int, string);
+    callback touched();
+
+    // drag state: the card's index, the pointer x inside the board, and the column under it
+    property <int> drag-idx: -1;
+    property <length> drag-x;
+    property <int> over: drag-idx < 0 ? -1 : max(0, min(2, floor(drag-x / (kan.width / 3))));
+
+    function drop() {
+        if (drag-idx >= 0 && over >= 0) { move(drag-idx, columns[over].key); }
+        drag-idx = -1;
+    }
+
+    VerticalLayout {
+        spacing: 12px;
+        if root.offline: Sub { text: root.offline-text; font-size: 14px; }
+        kan := HorizontalLayout {
+            spacing: 12px;
+            alignment: stretch;
+            for col[ci] in root.columns: Rectangle {
+                background: #16171a;
+                border-radius: 12px;
+                border-width: root.over == ci && root.drag-idx >= 0 ? 2px : 0px;
+                border-color: #3a3b40;
+                horizontal-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    padding: 10px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        padding-left: 4px;
+                        padding-right: 4px;
+                        Heading { text: col.name; font-size: 14px; }
+                        Sub { text: col.items.length; horizontal-alignment: right; }
+                    }
+                    for t in col.items: card := Rectangle {
+                        background: root.drag-idx == t.idx ? #202125 : T.card;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: ta.has-hover ? #2f3035 : transparent;
+                        min-height: lay.preferred-height;
+                        accessible-role: list-item;
+                        accessible-label: t.title;
+                        ta := TouchArea {
+                            mouse-cursor: root.drag-idx == t.idx ? grabbing : grab;
+                            moved => {
+                                if (self.pressed && (abs(self.mouse-x - self.pressed-x) > 6px || abs(self.mouse-y - self.pressed-y) > 6px)) {
+                                    root.drag-idx = t.idx;
+                                    root.drag-x = card.absolute-position.x - kan.absolute-position.x + self.mouse-x;
+                                }
+                            }
+                            pointer-event(e) => {
+                                if (e.kind == PointerEventKind.up && root.drag-idx == t.idx) { root.drop(); }
+                                if (e.kind == PointerEventKind.cancel) { root.drag-idx = -1; }
+                                root.touched();
+                            }
+                        }
+                        lay := VerticalLayout {
+                            padding: 10px;
+                            spacing: 6px;
+                            Text { text: t.title; color: T.ink; font-size: 14px; wrap: word-wrap; }
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Sub { text: t.tag == "" ? t.due : t.due == "" ? t.tag : t.tag + " · " + t.due; font-size: 12px; horizontal-stretch: 1; }
+                                if ci < 2: Btn {
+                                    text: "→";
+                                    small: true;
+                                    height: 22px;
+                                    min-width: 30px;
+                                    label: "Move to " + root.columns[ci + 1].name;
+                                    clicked => { root.move(t.idx, root.columns[ci + 1].key); }
+                                }
+                            }
+                        }
+                    }
+                    if col.items.length == 0: Sub { text: "Nothing here"; height: 30px; }
+                    if col.key == "todo": HorizontalLayout {
+                        spacing: 6px;
+                        newt := Field {
+                            placeholder: "New task";
+                            accepted(s) => { if (s != "") { root.add(s); self.text = ""; } }
+                        }
+                        Btn {
+                            text: "Add";
+                            small: true;
+                            height: 32px;
+                            clicked => { if (newt.text != "") { root.add(newt.text); newt.text = ""; } }
+                        }
+                    }
+                }
+            }
+        }
+        Sub { text: "Drag cards between columns, or use →. Tasks due today show on the notch Today tab."; font-size: 12px; wrap: word-wrap; }
+    }
+}

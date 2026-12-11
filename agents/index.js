@@ -1,5 +1,5 @@
-// kiro-agents: runs only while AI is on. kiro-core starts it and stops it by closing stdin (also closed if kiro-core dies).
-// Today it reads AI plan limits and publishes them to kiro-core, which relays them to the notch.
+// kaito-agents: runs only while AI is on. kaito-core starts it and stops it by closing stdin (also closed if kaito-core dies).
+// Today it reads AI plan limits and publishes them to kaito-core, which relays them to the notch.
 import fs from 'node:fs';
 import path from 'node:path';
 import { READERS } from './limits.mjs';
@@ -36,7 +36,7 @@ function readAll(force) {
 
 function connect() {
   let info;
-  try { info = JSON.parse(fs.readFileSync(path.join(process.env.APPDATA || '', 'Kiro', 'core.json'), 'utf8')); }
+  try { info = JSON.parse(fs.readFileSync(path.join(process.env.APPDATA || '', 'Kaito', 'core.json'), 'utf8')); }
   catch { return setTimeout(connect, 3e3); }
   token = info.token;
   ws = new WebSocket(`ws://127.0.0.1:${info.port}/`);
