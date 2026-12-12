@@ -44,8 +44,11 @@ pub fn url(core: &CoreInfo, ask: Option<&str>) -> String {
 /// `chat/` beside kaito.exe (release zip); in a dev build, the repo's `chat/`.
 fn folder() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?.parent()?.join("chat");
-    let dev = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../chat"));
-    [exe, dev].into_iter().find(|p| p.join("index.html").is_file())
+    #[cfg(debug_assertions)] // release exes must not carry the builder's repo path
+    let dev = Some(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../chat")));
+    #[cfg(not(debug_assertions))]
+    let dev = None;
+    std::iter::once(exe).chain(dev).find(|p| p.join("index.html").is_file())
 }
 
 /// Opens the window, or brings it forward (and hands it `ask`) when it is already open.
@@ -219,6 +222,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(debug_assertions)]
     fn dev_build_finds_repo_chat_folder() {
         assert!(folder().is_some_and(|p| p.join("render.mjs").is_file()));
     }

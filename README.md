@@ -61,6 +61,7 @@ Data stays on your PC in `%APPDATA%\Kaito` and `%LOCALAPPDATA%\Kaito`. Lyrics co
 Needs Rust (stable), the .NET 10 SDK and the Visual Studio C++ build tools.
 
 ```powershell
+$env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=~$([char]0x1f)--remap-path-prefix=$PWD=kaito"  # keeps your folders out of the exe
 cargo build --release --manifest-path kaito-notch/Cargo.toml          # kaito-notch\target\release\kaito.exe
 $env:PATH = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer;$env:PATH"
 dotnet publish core/src/Kaito.Core -c Release -r win-x64 -o out/core-pub

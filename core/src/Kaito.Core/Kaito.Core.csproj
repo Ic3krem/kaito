@@ -28,4 +28,9 @@
     <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-p3jp-9v83-76w9" />
   </ItemGroup>
 
+  <!-- The native exe names its .pdb by file name only, not the builder's full path. -->
+  <ItemGroup>
+    <LinkerArg Include="/PDBALTPATH:%_PDB%" />
+  </ItemGroup>
+
 </Project>
