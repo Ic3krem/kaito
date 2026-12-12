@@ -77,7 +77,9 @@ export function createCodexRuntime({ spawn, exe = which('codex'), apiKey } = {})
         const thread = {
           cwd,
           sandbox: SANDBOX[effMode],
-          approvalPolicy: effMode === 'approvals' ? 'on-request' : 'never',
+          // on-request asks only to leave the sandbox; untrusted asks before every edit and non-read-only command,
+          // and askFor waves through the kinds the user did not tick
+          approvalPolicy: effMode !== 'approvals' ? 'never' : ['edit', 'command', 'install', 'git'].some(c => approve.includes(c)) ? 'untrusted' : 'on-request',
           ...(effMode === 'approvals' ? { config: { 'sandbox_workspace_write.network_access': true } } : {}),
           ...(instructions ? { developerInstructions: instructions } : {}),
           ...(model ? { model } : {}),

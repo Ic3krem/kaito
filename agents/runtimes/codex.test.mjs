@@ -77,6 +77,7 @@ test('approval_request_calls_ask_and_replies', async () => {
   assert.deepEqual(asked.map(a => [a.cls, a.detail]), [['install', 'npm install left-pad'], ['edit', 'file changes']]);
   const ans = Object.fromEntries(srvRef.answers.map(a => [a.id, a.result.decision]));
   assert.deepEqual(ans, { 90: 'decline', 91: 'accept', 92: 'accept' });
+  assert.equal(sentOf(spawn, CODEX.threadStart).params.approvalPolicy, 'untrusted'); // ticked kinds must reach Kaito
 });
 
 test('autonomous_sets_never_and_full_access', async () => {

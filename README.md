@@ -4,7 +4,8 @@
 
 A small notch for Windows. Kaito sits on a screen edge as a black island and wakes up to show what is going on:
 music with synced lyrics, volume and output changes, battery, your next meeting, tasks, quick tiles, system stats,
-and (optionally) your AI tools' usage limits. Long-press, right-click or the gear opens the full menu.
+and (optionally) your AI tools' usage limits and a small team of AI agents that work in your project folders.
+Long-press, right-click or the gear opens the full menu.
 
 Runs on Windows 10 1809+ and Windows 11 (x64). Idle use is about 20 MB of RAM and near-zero CPU.
 
@@ -13,9 +14,35 @@ Runs on Windows 10 1809+ and Windows 11 (x64). Idle use is about 20 MB of RAM an
 1. Download the zip from [Releases](../../releases) and unzip it anywhere.
 2. Run `start-kaito.ps1` (right-click → Run with PowerShell), or make a shortcut to
    `powershell.exe -WindowStyle Hidden -ExecutionPolicy Bypass -File "<folder>\start-kaito.ps1"` with `kaito.ico` as its icon.
-3. Optional: the AI limits page needs [Node.js](https://nodejs.org) 20+ and runs `npm i --omit=optional` in `agents\` once.
+3. Optional, for AI: install [Node.js](https://nodejs.org) 20+ and run `npm i --omit=optional` in `agents\` once.
+   The chat window needs the Microsoft Edge WebView2 Runtime (already on Windows 11 and most Windows 10 PCs).
 
 Settings → *Start at sign-in* adds Kaito to your startup apps.
+
+## AI agents (optional)
+
+Off by default. With *AI agents* off, Kaito starts no Node process, no browser view and makes no model calls.
+
+Switch it on in the menu, then on the **Agents** page add a **project** (a folder the agents work in) and, if you like,
+edit the **agents**. Three come ready: Planner (Claude, read-only), Coder (Codex) and Reviewer (Claude, read-only).
+Open the chat from the notch (*Tell Kaito*, Ctrl+Alt+K, or *Open chat* on the Agents tab) or the Agents page. A
+**brain** model reads your message, answers or hands steps to agents (`@coder` asks for one by name), and you watch
+each step in the chat; the notch shows what is running.
+
+**Sign-in or API key.** Claude and Codex agents use your own sign-in to Claude Code and Codex on this PC by default,
+so they count against those plans. An agent or brain can use an API key instead (OpenAI, Gemini, OpenRouter,
+Anthropic, or a local Ollama): add keys under **AI connections → API keys**. Keys are stored in Windows Credential
+Manager and handed only to the local `kaito-agents` process; Kaito never shows them again.
+
+**Permission modes** (per project, an agent can be stricter):
+
+- **Ask (approvals)**: before the kinds of action you tick (edit files, commands, installs, git, outside the folder,
+  network) the notch and the chat ask; Deny stops that action.
+- **Autonomous — not confined**: agents edit, run commands and install without asking, and nothing keeps them inside
+  the project folder. Use it only on folders you can afford to lose, ideally under git.
+- **Read-only** (agents only): the agent can read and search, nothing else.
+
+Chats, agents and projects are files in `%APPDATA%\Kaito\ai`. Nothing is sent anywhere except to the model you picked.
 
 ## Parts
 
@@ -23,7 +50,8 @@ Settings → *Start at sign-in* adds Kaito to your startup apps.
 |---|---|---|
 | `kaito-notch/` | The notch and its menu window (`kaito.exe`) | Rust, Skia, Slint |
 | `core/` | `Kaito.Core.exe`: tasks, calendar, settings, a local WebSocket the notch talks to | .NET 10 Native AOT |
-| `agents/` | Optional reader for Claude / Codex / Antigravity usage limits | Node.js |
+| `agents/` | Optional `kaito-agents`: AI limits, agents, chats, approvals | Node.js (Claude Agent SDK, Codex app-server) |
+| `chat/` | The chat window's page (shown in WebView2 by `kaito.exe`) | HTML, JavaScript |
 | `tools/` | Launcher script and the icon generator | PowerShell, Python |
 
 Data stays on your PC in `%APPDATA%\Kaito` and `%LOCALAPPDATA%\Kaito`. Lyrics come from [LRCLIB](https://lrclib.net) only after you allow it.
@@ -40,13 +68,14 @@ cd agents; npm i --omit=optional
 ```
 
 Then run `tools\start-kaito.ps1`. `kaito.exe --dev` opens a control panel for trying states by hand.
+`tools\pack-release.ps1 -Version x.y.z` puts the release zip in `out\release\`.
 
 ## Test
 
 ```powershell
 dotnet test core/Kaito.sln
 cargo test --manifest-path kaito-notch/Cargo.toml
-node --test agents/limits.test.mjs
+node --test agents/*.test.mjs agents/runtimes/*.test.mjs chat/*.test.mjs
 ```
 
 Tests marked `#[ignore]` need a desktop session or the network; run them with `-- --ignored`. Their screenshots go to `out/shots/`.
