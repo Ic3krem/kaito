@@ -152,3 +152,15 @@ test('api key goes to env only for key auth', async () => {
   await createCodexRuntime({ spawn: s2, exe: 'codex' }).run({ ...base, mode: 'autonomous' });
   assert.equal(s2.last.opts.env, undefined);
 });
+
+test('outside_with_every_edit_and_command_asked_drops_the_sandbox', async () => {
+  const sandboxFor = async approve => {
+    const spawn = fakeSpawn(server({ turn: (m, srv) => done(srv) }));
+    await createCodexRuntime({ spawn, exe: 'codex' }).run({ ...base, mode: 'approvals', approve, ask: async () => true });
+    const p = sentOf(spawn, CODEX.threadStart).params;
+    return [p.sandbox, p.approvalPolicy];
+  };
+  assert.deepEqual(await sandboxFor(['outside', 'edit', 'command']), ['danger-full-access', 'untrusted']);
+  assert.deepEqual(await sandboxFor(['outside', 'command']), ['workspace-write', 'untrusted']); // an unasked edit could leave the folder
+  assert.deepEqual(await sandboxFor(['outside']), ['workspace-write', 'on-request']);
+});

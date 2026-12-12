@@ -43,6 +43,8 @@ mode decides what they may do.
 
 - **Ask (approvals)**: before the kinds of action you tick (edit files, commands, installs, git, outside the folder,
   network) the notch and the chat ask; Deny stops that action.
+  Codex agents stay inside the project folder unless you tick *outside the folder* together with *edit files* and
+  *commands*, so that each step that could leave it asks you first.
 - **Autonomous — not confined**: agents edit, run commands and install without asking, and nothing keeps them inside
   the project folder. Use it only on folders you can afford to lose, ideally under git.
 - **Read-only** (agents only): the agent can read and search, nothing else.

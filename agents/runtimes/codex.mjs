@@ -76,7 +76,9 @@ export function createCodexRuntime({ spawn, exe = which('codex'), apiKey } = {})
         rpc.notify('initialized');
         const thread = {
           cwd,
-          sandbox: SANDBOX[effMode],
+          // Codex's sandbox also confines approved commands, so "outside the folder" can only be granted by
+          // dropping it, and only when every edit and command already comes to the user first.
+          sandbox: effMode === 'approvals' && ['outside', 'edit', 'command'].every(c => approve.includes(c)) ? 'danger-full-access' : SANDBOX[effMode],
           // on-request asks only to leave the sandbox; untrusted asks before every edit and non-read-only command,
           // and askFor waves through the kinds the user did not tick
           approvalPolicy: effMode !== 'approvals' ? 'never' : ['edit', 'command', 'install', 'git'].some(c => approve.includes(c)) ? 'untrusted' : 'on-request',
