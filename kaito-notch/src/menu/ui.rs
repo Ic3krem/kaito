@@ -30,6 +30,8 @@ thread_local! {
     static OPEN: RefCell<Option<Open>> = const { RefCell::new(None) };
     static PAGE: std::cell::Cell<Page> = const { std::cell::Cell::new(Page::Home) };
     static VIEW: RefCell<Option<View>> = const { RefCell::new(None) };
+    /// The folder picker is up: it takes the foreground, which must not close the menu under it.
+    static PICKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// Hooks into the host, so this module does not depend on it (set once by `host::run`).
@@ -41,6 +43,8 @@ pub struct Hooks {
     pub media: Box<dyn Fn(crate::ui::island::Hit)>,
     pub set_volume: Box<dyn Fn(u8)>,
     pub set_output: Box<dyn Fn(usize)>,
+    /// Open the chat window, sending this text when it is not empty.
+    pub chat: Box<dyn Fn(String)>,
     /// Approve (true) or deny the first waiting request.
     pub decide: Box<dyn Fn(bool)>,
     /// Read one AI source again (Some(id)) or all that are stale (None).
@@ -48,6 +52,8 @@ pub struct Hooks {
     pub add_task: Box<dyn Fn(String)>,
     pub move_task: Box<dyn Fn(usize, String)>,
     pub closed: Box<dyn Fn()>,
+    /// A request to kaito-core / kaito-agents (agents, projects and keys saves, removals and lists).
+    pub core: Box<dyn Fn(&str, serde_json::Value)>,
     /// Settings page: (key, value) -> applied and saved, or text for the toast. Keys: startup, ics, longPress, edge, game.
     pub setting: Box<dyn Fn(&str, serde_json::Value) -> Result<(), String>>,
     /// Controls page tools: screenshot, record, colour, bt-settings. Err = text for the toast.
@@ -109,8 +115,15 @@ pub fn preview(view: &View, page: Page) -> Result<MenuWindow, slint::PlatformErr
     win.set_version(env!("CARGO_PKG_VERSION").into());
     win.set_offline_text(crate::core_client::OFFLINE_TEXT.into());
     VIEW.with(|v| *v.borrow_mut() = Some(view.clone()));
+    wire_rules(&win);
     fill(&win, view, page);
     Ok(win)
+}
+
+/// The rules the agent and project editors ask Rust for (pure, so look checks get them too).
+fn wire_rules(win: &MenuWindow) {
+    win.on_shows(|rt, f| super::agent_form_fields(&rt).iter().any(|x| x.id() == f.as_str()));
+    win.on_project_note(|m| super::ai::project_note(&m).into());
 }
 
 fn fill(win: &MenuWindow, v: &View, page: Page) {
@@ -191,11 +204,20 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
     win.set_s_press(match crate::settings_local::long_press(&prefs) { None => 2, Some(ms) if ms >= 800 => 1, _ => 0 });
     win.set_s_edge(crate::settings_local::edge(&prefs).and_then(|e| crate::settings_local::EDGES.iter().position(|(x, _)| *x == e)).unwrap_or(0) as i32);
     win.set_s_game(i32::from(crate::settings_local::game(&prefs) == crate::notch::GameMode::Stats));
-    win.set_approvals(ModelRc::new(VecModel::from(v.approvals.iter().map(|(w, c)| Approval { who: w.as_str().into(), what: format!("run {c}").into() }).collect::<Vec<_>>())));
-    win.set_jobs(ModelRc::new(VecModel::from(v.jobs.iter().map(|(n, t, busy)| Job { name: n.as_str().into(), who: "Sample agent".into(), status: t.as_str().into(), dot: (if t.contains("waiting") { "w" } else if *busy { "ok" } else { "" }).into() }).collect::<Vec<_>>())));
+    win.set_ai_agents(ModelRc::new(VecModel::from(v.agents.iter().map(|a| AgentForm { id: a.id.as_str().into(), name: a.name.as_str().into(), slug: a.slug.as_str().into(), good_at: a.good_at.as_str().into(),
+        runtime: a.runtime.as_str().into(), provider: a.provider.as_str().into(), model: a.model.as_str().into(), auth: a.auth.as_str().into(),
+        instructions: a.instructions.as_str().into(), tools: a.tools.as_str().into(), mode: a.mode.as_str().into() }).collect::<Vec<_>>())));
+    let has = |p: &super::ProjectRow, c: &str| p.approve.iter().any(|x| x == c);
+    win.set_projects(ModelRc::new(VecModel::from(v.projects.iter().map(|p| ProjectForm { id: p.id.as_str().into(), name: p.name.as_str().into(), folder: p.folder.as_str().into(),
+        mode: p.mode.as_str().into(), edit: has(p, "edit"), command: has(p, "command"), install: has(p, "install"), git: has(p, "git"), outside: has(p, "outside"), network: has(p, "network"),
+        brain: p.brain.as_str().into(), model: p.model.as_str().into() }).collect::<Vec<_>>())));
+    win.set_keys(ModelRc::new(VecModel::from(v.keys.iter().map(|k| KeyRowUi { id: k.id.into(), label: k.label.into(), set: k.set, status: k.status.into() }).collect::<Vec<_>>())));
+    win.set_approvals(ModelRc::new(VecModel::from(v.approvals.iter().map(|(w, c)| Approval { who: w.as_str().into(), what: c.as_str().into() }).collect::<Vec<_>>())));
+    win.set_jobs(ModelRc::new(VecModel::from(v.jobs.iter().map(|(n, t, busy)| Job { name: n.as_str().into(), who: "".into(), status: t.as_str().into(), dot: (if t.contains("waiting") { "w" } else if *busy { "ok" } else { "" }).into() }).collect::<Vec<_>>())));
 }
 
 fn wire(win: &MenuWindow) {
+    wire_rules(win);
     let weak = win.as_weak();
     win.on_go(move |id| {
         let Some(p) = Page::from_id(&id) else { return };
@@ -206,6 +228,33 @@ fn wire(win: &MenuWindow) {
     });
     win.on_close_menu(close_soon);
     win.on_touched(touched);
+    let send = |kind: &str, data: serde_json::Value| { touched(); if let Some(h) = hooks() { (h.core)(kind, data); } };
+    win.on_browse(|cur| pick_folder(&cur).into());
+    let weak = win.as_weak();
+    win.on_save_agent(move |f| {
+        let a = super::AgentRow { id: f.id.into(), name: f.name.into(), slug: f.slug.into(), good_at: f.good_at.into(), runtime: f.runtime.into(), provider: f.provider.into(),
+            model: f.model.into(), auth: f.auth.into(), instructions: f.instructions.into(), tools: f.tools.into(), mode: f.mode.into() };
+        let all = VIEW.with(|v| v.borrow().as_ref().map(|v| v.agents.clone()).unwrap_or_default());
+        if let Err(e) = super::validate_agent(&a, &all) { if let Some(w) = weak.upgrade() { w.set_agent_error(e.into()); } return false; }
+        send("agents.save", super::ai::agent_json(&a));
+        send("agents.list", serde_json::json!({}));
+        true
+    });
+    let weak = win.as_weak();
+    win.on_save_project(move |f| {
+        let approve = [("edit", f.edit), ("command", f.command), ("install", f.install), ("git", f.git), ("outside", f.outside), ("network", f.network)]
+            .into_iter().filter(|(_, on)| *on).map(|(c, _)| c.to_string()).collect();
+        let p = super::ProjectRow { id: f.id.into(), name: f.name.into(), folder: f.folder.into(), mode: f.mode.into(), approve, brain: f.brain.into(), model: f.model.into() };
+        if let Err(e) = super::ai::validate_project(&p) { if let Some(w) = weak.upgrade() { w.set_project_error(e.into()); } return false; }
+        send("projects.save", super::ai::project_json(&p));
+        send("projects.list", serde_json::json!({}));
+        true
+    });
+    win.on_remove_agent(move |id| { send("agents.remove", serde_json::json!({"id": id.as_str()})); send("agents.list", serde_json::json!({})); });
+    win.on_remove_project(move |id| { send("projects.remove", serde_json::json!({"id": id.as_str()})); send("projects.list", serde_json::json!({})); });
+    // the key goes straight to kaito-core (Credential Manager); nothing here keeps it
+    win.on_save_key(move |p, v| send("keys.set", serde_json::json!({"provider": p.as_str(), "value": v.trim()})));
+    win.on_remove_key(move |p| send("keys.remove", serde_json::json!({"provider": p.as_str()})));
     win.on_set_ai(|on| { touched(); if let Some(h) = hooks() { (h.set_ai)(on); } });
     win.on_add_task(|s| { touched(); if let Some(h) = hooks() { (h.add_task)(s.to_string()); } });
     let weak = win.as_weak();
@@ -293,6 +342,7 @@ fn wire(win: &MenuWindow) {
             Ok(()) => close_soon(), // out of the way of the snip, the recorder, the pixel or Settings
         }
     });
+    win.on_chat(|t| { touched(); if let Some(h) = hooks() { (h.chat)(t.to_string()); } });
     win.on_decide(|ok| { touched(); if let Some(h) = hooks() { (h.decide)(ok); } });
     win.on_move_task(|i, c| { touched(); if let Some(h) = hooks() { (h.move_task)(i.max(0) as usize, c.to_string()); } });
 }
@@ -344,6 +394,29 @@ fn change(f: impl FnOnce() -> Result<(), String> + Send + 'static) {
     });
 }
 
+/// A line on the open menu's toast (a refused save).
+pub fn toast(text: &str) { OPEN.with(|o| if let Some(m) = o.borrow().as_ref() { m.win.set_toast(text.into()); }); }
+
+/// Windows' folder picker over the menu; the current text when cancelled.
+fn pick_folder(current: &str) -> String {
+    use windows::Win32::{System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER}, UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_PICKFOLDERS, SIGDN_FILESYSPATH}};
+    let owner = OPEN.with(|o| o.borrow().as_ref().and_then(|m| m.hwnd));
+    PICKING.with(|p| p.set(true));
+    let picked = unsafe {
+        CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok().and_then(|d| {
+            d.SetOptions(d.GetOptions().ok()? | FOS_PICKFOLDERS).ok()?;
+            d.Show(owner).ok()?;
+            let p = d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+            let s = p.to_string().ok();
+            CoTaskMemFree(Some(p.0 as _));
+            s
+        })
+    };
+    PICKING.with(|p| p.set(false));
+    touched();
+    picked.unwrap_or_else(|| current.to_string())
+}
+
 fn close_soon() { slint::Timer::single_shot(Duration::ZERO, close); }
 
 fn touched() { OPEN.with(|o| if let Some(m) = o.borrow_mut().as_mut() { m.last_input = Instant::now(); }); }
@@ -373,7 +446,7 @@ fn check() {
             let front = unsafe { GetForegroundWindow() } == h;
             if front { m.seen_front = true; }
             // ponytail: if Windows never gives us the foreground (focus-stealing rules), only Esc/✕/idle close it.
-            if m.seen_front && !front { return true; }
+            if m.seen_front && !front && !PICKING.with(|p| p.get()) { return true; }
         }
         idle_expired(0, m.last_input.elapsed().as_millis() as u64)
     });

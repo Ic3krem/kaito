@@ -22,6 +22,13 @@ public class AgentsSupervisorTests
         public sealed class FakeProcess(FakeLauncher owner) : IRunningProcess
         {
             public bool HasExited { get; private set; }
+            public readonly List<string> Lines = [];
+
+            public Task SendLineAsync(string line)
+            {
+                lock (Lines) Lines.Add(line);
+                return Task.CompletedTask;
+            }
 
             public async Task StopAsync(TimeSpan grace)
             {
@@ -103,6 +110,29 @@ public class AgentsSupervisorTests
         await s.ApplyAsync(true);
         Assert.Equal(2, l.Started);
         Assert.Equal(1, s.RunningCount);
+    }
+
+    [Fact]
+    public async Task Supervisor_sends_keys_line_after_start()
+    {
+        var l = new FakeLauncher();
+        var keys = new KeyStore(new MemSecrets());
+        keys.Set("anthropic", "a1");
+        await new AgentsSupervisor(l, "node", "agents/index.js", keys).ApplyAsync(true);
+        Assert.Equal(["""{"type":"keys","keys":{"anthropic":"a1"}}"""], l.Last!.Lines);
+    }
+
+    [Fact]
+    public async Task Supervisor_resends_keys_on_change_only_while_running()
+    {
+        var l = new FakeLauncher();
+        var keys = new KeyStore(new MemSecrets());
+        var s = new AgentsSupervisor(l, "node", "agents/index.js", keys);
+        keys.Set("openai", "o1"); // nothing running: nothing to send
+        await s.ApplyAsync(true);
+        keys.Set("gemini", "g1");
+        Assert.Equal(2, l.Last!.Lines.Count);
+        Assert.Contains("\"gemini\":\"g1\"", l.Last.Lines[1]);
     }
 
     [Fact]

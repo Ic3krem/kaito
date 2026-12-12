@@ -1,8 +1,9 @@
-/// Agents, Automations, Scheduler and the notch's Agents/Approvals tabs wait for the real AI layer (owner, 2026-12-11):
-/// hidden until then; their sample UI stays in the code. AI connections (real limits) is not affected.
-pub const AGENTS_READY: bool = false;
+/// The notch's Agents/Approvals tabs and the menu's Agents page run on kaito-agents (v2). Automations and Scheduler
+/// stay hidden (menu::Page::preview) until they are built.
+pub const AGENTS_READY: bool = true;
 
 pub mod calendar;
+pub mod chat;
 pub mod core_client;
 pub mod dev;
 pub mod host;

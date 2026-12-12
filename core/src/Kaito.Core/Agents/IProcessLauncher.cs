@@ -11,6 +11,8 @@ public interface IRunningProcess
 {
     bool HasExited { get; }
     Task StopAsync(TimeSpan grace);
+    /// <summary>One line to the child's stdin; a child that already exited is ignored.</summary>
+    Task SendLineAsync(string line);
 }
 
 /// <summary>
@@ -33,6 +35,16 @@ public sealed class ProcessLauncher : IProcessLauncher
     sealed class Running(Process p) : IRunningProcess
     {
         public bool HasExited => p.HasExited;
+
+        public async Task SendLineAsync(string line)
+        {
+            try
+            {
+                await p.StandardInput.WriteLineAsync(line);
+                await p.StandardInput.FlushAsync();
+            }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+        }
 
         public async Task StopAsync(TimeSpan grace)
         {

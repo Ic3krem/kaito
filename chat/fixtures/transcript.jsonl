@@ -1,0 +1,11 @@
+{"kind":"meta","id":"0123456789ab","projectId":"p1","created":1765500000000}
+{"kind":"user","chatId":"0123456789ab","runId":"r1","text":"Add a sum function and test it <please>"}
+{"kind":"brain","brain":{"runtime":"claude","model":""}}
+{"kind":"resume","agentId":"a2","resumeId":"thread-7"}
+{"kind":"step","chatId":"0123456789ab","runId":"r1","stepId":"s1","agent":"Coder","model":"codex","status":"done","task":"Add a sum function in src/sum.js with a test","text":"Added `sum(a, b)`.\n```js\nexport const sum = (a, b) => a + b;\n```","files":["src/sum.js","test/sum.test.js"]}
+{"kind":"step","chatId":"0123456789ab","runId":"r1","stepId":"s2","agent":"Reviewer","model":"claude","status":"failed","task":"Review the diff","text":"<script>alert(1)</script>","error":"needs_key"}
+{"kind":"assistant","chatId":"0123456789ab","runId":"r1","text":"Done. **Coder** added the function; tests pass.\n- src/sum.js\n- test/sum.test.js","brain":"claude"}
+{"kind":"done","chatId":"0123456789ab","runId":"r1","ok":true}
+{"kind":"user","chatId":"0123456789ab","runId":"r2","text":"@reviewer look again"}
+{"kind":"error","chatId":"0123456789ab","runId":"r2","error":"needs_key","text":"No API key for anthropic"}
+{"kind":"done","chatId":"0123456789ab","runId":"r2","ok":false,"error":"needs_key"}

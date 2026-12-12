@@ -1,0 +1,156 @@
+// Local AI data under %APPDATA%\Kaito\ai: projects.json, agents.json, chats\<id>.jsonl (append-only, one event per line).
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+export const CAP = 64 * 1024; // longest text kept per event (step output, logs)
+export const MODES = ['autonomous', 'approvals'];
+export const AGENT_MODES = ['readonly', ...MODES];
+export const CLASSES = ['edit', 'command', 'install', 'git', 'outside', 'network'];
+export const RUNTIMES = ['claude', 'codex', 'http'];
+
+export class RpcError extends Error {
+  constructor(code, message = code) { super(message); this.code = code; }
+}
+
+const DEFAULT_AGENTS = [
+  { name: 'Planner', goodAt: 'Breaks work into steps and writes plans.', runtime: 'claude', mode: 'readonly' },
+  { name: 'Coder', goodAt: 'Implements code changes and runs tests.', runtime: 'codex' },
+  { name: 'Reviewer', goodAt: 'Reviews diffs for bugs.', runtime: 'claude', mode: 'readonly' },
+];
+
+const newId = () => crypto.randomBytes(6).toString('hex');
+const bad = msg => { throw new RpcError('bad_request', msg); };
+const str = (v, name, required = true) => {
+  if (v == null || v === '') return required ? bad(`${name} required`) : '';
+  return typeof v === 'string' ? v.trim() : bad(`${name} must be text`);
+};
+const isDir = p => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
+
+function readJson(file, fallback) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return fallback; throw e; }
+}
+function writeJson(file, value) { // temp + rename: a crash never leaves half a file
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(value, null, 1));
+  fs.renameSync(tmp, file);
+}
+
+export function cut(text) {
+  return typeof text === 'string' && text.length > CAP ? '…(cut)' + text.slice(-CAP) : text;
+}
+
+export function openStore(dir) {
+  const chatsDir = path.join(dir, 'chats');
+  fs.mkdirSync(chatsDir, { recursive: true });
+  const pFile = path.join(dir, 'projects.json'), aFile = path.join(dir, 'agents.json');
+  const chatFile = id => /^[a-f0-9]{12}$/.test(id ?? '') ? path.join(chatsDir, `${id}.jsonl`) : bad('bad chat id');
+
+  const projects = {
+    list: () => readJson(pFile, []),
+    get(id) { return projects.list().find(p => p.id === id) ?? (() => { throw new RpcError('not_found'); })(); },
+    save(d) {
+      const p = {
+        id: d.id ? str(d.id, 'id') : newId(),
+        name: str(d.name, 'name'),
+        folder: path.resolve(str(d.folder, 'folder')),
+        mode: MODES.includes(d.mode) ? d.mode : bad('mode'),
+        approve: Array.isArray(d.approve ?? []) && (d.approve ?? []).every(c => CLASSES.includes(c)) ? [...new Set(d.approve ?? [])] : bad('approve'),
+        brain: { runtime: RUNTIMES.includes(d.brain?.runtime ?? 'claude') ? d.brain?.runtime ?? 'claude' : bad('brain'), model: str(d.brain?.model, 'model', false), ...(d.brain?.provider ? { provider: str(d.brain.provider, 'provider') } : {}) },
+      };
+      if (!isDir(p.folder)) throw new RpcError('folder_missing');
+      const all = projects.list();
+      const i = all.findIndex(x => x.id === p.id);
+      if (d.id && i < 0) throw new RpcError('not_found');
+      if (i < 0) all.push(p); else all[i] = p;
+      writeJson(pFile, all);
+      return p;
+    },
+    remove(id) {
+      const all = projects.list();
+      if (!all.some(p => p.id === id)) throw new RpcError('not_found');
+      writeJson(pFile, all.filter(p => p.id !== id)); // chats stay on disk; they list under no project
+    },
+  };
+
+  const agents = {
+    list() {
+      if (!fs.existsSync(aFile)) writeJson(aFile, DEFAULT_AGENTS.reduce((all, a) => [...all, build(a, all)], []));
+      return readJson(aFile, []);
+    },
+    save(d) {
+      const all = agents.list();
+      const i = d.id ? all.findIndex(a => a.id === d.id) : -1;
+      if (d.id && i < 0) throw new RpcError('not_found');
+      const a = build(d, all.filter((_, j) => j !== i), all[i]);
+      if (i < 0) all.push(a); else all[i] = a;
+      writeJson(aFile, all);
+      return a;
+    },
+    remove(id) {
+      const all = agents.list();
+      if (!all.some(a => a.id === id)) throw new RpcError('not_found');
+      writeJson(aFile, all.filter(a => a.id !== id));
+    },
+  };
+
+  function build(d, others, prev) {
+    const name = str(d.name, 'name');
+    const runtime = RUNTIMES.includes(d.runtime) ? d.runtime : bad('runtime');
+    if (d.mode != null && !AGENT_MODES.includes(d.mode)) bad('mode');
+    let slug = prev?.slug;
+    if (!slug || prev.name !== name) {
+      const base = name.toLowerCase().replace(/[^a-z0-9]/g, '_');
+      slug = base;
+      for (let n = 2; others.some(a => a.slug === slug); n++) slug = `${base}_${n}`;
+    }
+    return {
+      id: prev?.id ?? newId(), name, slug,
+      goodAt: str(d.goodAt, 'goodAt', false),
+      runtime, model: str(d.model, 'model', false),
+      ...(runtime === 'http' ? { provider: str(d.provider, 'provider', false) } : {}),
+      auth: d.auth === 'key' || d.auth === 'signin' ? d.auth : runtime === 'http' ? 'key' : 'signin',
+      instructions: str(d.instructions, 'instructions', false),
+      tools: Array.isArray(d.tools) ? d.tools.filter(t => typeof t === 'string') : [],
+      ...(d.mode != null ? { mode: d.mode } : {}),
+    };
+  }
+
+  const chats = {
+    meta(id) {
+      const line = fs.readFileSync(chatFile(id), 'utf8').split('\n', 1)[0];
+      try { return JSON.parse(line); } catch { return null; }
+    },
+    list(projectId) {
+      return fs.readdirSync(chatsDir).filter(f => f.endsWith('.jsonl'))
+        .map(f => { try { return chats.meta(f.slice(0, -6)); } catch { return null; } })
+        .filter(m => m?.projectId === projectId)
+        .sort((a, b) => b.created - a.created);
+    },
+    create(projectId) {
+      projects.get(projectId);
+      const id = newId();
+      fs.writeFileSync(chatFile(id), JSON.stringify({ kind: 'meta', id, projectId, created: Date.now() }) + '\n');
+      return id;
+    },
+    append(id, event) {
+      const file = chatFile(id);
+      if (!fs.existsSync(file)) throw new RpcError('not_found');
+      const line = JSON.stringify({ ...event, text: cut(event.text), at: event.at ?? Date.now() });
+      // a crash can leave a half line: start ours on a fresh line so it parses
+      const fd = fs.openSync(file, 'r');
+      const size = fs.fstatSync(fd).size, last = Buffer.alloc(1);
+      if (size) fs.readSync(fd, last, 0, 1, size - 1);
+      fs.closeSync(fd);
+      fs.appendFileSync(file, (size && last[0] !== 10 ? '\n' : '') + line + '\n');
+    },
+    read(id) {
+      const file = chatFile(id);
+      if (!fs.existsSync(file)) throw new RpcError('not_found');
+      return fs.readFileSync(file, 'utf8').split('\n').slice(1)
+        .flatMap(l => { try { return l ? [JSON.parse(l)] : []; } catch { return []; } });
+    },
+  };
+
+  return { dir, projects, agents, chats };
+}

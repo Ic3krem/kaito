@@ -2,8 +2,19 @@
 use super::island::TopKind;
 use crate::notch::GameMode;
 
-#[derive(Clone, Debug)]
-pub struct App { pub who: String, pub cmd: String }
+#[derive(Clone, Debug, Default)]
+/// An approval waiting for the user. `id` = kaito-agents approval id (None = sample); `cls` = edit|command|install|git|outside|network.
+pub struct App { pub who: String, pub cmd: String, pub id: Option<String>, pub cls: String }
+
+impl App {
+    /// The verb for the request ("install npm i x", "edit src/a.js"); sample requests are commands.
+    pub fn verb(&self) -> &'static str {
+        match self.cls.as_str() { "edit" => "edit", "install" => "install", "git" => "run git", "outside" => "work outside the project", "network" => "go online", _ => "run" }
+    }
+    pub fn what(&self) -> String {
+        match self.cls.as_str() { "git" => self.cmd.clone(), "outside" | "network" => format!("{}: {}", self.verb(), self.cmd), _ => format!("{} {}", self.verb(), self.cmd) }
+    }
+}
 #[derive(Clone, Debug, Default)]
 /// `id` is the kaito-core task id; None for sample/local tasks. `d` = done, `doing` = in progress (menu column),
 /// `due` = "yyyy-mm-dd".
@@ -71,7 +82,7 @@ impl State {
                 Track { t: "Slow Tide".into(), a: "Harbor Lights".into(), len: 261, app: "Spotify".into() },
             ],
             mus: Music { i: 0, pos: 72, play: true },
-            apps: vec![App { who: "Builder".into(), cmd: "npm test -- --watch=false".into() }],
+            apps: vec![App { who: "Builder".into(), cmd: "npm test -- --watch=false".into(), ..Default::default() }],
             tasks: vec![
                 Task { t: "Review notch spec".into(), d: true, tag: "Kaito".into(), ..Default::default() },
                 Task { t: "Pick a theme".into(), doing: true, tag: "Kaito".into(), ..Default::default() },

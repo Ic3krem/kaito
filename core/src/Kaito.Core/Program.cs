@@ -19,14 +19,15 @@ public static class Program
         var tasks = new TaskStore(CorePaths.TasksFile, TimeProvider.System);
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 8 * 1024 * 1024 };
         using var calendar = new CalendarService(CorePaths.CalendarFile, TimeProvider.System, new CredentialStore(), http);
-        await using var server = new CoreServer(settings, tasks, calendar, CorePaths.CoreJson);
+        var keys = new KeyStore(new CredentialStore());
+        await using var server = new CoreServer(settings, tasks, calendar, keys, CorePaths.CoreJson);
         server.Start();
         calendar.Start();
 
         // --agents <path/to/index.js> for dev runs; installed builds ship agents\index.js beside the exe.
         var i = Array.IndexOf(args, "--agents");
         var entry = i >= 0 && i + 1 < args.Length ? args[i + 1] : Path.Combine(AppContext.BaseDirectory, "agents", "index.js");
-        var agents = new AgentsSupervisor(new ProcessLauncher(), "node", entry);
+        var agents = new AgentsSupervisor(new ProcessLauncher(), "node", entry, keys);
         settings.AiChanged += on => _ = agents.ApplyAsync(settings.AiEnabled); // re-read: events may arrive out of order
         await agents.ApplyAsync(settings.AiEnabled);
 

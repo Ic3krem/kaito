@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src ws://127.0.0.1:*; style-src 'self'; img-src 'self' data:">
+<title>Kaito chat</title>
+<link rel="stylesheet" href="chat.css">
+</head>
+<body>
+<header>
+  <label>Project <select id="project" aria-label="Project"></select></label>
+  <button id="newchat" title="Start a new chat in this project">New chat</button>
+  <span id="mode"></span>
+  <span class="grow"></span>
+  <label>Brain <select id="brain" aria-label="Brain">
+    <option value="claude">Claude (sign-in)</option><option value="codex">Codex (sign-in)</option>
+    <option value="openai">OpenAI API</option><option value="gemini">Gemini API</option>
+    <option value="openrouter">OpenRouter API</option><option value="ollama">Ollama (local)</option>
+  </select></label>
+  <input id="model" placeholder="default model" aria-label="Model" size="16">
+</header>
+<p id="status" role="status" hidden></p>
+<main id="log" aria-live="polite"></main>
+<footer>
+  <ul id="mentions" role="listbox" hidden></ul>
+  <textarea id="text" rows="2" placeholder="Tell Kaito what to do… (@ to pick an agent, Shift+Enter for a new line)" aria-label="Message"></textarea>
+  <button id="send" class="primary">Send</button>
+  <button id="stop" hidden>Stop</button>
+</footer>
+<script type="module" src="chat.js"></script>
+</body>
+</html>

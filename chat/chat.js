@@ -1,0 +1,191 @@
+// Chat window: talks to kaito-core over its WebSocket (port + token from the URL hash, put there by kaito.exe).
+import { escape, markdown, renderMessage, renderStep, mentionMatches } from './render.mjs';
+
+const hash = new URLSearchParams(location.hash.slice(1));
+const $ = id => document.getElementById(id);
+const BRAINS = {
+  claude: { runtime: 'claude' }, codex: { runtime: 'codex' },
+  openai: { runtime: 'http', provider: 'openai' }, gemini: { runtime: 'http', provider: 'gemini' },
+  openrouter: { runtime: 'http', provider: 'openrouter' }, ollama: { runtime: 'http', provider: 'ollama' },
+};
+const ERRORS = {
+  ai_off: 'AI is off. Switch it on in the Kaito menu.', needs_key: 'This model needs an API key (menu → Connections).',
+  not_installed: 'That tool is not installed on this PC.', unreachable: "Can't reach the model.",
+  folder_missing: 'The project folder is missing.', project_missing: 'This chat\'s project was removed.',
+};
+
+let ws, seq = 0, agents = [], projects = [], chatId = null, running = false, readonly = false, pick = 0;
+const pending = new Map();
+const live = { text: '', el: null }; // the streaming brain answer of the current run
+
+function call(type, data = {}) {
+  return new Promise((ok, fail) => {
+    if (ws?.readyState !== 1) return fail(new Error('offline'));
+    const id = `c${++seq}`;
+    pending.set(id, { ok, fail });
+    ws.send(JSON.stringify({ v: 1, id, type, token: hash.get('token'), data }));
+  });
+}
+
+function status(text) { $('status').textContent = text ?? ''; $('status').hidden = !text; }
+const why = e => ERRORS[e?.message] ?? e?.message ?? String(e);
+
+function connect() {
+  ws = new WebSocket(`ws://127.0.0.1:${Number(hash.get('port'))}/`);
+  ws.onopen = async () => {
+    status();
+    try { await call('hello', { role: 'ui' }); await load(); } catch (e) { status(why(e)); }
+  };
+  ws.onmessage = m => {
+    const msg = JSON.parse(m.data);
+    if (msg.type === 'reply') {
+      const p = pending.get(msg.id); pending.delete(msg.id);
+      if (p) msg.ok ? p.ok(msg.data ?? {}) : p.fail(new Error(msg.error?.code ?? msg.error ?? 'error'));
+    } else if (msg.type === 'event') onEvent(msg.name, msg.data ?? {});
+  };
+  ws.onclose = () => {
+    for (const p of pending.values()) p.fail(new Error('offline'));
+    pending.clear();
+    status('Kaito is not running. Reconnecting…');
+    setTimeout(connect, 2000);
+  };
+}
+
+async function load() {
+  [{ projects }, { agents }] = await Promise.all([call('projects.list'), call('agents.list')]);
+  const sel = $('project');
+  sel.innerHTML = projects.map(p => `<option value="${escape(p.id)}">${escape(p.name)}</option>`).join('');
+  if (!projects.length) { status('No projects yet. Add one in the Kaito menu (Agents → Projects).'); setRunning(false); return; }
+  const last = localStorage.getItem('project');
+  sel.value = projects.some(p => p.id === last) ? last : projects[0].id;
+  await openProject(sel.value);
+  const ask = hash.get('ask');
+  if (ask) { history.replaceState(null, '', location.pathname + '#port=' + hash.get('port') + '&token=' + hash.get('token')); hash.delete('ask'); $('text').value = ask; send(); }
+}
+
+async function openProject(id) {
+  localStorage.setItem('project', id);
+  const p = projects.find(x => x.id === id);
+  $('mode').textContent = p.mode === 'autonomous' ? 'Autonomous — not confined' : 'Approvals';
+  $('mode').className = p.mode;
+  const { chats } = await call('chat.list', { projectId: id });
+  chatId = chats[0]?.id ?? (await call('chat.create', { projectId: id })).chatId;
+  await openChat();
+}
+
+async function openChat() {
+  const r = await call('chat.open', { chatId });
+  readonly = r.readonly;
+  const brain = r.events.filter(e => e.kind === 'brain').at(-1)?.brain ?? r.project?.brain ?? { runtime: 'claude' };
+  $('brain').value = Object.keys(BRAINS).find(k => BRAINS[k].runtime === brain.runtime && (BRAINS[k].provider ?? '') === (brain.provider ?? (brain.runtime === 'http' ? 'openai' : ''))) ?? 'claude';
+  $('model').value = brain.model ?? '';
+  $('log').innerHTML = r.events.map(renderMessage).join('');
+  live.el = null;
+  const { running: runs } = await call('chat.running');
+  setRunning(runs.some(x => x.chatId === chatId));
+  status(readonly ? ERRORS[r.reason] + ' This chat is read-only.' : null);
+  scroll(true);
+}
+
+function setRunning(on) {
+  running = on;
+  $('stop').hidden = !on;
+  $('send').disabled = on || readonly || !chatId;
+  $('text').disabled = readonly || !chatId;
+}
+
+function scroll(force) {
+  const l = $('log');
+  if (force || l.scrollHeight - l.scrollTop - l.clientHeight < 120) l.scrollTop = l.scrollHeight;
+}
+
+function append(html) { $('log').insertAdjacentHTML('beforeend', html); scroll(); }
+
+function onEvent(name, d) {
+  if (name === 'settings.changed' && d.ai === false) { status(ERRORS.ai_off); setRunning(false); return; }
+  if (name === 'settings.changed' && d.ai === true) { setTimeout(() => load().catch(e => status(why(e))), 1500); return; }
+  if (name.startsWith('approval.')) return approvals(name, d);
+  if (d.chatId !== chatId) return;
+  switch (name) {
+    case 'chat.delta':
+      if (!live.el) { live.text = ''; append('<div class="msg kaito live"></div>'); live.el = $('log').lastElementChild; }
+      live.text += d.text; live.el.innerHTML = markdown(live.text); scroll();
+      break;
+    case 'chat.step': {
+      const old = document.querySelector(`[data-step="${CSS.escape(d.stepId)}"]`);
+      if (d.delta) { // streaming agent output: append text to the open card only
+        if (old) { const b = old.querySelector('.stream') ?? old.querySelector('.body').appendChild(Object.assign(document.createElement('pre'), { className: 'stream' })); b.textContent += d.delta; scroll(); }
+        break;
+      }
+      const prev = old?.querySelector('.stream')?.textContent;
+      const html = renderStep(d);
+      if (old) { old.outerHTML = html; } else append(html);
+      if (prev && d.status === 'running') document.querySelector(`[data-step="${CSS.escape(d.stepId)}"] .body`).appendChild(Object.assign(document.createElement('pre'), { className: 'stream', textContent: prev }));
+      break;
+    }
+    case 'chat.assistant':
+      if (live.el) { live.el.outerHTML = renderMessage({ kind: 'assistant', text: d.text }); live.el = null; } else append(renderMessage({ kind: 'assistant', ...d }));
+      break;
+    case 'chat.error': append(renderMessage({ kind: 'error', ...d, error: ERRORS[d.error] ?? d.error })); break;
+    case 'chat.done': live.el = null; setRunning(false); break;
+  }
+}
+
+// Approvals for this window's chat, answered here or in the notch.
+function approvals(name, d) {
+  if (name === 'approval.cleared') return document.querySelector(`[data-ap="${CSS.escape(d.id)}"]`)?.remove();
+  if (d.chatId !== chatId) return;
+  append(`<div class="ap" data-ap="${escape(d.id)}"><b>${escape(d.agent)}</b> wants to ${escape(d.cls)}: <code>${escape(d.detail)}</code>`
+    + ` <button data-allow="1">Allow</button> <button data-allow="0">Deny</button></div>`);
+}
+
+async function send() {
+  const text = $('text').value.trim();
+  if (!text || running || readonly || !chatId) return;
+  $('text').value = ''; hideMentions();
+  append(renderMessage({ kind: 'user', text }));
+  setRunning(true); scroll(true);
+  try { await call('chat.send', { chatId, text }); } catch (e) { append(renderMessage({ kind: 'error', error: why(e) })); setRunning(false); }
+}
+
+// @ autocomplete
+function showMentions() {
+  const list = mentionMatches($('text').value.slice(0, $('text').selectionStart), agents);
+  const m = $('mentions');
+  if (!list.length) return hideMentions();
+  pick = Math.min(pick, list.length - 1);
+  m.innerHTML = list.map((a, i) => `<li data-slug="${escape(a.slug)}" class="${i === pick ? 'on' : ''}"><b>@${escape(a.slug)}</b> ${escape(a.goodAt ?? '')}</li>`).join('');
+  m.hidden = false;
+}
+function hideMentions() { $('mentions').hidden = true; pick = 0; }
+function takeMention(slug) {
+  const t = $('text'), at = t.selectionStart, before = t.value.slice(0, at).replace(/@[a-z0-9_]*$/i, `@${slug} `);
+  t.value = before + t.value.slice(at); t.selectionStart = t.selectionEnd = before.length; hideMentions(); t.focus();
+}
+
+$('project').onchange = e => openProject(e.target.value).catch(err => status(why(err)));
+$('newchat').onclick = async () => { try { chatId = (await call('chat.create', { projectId: $('project').value })).chatId; await openChat(); } catch (e) { status(why(e)); } };
+const setBrain = () => call('chat.setBrain', { chatId, brain: { ...BRAINS[$('brain').value], model: $('model').value.trim() } }).catch(e => status(why(e)));
+$('brain').onchange = setBrain;
+$('model').onchange = setBrain;
+$('send').onclick = send;
+$('stop').onclick = () => call('chat.cancel', { chatId }).catch(e => status(why(e)));
+$('log').onclick = e => {
+  const b = e.target.closest('[data-allow]'), ap = e.target.closest('[data-ap]');
+  if (b && ap) call('approval.answer', { id: ap.dataset.ap, allow: b.dataset.allow === '1' }).then(() => ap.remove(), err => status(why(err)));
+};
+$('mentions').onmousedown = e => { const li = e.target.closest('li'); if (li) { e.preventDefault(); takeMention(li.dataset.slug); } };
+$('text').oninput = showMentions;
+$('text').onkeydown = e => {
+  const open = !$('mentions').hidden, n = $('mentions').children.length;
+  if (open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); pick = (pick + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; showMentions(); }
+  else if (open && (e.key === 'Enter' || e.key === 'Tab')) { e.preventDefault(); takeMention($('mentions').children[pick].dataset.slug); }
+  else if (open && e.key === 'Escape') hideMentions();
+  else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+};
+
+// Tell Kaito while the window is open: kaito.exe posts the text here (src/chat/mod.rs)
+window.chrome?.webview?.addEventListener('message', e => { if (typeof e.data === 'string' && e.data.trim()) { $('text').value = e.data; send(); } });
+
+setRunning(false);
+connect();

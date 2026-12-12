@@ -168,7 +168,7 @@ public sealed class CalendarTests : IDisposable
         Assert.Equal(afterAdd, changes);
 
         await using var server = new CoreServer(new SettingsStore(_dir.File("s.json")), new TaskStore(_dir.File("t.json"), _clock),
-            svc, _dir.File("core.json"));
+            svc, new Kaito.Core.Agents.KeyStore(new MemSecrets()), _dir.File("core.json"));
         server.Start();
         await using var c = await CoreServerTests.TestClient.Connect(server);
         Assert.True((await c.Ask("hello")).GetProperty("ok").GetBoolean());

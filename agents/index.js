@@ -1,12 +1,31 @@
 // kaito-agents: runs only while AI is on. kaito-core starts it and stops it by closing stdin (also closed if kaito-core dies).
-// Today it reads AI plan limits and publishes them to kaito-core, which relays them to the notch.
+// It reads AI plan limits for the notch and answers the chat/agents/projects requests core relays to it.
 import fs from 'node:fs';
 import path from 'node:path';
+import readline from 'node:readline';
 import { READERS } from './limits.mjs';
+import { openStore } from './store.mjs';
+import { handle } from './rpc.mjs';
+import { createApprovals } from './approvals.mjs';
+import { createOrchestrator } from './orchestrator.mjs';
+import { makeRuntimeFor } from './runtimes/index.mjs';
 
-process.stdin.resume();
-process.stdin.on('end', () => process.exit(0));
-process.stdin.on('close', () => process.exit(0));
+const KAITO = path.join(process.env.APPDATA || '', 'Kaito');
+const store = openStore(path.join(KAITO, 'ai'));
+// API keys: core writes {"type":"keys","keys":{provider:value}} lines to stdin (never over the WebSocket)
+export const keys = {};
+
+readline.createInterface({ input: process.stdin }).on('line', line => {
+  let m; try { m = JSON.parse(line); } catch { return; }
+  if (m?.type === 'keys' && m.keys && typeof m.keys === 'object') {
+    for (const k of Object.keys(keys)) delete keys[k];
+    Object.assign(keys, m.keys);
+  }
+});
+// stdin closes when AI is turned off or core dies: deny what is pending so no runtime keeps waiting, then exit
+const quit = () => { for (const r of orchestrator.running()) orchestrator.cancel(r.chatId); approvals.denyAll(); setTimeout(() => process.exit(0), 200); };
+process.stdin.on('end', quit);
+process.stdin.on('close', quit);
 
 const EVERY = 10 * 60e3;   // background refresh
 const FRESH = 60e3;        // a "refresh all" (menu opened) within this of the last read is skipped
@@ -17,6 +36,15 @@ const busy = new Set();
 function send(type, data) {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ v: 1, id: `a${++n}`, type, token, data }));
 }
+export const emit = (name, data) => send('relay.event', { name, data });
+const approvals = createApprovals(emit);
+const orchestrator = createOrchestrator({ store, runtimeFor: makeRuntimeFor(keys), approvals, emit });
+
+async function answer(m) {
+  try { send('relay.reply', { to: m.id, ok: true, body: await handle(m.type, m.data ?? {}, { store, keys, emit, approvals, orchestrator }) }); }
+  catch (e) { send('relay.reply', { to: m.id, ok: false, error: e.code ?? 'error' }); if (!e.code) console.error(e); }
+}
+
 const publish = () => send('ai.limits.publish', { items: Object.keys(READERS).map(id => items.get(id)).filter(Boolean) });
 
 async function read(ids) {
@@ -36,13 +64,14 @@ function readAll(force) {
 
 function connect() {
   let info;
-  try { info = JSON.parse(fs.readFileSync(path.join(process.env.APPDATA || '', 'Kaito', 'core.json'), 'utf8')); }
+  try { info = JSON.parse(fs.readFileSync(path.join(KAITO, 'core.json'), 'utf8')); }
   catch { return setTimeout(connect, 3e3); }
   token = info.token;
   ws = new WebSocket(`ws://127.0.0.1:${info.port}/`);
-  ws.onopen = () => readAll(true);
+  ws.onopen = () => { send('hello', { role: 'agents' }); readAll(true); };
   ws.onmessage = e => {
     let m; try { m = JSON.parse(String(e.data)); } catch { return; }
+    if (m.type !== 'event' && m.type !== 'reply') return void answer(m); // a relayed request
     if (m.type !== 'event' || m.name !== 'ai.limits.refreshRequested') return;
     const id = m.data?.id;
     if (id && READERS[id]) read([id]); else if (!id) readAll(false);

@@ -7,7 +7,7 @@ import { HomePage } from "menu/home.slint";
 import { MediaPage, SessionChip } from "menu/media.slint";
 import { CalendarPage, WeekEvent } from "menu/calendar.slint";
 import { ControlsPage, Disp, BtDev } from "menu/controls.slint";
-import { ConnectionsPage, AgentsPage, AutomationsPage, SchedulerPage, Approval, Job, Conn, ConnBar } from "menu/ai.slint";
+import { ConnectionsPage, AgentsPage, AutomationsPage, SchedulerPage, Approval, Job, Conn, ConnBar, AgentForm, ProjectForm, KeyRowUi } from "menu/ai.slint";
 
 export { TaskRow, TaskColumn, SessionChip, WeekEvent, Approval, Job }
 
@@ -97,6 +97,11 @@ export component MenuWindow inherits Window {
     // agents
     in property <[Approval]> approvals;
     in property <[Job]> jobs;
+    in property <[AgentForm]> ai-agents;
+    in property <[ProjectForm]> projects;
+    in property <[KeyRowUi]> keys;
+    in-out property <string> agent-error;
+    in-out property <string> project-error;
     in property <[Conn]> conns;
     in property <float> sys-cpu: -1;
     in property <float> sys-gpu: -1;
@@ -141,6 +146,16 @@ export component MenuWindow inherits Window {
     callback set-volume(int);
     callback set-output(int);
     callback decide(bool);
+    callback chat(string);
+    callback save-agent(AgentForm) -> bool;
+    callback remove-agent(string);
+    callback save-project(ProjectForm) -> bool;
+    callback remove-project(string);
+    callback browse(string) -> string;
+    pure callback shows(string, string) -> bool;
+    pure callback project-note(string) -> string;
+    callback save-key(string, string);
+    callback remove-key(string);
     callback refresh-limits(string);
 
     forward-focus: keys;
@@ -359,12 +374,23 @@ export component MenuWindow inherits Window {
                                 set-mode(i) => { root.set-mode(i); }
                                 set-brightness(i, p) => { root.set-brightness(i, p); }
                             }
-                            if root.page == "connections": ConnectionsPage { conns: root.conns; refresh(id) => { root.refresh-limits(id); } note(t) => { root.toast = t; } }
+                            if root.page == "connections": ConnectionsPage { conns: root.conns; keys: root.keys; refresh(id) => { root.refresh-limits(id); } note(t) => { root.toast = t; } save-key(p, v) => { root.save-key(p, v); } remove-key(p) => { root.remove-key(p); } }
                             if root.page == "agents": AgentsPage {
                                 approvals: root.approvals;
                                 jobs: root.jobs;
                                 decide(ok) => { root.decide(ok); }
-                                note(t) => { root.toast = t; }
+                                chat(t) => { root.chat(t); }
+                                agents: root.ai-agents;
+                                projects: root.projects;
+                                agent-error <=> root.agent-error;
+                                project-error <=> root.project-error;
+                                save-agent(a) => { return root.save-agent(a); }
+                                remove-agent(id) => { root.remove-agent(id); }
+                                save-project(p) => { return root.save-project(p); }
+                                remove-project(id) => { root.remove-project(id); }
+                                browse(f) => { return root.browse(f); }
+                                shows(r, f) => { return root.shows(r, f); }
+                                note(m) => { return root.project-note(m); }
                             }
                             if root.page == "automations": AutomationsPage { note(t) => { root.toast = t; } }
                             if root.page == "scheduler": SchedulerPage { note(t) => { root.toast = t; } }
