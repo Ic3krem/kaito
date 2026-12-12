@@ -1,5 +1,7 @@
 // Claude runtime over the Claude Agent SDK: as an agent (Claude Code tools in the project folder) or as the brain
 // (read tools + the kaito hand-off tools from an in-process MCP server).
+import fs from 'node:fs';
+import path from 'node:path';
 import { z } from 'zod';
 import { RpcError } from '../store.mjs';
 import { classify, READ_TOOLS } from './classify.mjs';
@@ -20,7 +22,14 @@ function zodShape(schema) {
 }
 
 /** @returns {import('./runtime.mjs').Runtime} */
-export function createClaudeRuntime({ sdk, claudePath, apiKey } = {}) {
+// The user's global ~/.claude/CLAUDE.md, read per run so edits apply to the next turn. Only the text is used:
+// loading settingSources 'user' would also bring their hooks and allow-rules, which skip Kaito's approvals.
+function userInstructions(home) {
+  if (!home) return '';
+  try { return fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8').trim(); } catch { return ''; }
+}
+
+export function createClaudeRuntime({ sdk, claudePath, apiKey, home } = {}) {
   return {
     async run({ cwd, prompt, instructions, model, mode, approve = [], tools = [], agentTools = [], resumeId, signal, onEvent, ask }) {
       const api = sdk ?? await import('@anthropic-ai/claude-agent-sdk');
@@ -29,12 +38,13 @@ export function createClaudeRuntime({ sdk, claudePath, apiKey } = {}) {
       const abortController = new AbortController();
       signal?.addEventListener('abort', () => abortController.abort(), { once: true });
 
+      const append = [userInstructions(home), instructions].filter(Boolean).join('\n\n');
       const options = {
         cwd, env, abortController,
         pathToClaudeCodeExecutable: claudePath,
         settingSources: [],
         includePartialMessages: true,
-        systemPrompt: { type: 'preset', preset: 'claude_code', ...(instructions ? { append: instructions } : {}) },
+        systemPrompt: { type: 'preset', preset: 'claude_code', ...(append ? { append } : {}) },
         ...(model ? { model } : {}),
         ...(resumeId ? { resume: resumeId } : {}),
       };

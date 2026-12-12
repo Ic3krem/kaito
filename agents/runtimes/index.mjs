@@ -14,7 +14,7 @@ export function makeRuntimeFor(keys, { find = which } = {}) {
     if (spec.runtime === 'claude') {
       const claudePath = find('claude', [path.join(os.homedir(), '.local', 'bin')]);
       if (!claudePath) throw new RpcError('not_installed', 'Claude Code is not installed.');
-      return createClaudeRuntime({ claudePath, apiKey: byKey ? key('anthropic', 'Anthropic') : undefined });
+      return createClaudeRuntime({ claudePath, home: os.homedir(), apiKey: byKey ? key('anthropic', 'Anthropic') : undefined });
     }
     if (spec.runtime === 'codex') return createCodexRuntime({ exe: find('codex'), apiKey: byKey ? key('openai', 'OpenAI') : undefined });
     if (spec.runtime === 'http') {

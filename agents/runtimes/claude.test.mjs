@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createClaudeRuntime, classify } from './claude.mjs';
 
@@ -133,4 +135,19 @@ test('errors map to codes', async () => {
   const ac = new AbortController(); ac.abort();
   await assert.rejects(createClaudeRuntime({ sdk: fakeSdk([], { throws: Object.assign(new Error('aborted'), { name: 'AbortError' }) }) }).run({ ...base, mode: 'autonomous', signal: ac.signal }),
     e => e.code === 'cancelled');
+});
+
+test('adds_the_users_global_claude_md_before_agent_instructions', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'kaito-home-'));
+  try {
+    const sdk = fakeSdk([result('ok')]);
+    await createClaudeRuntime({ sdk, home }).run({ ...base, mode: 'autonomous' });
+    assert.equal(opts(sdk).systemPrompt.append, 'Be a coder.'); // no file: agent instructions only
+    fs.mkdirSync(path.join(home, '.claude'));
+    fs.writeFileSync(path.join(home, '.claude', 'CLAUDE.md'), '# Follow the shared protocol\n');
+    const sdk2 = fakeSdk([result('ok')]);
+    await createClaudeRuntime({ sdk: sdk2, home }).run({ ...base, mode: 'autonomous' });
+    assert.equal(opts(sdk2).systemPrompt.append, '# Follow the shared protocol\n\nBe a coder.');
+    assert.deepEqual(opts(sdk2).settingSources, []); // text only: no user hooks or allow-rules
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
 });

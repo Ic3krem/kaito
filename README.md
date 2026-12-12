@@ -34,6 +34,11 @@ so they count against those plans. An agent or brain can use an API key instead 
 Anthropic, or a local Ollama): add keys under **AI connections → API keys**. Keys are stored in Windows Credential
 Manager and handed only to the local `kaito-agents` process; Kaito never shows them again.
 
+**Your own instructions carry over.** Claude agents get the text of your global `~/.claude/CLAUDE.md`, and Codex
+agents read your `~/.codex/AGENTS.md` as Codex always does, so the rules and memory setup you use in the terminal
+apply inside Kaito too. Claude agents don't load your Claude Code settings, hooks or allow-rules: Kaito's permission
+mode decides what they may do.
+
 **Permission modes** (per project, an agent can be stricter):
 
 - **Ask (approvals)**: before the kinds of action you tick (edit files, commands, installs, git, outside the folder,
