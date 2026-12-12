@@ -11,11 +11,12 @@ Runs on Windows 10 1809+ and Windows 11 (x64). Idle use is about 20 MB of RAM an
 
 ## Install
 
-1. Download the zip from [Releases](../../releases) and unzip it anywhere.
-2. Run `start-kaito.ps1` (right-click → Run with PowerShell), or make a shortcut to
-   `powershell.exe -WindowStyle Hidden -ExecutionPolicy Bypass -File "<folder>\start-kaito.ps1"` with `kaito.ico` as its icon.
-3. Optional, for AI: install [Node.js](https://nodejs.org) 20+ and run `npm i --omit=optional` in `agents\` once.
-   The chat window needs the Microsoft Edge WebView2 Runtime (already on Windows 11 and most Windows 10 PCs).
+1. Download `Kaito-<version>-Setup.exe` from [Releases](../../releases) and run it. It installs for your user only
+   (no admin) into `%LOCALAPPDATA%\Programs\Kaito`, with a Start menu entry and, if you like, a desktop shortcut.
+2. Optional, for AI: install [Node.js](https://nodejs.org) 20+; the agents' packages ship with Kaito. The chat
+   window needs the Microsoft Edge WebView2 Runtime (already on Windows 11 and most Windows 10 PCs).
+
+Uninstall from Windows Settings → Apps. Your data in `%APPDATA%\Kaito` is kept.
 
 Settings → *Start at sign-in* adds Kaito to your startup apps.
 
@@ -76,7 +77,8 @@ cd agents; npm i --omit=optional
 ```
 
 Then run `tools\start-kaito.ps1`. `kaito.exe --dev` opens a control panel for trying states by hand.
-`tools\pack-release.ps1 -Version x.y.z` puts the release zip in `out\release\`.
+`tools\pack-release.ps1 -Version x.y.z` builds the installer into `out\release\` (needs Inno Setup 6:
+`winget install JRSoftware.InnoSetup`).
 
 ## Test
 

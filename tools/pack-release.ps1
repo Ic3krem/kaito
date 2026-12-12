@@ -1,5 +1,6 @@
-# Builds out\release\Kaito-<version>-win-x64.zip from the release builds (see README → Build).
-# Layout: kaito.exe, Kaito.Core.exe, agents\ (no tests, no node_modules), chat\ (no tests), start-kaito.ps1, icon, licenses.
+# Builds out\release\Kaito-<version>-Setup.exe (Inno Setup 6, tools\kaito.iss) from the release builds (see README → Build).
+# Layout: kaito.exe, Kaito.Core.exe, agents\ (no tests; its npm packages installed fresh), chat\ (no tests),
+# start-kaito.ps1, icon, licenses.
 param([Parameter(Mandatory)][string]$Version)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -23,8 +24,13 @@ foreach ($part in 'agents', 'chat') {
         Copy-Item $_.FullName $to
     }
 }
-$zip = "$root\out\release\Kaito-$Version-win-x64.zip"
-if (Test-Path $zip) { Remove-Item $zip }
-Compress-Archive -Path $dir -DestinationPath $zip
-Get-ChildItem $dir -Recurse -File | ForEach-Object { $_.FullName.Substring($dir.Length + 1) }
-"-> $zip"
+# Runtime packages only; Claude Code itself comes from the user's own install (its optional binaries are left out).
+Push-Location "$dir\agents"
+try { npm ci --omit=dev --omit=optional --no-audit --no-fund | Out-Host; if ($LASTEXITCODE) { throw "npm ci failed" } } finally { Pop-Location }
+
+$iscc = @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") |
+    Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $iscc) { throw 'Inno Setup 6 is missing: winget install JRSoftware.InnoSetup' }
+& $iscc /Q "/DVersion=$Version" "$PSScriptRoot\kaito.iss"
+if ($LASTEXITCODE) { throw "ISCC failed ($LASTEXITCODE)" }
+"-> $root\out\release\Kaito-$Version-Setup.exe"
