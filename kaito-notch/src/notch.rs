@@ -114,6 +114,8 @@ impl Notch {
         )
     }
     pub fn motion(&self) -> &'static Motion { self.mo }
+    /// How much of the resting drop's liquid outline is still mixed into the shape (0 = the round outline).
+    pub fn rest_mix(&self) -> f32 { self.rk }
     pub fn take_events(&mut self) -> Vec<Event> { std::mem::take(&mut self.events) }
 
     /// Content sizes from the island's layout (artifact `measure()`).
@@ -455,8 +457,11 @@ impl Notch {
         mv |= self.a.step(m.ka, m.ca, m.m, dt, r);
         mv |= self.u.step(m.k, m.c + 8.0, m.m, dt, r);
         let rt = if self.c.state == State::Rest { 1.0 } else { 0.0 };
-        self.rk = if r { rt } else { self.rk + (rt - self.rk) * (dt * 3.0).min(1.0) };
-        if (self.rk - rt).abs() > 0.002 { mv = true; } else { self.rk = rt; }
+        // Into rest the drop forms slowly; out of it the liquid outline (40 straight pieces) must hand over to the
+        // round one as fast as the shape grows, or an opening island shows faceted, slanted corners for ~1.5 s.
+        let rate = if rt > self.rk { 3.0 } else { 25.0 };
+        self.rk = if r { rt } else { self.rk + (rt - self.rk) * (dt * rate).min(1.0) };
+        if (self.rk - rt).abs() > 0.02 { mv = true; } else { self.rk = rt; }
         if self.c.state == State::Rest && !r { mv = true; }
         if self.b.vis {
             let (k, c) = if self.b.on { (520.0, 34.0) } else { (140.0, 17.0) };

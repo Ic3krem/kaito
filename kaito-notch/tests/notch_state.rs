@@ -384,3 +384,14 @@ fn long_press_off_never_opens_menu() {
     assert!(n.take_events().is_empty());
 }
 
+
+#[test]
+fn opening_from_rest_hands_over_to_the_round_outline_quickly() {
+    let (mut n, mut now) = fresh();
+    n.set(State::Rest, now);
+    settle(&mut n, &mut now);
+    assert_eq!(n.rest_mix(), 1.0);
+    n.set(State::Open, now);
+    for _ in 0..15 { now += 16; n.tick(now, 0.016); } // 0.24 s
+    assert_eq!(n.rest_mix(), 0.0, "the faceted liquid outline must be gone while the island is still growing");
+}
