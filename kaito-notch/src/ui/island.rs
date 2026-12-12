@@ -63,6 +63,10 @@ pub struct Island {
     pub core_out: Vec<(String, serde_json::Value)>,
     /// Open the chat window (with this text to send, or empty), drained by the host.
     pub chat_out: Option<String>,
+    /// kaito-agents' agents and projects lists and kaito-core's `{provider: bool}` key status, as replied (menu pages).
+    pub ai_agents: serde_json::Value,
+    pub projects: serde_json::Value,
+    pub keys: serde_json::Value,
     /// AI plan limits relayed by kaito-core (empty until kaito-agents publishes).
     pub limits: Vec<crate::limits::AiLimit>,
     /// Music/volume/battery come from Windows (signals) instead of the sample.
@@ -100,7 +104,7 @@ impl Island {
     pub fn sample() -> Self {
         Island {
             s: State::sample(), tab: Tab::Today, ai: true, ask: TextInput::new(500), add: TextInput::new(500), add_open: false,
-            focus: None, clock: String::new(), live: None, core_out: Vec::new(), chat_out: None, limits: Vec::new(), media_live: false, battery_live: false, np: None, sessions: Vec::new(), hot: None, cover: None, media_out: Vec::new(), lyrics_pref: None, lyrics_out: Vec::new(), pref_out: None, lyrics: None, lyrics_asked: String::new(), lyrics_view: false, sent_until: 0, cal: None, meet_skip: None, cal_err: false, runs: Vec::new(), ai_off_ask: None, fade: [0.0; 3], hits: RefCell::new(Vec::new()),
+            focus: None, clock: String::new(), live: None, core_out: Vec::new(), chat_out: None, ai_agents: serde_json::Value::Null, projects: serde_json::Value::Null, keys: serde_json::Value::Null, limits: Vec::new(), media_live: false, battery_live: false, np: None, sessions: Vec::new(), hot: None, cover: None, media_out: Vec::new(), lyrics_pref: None, lyrics_out: Vec::new(), pref_out: None, lyrics: None, lyrics_asked: String::new(), lyrics_view: false, sent_until: 0, cal: None, meet_skip: None, cal_err: false, runs: Vec::new(), ai_off_ask: None, fade: [0.0; 3], hits: RefCell::new(Vec::new()),
         }
     }
 

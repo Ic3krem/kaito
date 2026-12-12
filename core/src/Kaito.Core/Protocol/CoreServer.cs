@@ -262,7 +262,11 @@ public sealed class CoreServer : IAsyncDisposable
                     switch (Str(data, "role", false))
                     {
                         case null or "ui": break;
-                        case "agents": client.IsAgents = true; _agents = client; break; // newest wins
+                        case "agents":
+                            client.IsAgents = true; _agents = client; // newest wins
+                            // the notch loads agents, projects and approvals once kaito-agents can answer
+                            Broadcast(Event("agents.online", _ => { }), uiOnly: true);
+                            break;
                         default: return Error(id, "bad_request");
                     }
                     return Ok(id, w => { w.WriteBoolean("ai", _settings.AiEnabled); w.WriteString("version", Version); });

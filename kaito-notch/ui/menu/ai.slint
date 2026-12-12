@@ -2,6 +2,8 @@
 // Agents' "Waiting for you" is the island's approval queue, so Approve/Deny match the notch.
 import { ComboBox } from "std-widgets.slint";
 import { T, Heading, Sub, Btn, Card, Dot, Switch, Field } from "theme.slint";
+import { TeamSection, KeysCard, AgentForm, ProjectForm, KeyRowUi } from "team.slint";
+export { AgentForm, ProjectForm, KeyRowUi }
 
 export struct Approval { who: string, what: string }
 export struct Job { name: string, who: string, status: string, dot: string }
@@ -36,6 +38,9 @@ export struct Conn { id: string, name: string, plan: string, status: string, not
 
 export component ConnectionsPage inherits Rectangle {
     in property <[Conn]> conns;
+    in property <[KeyRowUi]> keys;
+    callback save-key(string, string);
+    callback remove-key(string);
     callback refresh(string);
     callback note(string);
     // one row per subscription: who + plan | both limit bars (or why there are none) | Reconnect
@@ -93,6 +98,7 @@ export component ConnectionsPage inherits Rectangle {
                 }
             }
         }
+        KeysCard { keys: root.keys; save-key(p, v) => { root.save-key(p, v); } remove-key(p) => { root.remove-key(p); } }
         Sub { text: "Kaito reads limits from each tool's own app on this PC (Claude Code, Codex, the Antigravity app) and never stores your tokens. A tool that cannot be read shows why, never 0%. Refreshed every 10 minutes and when you open this page."; font-size: 12px; wrap: word-wrap; }
     }
 }
@@ -102,6 +108,17 @@ export component AgentsPage inherits Rectangle {
     in property <[Job]> jobs;
     callback decide(bool);
     callback chat(string);
+    in property <[AgentForm]> agents;
+    in property <[ProjectForm]> projects;
+    in-out property <string> agent-error;
+    in-out property <string> project-error;
+    callback save-agent(AgentForm) -> bool;
+    callback remove-agent(string);
+    callback save-project(ProjectForm) -> bool;
+    callback remove-project(string);
+    callback browse(string) -> string;
+    pure callback shows(string, string) -> bool;
+    pure callback note(string) -> string;
     VerticalLayout {
         spacing: 8px;
         alignment: start;
@@ -135,6 +152,17 @@ export component AgentsPage inherits Rectangle {
                 Sub { text: j.who; font-size: 12px; }
             }
             Sub { text: j.status; }
+        }
+        TeamSection {
+            agents: root.agents; projects: root.projects;
+            agent-error <=> root.agent-error; project-error <=> root.project-error;
+            save-agent(a) => { return root.save-agent(a); }
+            remove-agent(id) => { root.remove-agent(id); }
+            save-project(p) => { return root.save-project(p); }
+            remove-project(id) => { root.remove-project(id); }
+            browse(f) => { return root.browse(f); }
+            shows(r, f) => { return root.shows(r, f); }
+            note(m) => { return root.note(m); }
         }
     }
 }

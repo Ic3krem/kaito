@@ -64,6 +64,8 @@ struct App {
     saved_edge: crate::ink::Edge,
     /// An ICS link sent from Settings; its reply (or refusal) becomes a toast.
     ics_pending: bool,
+    /// Ids of saves and removals sent from the menu; a refusal of one becomes a menu toast.
+    menu_writes: std::collections::HashSet<String>,
 }
 
 thread_local! {
@@ -165,7 +167,10 @@ impl App {
         if !open && self.was_open { self.island.focus = None; self.island.add_open = false; }
         self.was_open = open;
         if let Some(c) = &self.core {
-            for (kind, data) in self.island.core_out.drain(..) { c.request(&kind, data); }
+            for (kind, data) in self.island.core_out.drain(..) {
+                let id = c.request(&kind, data);
+                if kind.ends_with(".save") || kind.ends_with(".remove") || kind == "keys.set" { self.menu_writes.insert(id); }
+            }
         }
         if let Some(ask) = self.island.chat_out.take() {
             // outside this borrow of the app: creating the window sends messages that can reach the island
@@ -337,6 +342,7 @@ pub fn run(on_event: Box<dyn FnMut(Event)>, dev: bool) -> windows::core::Result<
         }),
         set_output: Box::new(|idx| { update(|_, i, _| { i.set_output(idx); String::new() }); }),
         refresh_limits: Box::new(|id| { update(|_, i, _| { i.refresh_limits(id.as_deref()); String::new() }); }),
+        core: Box::new(|kind, data| { let kind = kind.to_string(); update(move |_, i, _| { i.core_out.push((kind, data)); String::new() }); }),
         chat: Box::new(|text| { update(|_, i, _| { i.chat_out = Some(text); String::new() }); }),
         decide: Box::new(|ok| { update(|_, i, now| { i.click(if ok { Hit::Allow } else { Hit::Deny }, 0.0, now); String::new() }); }),
         closed: Box::new(|| {}),
@@ -462,10 +468,15 @@ impl App {
                     self.island.request_calendar(crate::calendar::wall_ms());
                     if *on {
                         self.island.core_out.push(("ai.limits".into(), serde_json::json!({})));
-                        self.island.core_out.push(("approval.list".into(), serde_json::json!({}))); // ai_off reply when AI is off: harmless
+                        // ai_off replies while AI is off: harmless; agents.online repeats these once kaito-agents is up
+                        for kind in ["approval.list", "agents.list", "projects.list", "keys.status"] { self.island.core_out.push((kind.into(), serde_json::json!({}))); }
                     }
                 }
-                CoreMsg::Reply { ok: true, body, .. } => {
+                CoreMsg::Reply { ok: true, body, id } => {
+                    self.menu_writes.remove(id);
+                    if let Some(v) = body.get("agents") { self.island.ai_agents = v.clone(); }
+                    if let Some(v) = body.get("projects") { self.island.projects = v.clone(); }
+                    if let Some(v) = body.get("keys") { self.island.keys = v.clone(); }
                     if let Some(items) = body.get("items") { self.island.set_tasks_from_core(items); }
                     if let Some(ev) = body.get("events") {
                         if self.island.set_events(ev, crate::calendar::wall_ms()) { let now = self.now(); self.notch.wake(now); }
@@ -482,6 +493,7 @@ impl App {
                 }
                 CoreMsg::Reply { ok: false, id, body } => {
                     eprintln!("kaito-core refused {id}: {body}");
+                    if self.menu_writes.remove(id) { crate::menu::ui::toast(&crate::menu::ai::refusal(body.as_str().unwrap_or_default())); }
                     // ponytail: replies are not matched to requests by id; the one ICS add in flight owns the next refusal
                     if std::mem::take(&mut self.ics_pending) {
                         let now = self.now();
@@ -489,6 +501,8 @@ impl App {
                     }
                 }
                 CoreMsg::Event { name, data } => match name.as_str() {
+                    "agents.online" => for kind in ["approval.list", "agents.list", "projects.list"] { self.island.core_out.push((kind.into(), serde_json::json!({}))); },
+                    "keys.changed" => if let Some(k) = data.get("keys") { self.island.keys = k.clone(); },
                     "tasks.changed" => self.island.core_out.push(("tasks.list".into(), serde_json::json!({}))),
                     "calendar.changed" => self.island.request_calendar(crate::calendar::wall_ms()),
                     "ai.limits.changed" => if let Some(l) = data.get("limits") { self.island.limits = crate::limits::parse(l); },
@@ -564,7 +578,7 @@ fn create_windows(on_event: Box<dyn FnMut(Event)>) -> windows::core::Result<()> 
         APP.with(|a| *a.borrow_mut() = Some(App {
             notch, island: isl, display, win: Layered::new(island), blob: Layered::new(blob), start, last_frame: start,
             frame_on: false, tracking: false, pressed: None, cursor_last: App::cursor_px(), moved_at: 0, pose: EyePose::default(),
-            was_open: false, on_event, core: None, signals: None, lyrics: None, sampler: Default::default(), saved_edge, ics_pending: false,
+            was_open: false, on_event, core: None, signals: None, lyrics: None, sampler: Default::default(), saved_edge, ics_pending: false, menu_writes: Default::default(),
         }));
         SetTimer(Some(island), TIMER_GAME, 2000, None);
         drop::register(island);

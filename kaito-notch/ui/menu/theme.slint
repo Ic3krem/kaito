@@ -132,6 +132,7 @@ export component Dot inherits Rectangle {
 export component Field inherits Rectangle {
     in property <string> placeholder;
     in-out property <string> text <=> ti.text;
+    in property <InputType> kind: InputType.text;
     callback accepted(string);
     height: 32px;
     background: T.field;
@@ -159,6 +160,7 @@ export component Field inherits Rectangle {
         color: T.ink;
         vertical-alignment: center;
         single-line: true;
+        input-type: root.kind;
         accepted => { root.accepted(self.text); }
     }
     public function focus-field() { ti.focus(); }

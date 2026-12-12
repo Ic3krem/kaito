@@ -42,6 +42,14 @@ fn menu_pages_render() {
             ])),
             now_ms: now,
             pomo: Some((true, 18 * 60 + 5)),
+            agents: kaito_notch::menu::ai::agent_rows(&serde_json::json!([
+                {"id":"a1","name":"Planner","slug":"planner","goodAt":"Breaks work into steps and writes plans.","runtime":"claude","mode":"readonly"},
+                {"id":"a2","name":"Coder","slug":"coder","goodAt":"Implements code changes and runs tests.","runtime":"codex"},
+                {"id":"a3","name":"Cheap","slug":"cheap","goodAt":"Quick answers.","runtime":"http","provider":"openrouter"}])),
+            projects: kaito_notch::menu::ai::project_rows(&serde_json::json!([
+                {"id":"p1","name":"Kaito","folder":"C:\\code\\kaito","mode":"approvals","approve":["install","git"],"brain":{"runtime":"claude"}},
+                {"id":"p2","name":"Scratch","folder":"C:\\code\\scratch","mode":"autonomous","approve":[],"brain":{"runtime":"codex"}}])),
+            keys: kaito_notch::menu::ai::key_rows(&serde_json::json!({"anthropic": true, "openai": false})),
         };
         let win = preview(&view, page).unwrap();
         win.window().set_size(slint::LogicalSize::new(880.0, 560.0));

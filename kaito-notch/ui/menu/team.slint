@@ -1,0 +1,238 @@
+// Agents page: the agent list + editor and the project list + editor. Connections page: API keys.
+// Rules (fields per runtime, validation, the notes) live in Rust: src/menu/ai.rs.
+import { ComboBox, TextEdit } from "std-widgets.slint";
+import { T, Heading, Sub, Btn, Card, Switch, Field } from "theme.slint";
+
+export struct AgentForm { id: string, name: string, slug: string, good-at: string, runtime: string, provider: string, model: string, auth: string, instructions: string, tools: string, mode: string }
+export struct ProjectForm { id: string, name: string, folder: string, mode: string, edit: bool, command: bool, install: bool, git: bool, outside: bool, network: bool, brain: string, model: string }
+export struct KeyRowUi { id: string, label: string, set: bool, status: string }
+
+component Row inherits Rectangle {
+    min-height: 44px;
+    HorizontalLayout { spacing: 10px; padding-top: 8px; padding-bottom: 8px; @children }
+    Rectangle { y: parent.height - 1px; height: 1px; background: T.line; }
+}
+
+component Tick inherits HorizontalLayout {
+    in property <string> text;
+    in-out property <bool> checked;
+    spacing: 8px;
+    Switch { label: root.text; checked <=> root.checked; }
+    Sub { text: root.text; font-size: 13px; vertical-alignment: center; }
+}
+
+component Labelled inherits HorizontalLayout {
+    in property <string> label;
+    spacing: 10px;
+    Sub { text: root.label; width: 110px; font-size: 13px; vertical-alignment: center; }
+    @children
+}
+
+component AgentEditor inherits Card {
+    in property <AgentForm> form;
+    in property <string> error;
+    callback save(AgentForm);
+    callback cancel;
+    pure callback shows(string, string) -> bool;
+    property <[string]> rt-ids: ["claude", "codex", "http"];
+    property <[string]> prov-ids: ["openai", "gemini", "openrouter", "ollama"];
+    property <[string]> auth-ids: ["signin", "key"];
+    property <[string]> mode-ids: ["", "readonly", "approvals", "autonomous"];
+    property <int> rt: form.runtime == "codex" ? 1 : form.runtime == "http" ? 2 : 0;
+    property <int> prov: form.provider == "gemini" ? 1 : form.provider == "openrouter" ? 2 : form.provider == "ollama" ? 3 : 0;
+    property <int> auth: form.auth == "key" ? 1 : 0;
+    property <int> mode: form.mode == "readonly" ? 1 : form.mode == "approvals" ? 2 : form.mode == "autonomous" ? 3 : 0;
+    property <string> runtime: rt-ids[rt];
+    property <string> f-name: form.name;
+    property <string> f-good: form.good-at;
+    property <string> f-model: form.model;
+    property <string> f-tools: form.tools;
+    property <string> f-instr: form.instructions;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 8px;
+        Heading { text: root.form.id == "" ? "New agent" : "Edit " + root.form.name; font-size: 14px; }
+        Labelled { label: "Name"; Field { placeholder: "Coder"; text <=> root.f-name; } }
+        Labelled { label: "Good at"; Field { placeholder: "What the brain should hand it"; text <=> root.f-good; } }
+        Labelled { label: "Runs on"; ComboBox { model: ["Claude (Agent SDK)", "Codex", "API model (text only)"]; current-index <=> root.rt; } }
+        if root.shows(root.runtime, "provider"): Labelled { label: "Provider"; ComboBox { model: ["OpenAI", "Google Gemini", "OpenRouter", "Ollama"]; current-index <=> root.prov; } }
+        if root.shows(root.runtime, "auth"): Labelled { label: "Sign-in"; ComboBox { model: ["Your sign-in (subscription)", "API key (Connections)"]; current-index <=> root.auth; } }
+        if root.shows(root.runtime, "model"): Labelled { label: "Model"; Field { placeholder: "Default model"; text <=> root.f-model; } }
+        if root.shows(root.runtime, "mode"): Labelled { label: "Permissions"; ComboBox { model: ["Follow the project", "Read-only", "Ask (approvals)", "Autonomous"]; current-index <=> root.mode; } }
+        if root.shows(root.runtime, "tools"): Labelled { label: "Tools"; Field { placeholder: "Default tools, or e.g. Read, Grep, Edit, Bash"; text <=> root.f-tools; } }
+        if root.shows(root.runtime, "instructions"): Labelled { label: "Instructions"; TextEdit { height: 72px; wrap: word-wrap; font-size: 13px; text <=> root.f-instr; } }
+        if root.error != "": Text { text: root.error; color: T.amber; font-size: 13px; wrap: word-wrap; }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: end;
+            Btn { text: "Cancel"; small: true; clicked => { root.cancel(); } }
+            Btn {
+                text: "Save"; small: true; primary: true;
+                clicked => {
+                    root.save({ id: root.form.id, slug: root.form.slug, name: root.f-name, good-at: root.f-good, runtime: root.runtime, provider: root.prov-ids[root.prov],
+                        model: root.shows(root.runtime, "model") ? root.f-model : "", auth: root.auth-ids[root.auth], instructions: root.f-instr,
+                        tools: root.shows(root.runtime, "tools") ? root.f-tools : "", mode: root.shows(root.runtime, "mode") ? root.mode-ids[root.mode] : "" });
+                }
+            }
+        }
+    }
+}
+
+component ProjectEditor inherits Card {
+    in property <ProjectForm> form;
+    in property <string> error;
+    callback save(ProjectForm);
+    callback cancel;
+    callback browse(string) -> string;
+    pure callback note(string) -> string;
+    property <[string]> brain-ids: ["claude", "codex", "openai", "gemini", "openrouter", "ollama"];
+    property <int> brain: form.brain == "codex" ? 1 : form.brain == "openai" ? 2 : form.brain == "gemini" ? 3 : form.brain == "openrouter" ? 4 : form.brain == "ollama" ? 5 : 0;
+    property <int> mode: form.mode == "autonomous" ? 1 : 0;
+    property <string> f-name: form.name;
+    property <string> f-folder: form.folder;
+    property <string> f-model: form.model;
+    // a new project asks before every kind of action
+    property <bool> a-edit: form.id == "" || form.edit;
+    property <bool> a-command: form.id == "" || form.command;
+    property <bool> a-install: form.id == "" || form.install;
+    property <bool> a-git: form.id == "" || form.git;
+    property <bool> a-outside: form.id == "" || form.outside;
+    property <bool> a-network: form.id == "" || form.network;
+    VerticalLayout {
+        padding: 14px;
+        spacing: 8px;
+        Heading { text: root.form.id == "" ? "New project" : "Edit " + root.form.name; font-size: 14px; }
+        Labelled { label: "Name"; Field { placeholder: "My app"; text <=> root.f-name; } }
+        Labelled {
+            label: "Folder";
+            Field { placeholder: "C:\\path\\to\\project"; text <=> root.f-folder; }
+            Btn { text: "Browse…"; small: true; clicked => { root.f-folder = root.browse(root.f-folder); } }
+        }
+        Labelled {
+            label: "Brain";
+            ComboBox { model: ["Claude (sign-in)", "Codex (sign-in)", "OpenAI API", "Gemini API", "OpenRouter API", "Ollama (local)"]; current-index <=> root.brain; }
+            Field { placeholder: "Default model"; text <=> root.f-model; }
+        }
+        Labelled { label: "Permissions"; ComboBox { model: ["Ask (approvals)", "Autonomous"]; current-index <=> root.mode; } }
+        Text { text: root.note(root.mode == 1 ? "autonomous" : "approvals"); color: root.mode == 1 ? T.amber : #9a9b9f; font-size: 12px; wrap: word-wrap; }
+        if root.mode == 0: HorizontalLayout {
+            spacing: 14px;
+            alignment: start;
+            Tick { text: "Edit files"; checked <=> root.a-edit; }
+            Tick { text: "Commands"; checked <=> root.a-command; }
+            Tick { text: "Installs"; checked <=> root.a-install; }
+        }
+        if root.mode == 0: HorizontalLayout {
+            spacing: 14px;
+            alignment: start;
+            Tick { text: "Git"; checked <=> root.a-git; }
+            Tick { text: "Outside folder"; checked <=> root.a-outside; }
+            Tick { text: "Network"; checked <=> root.a-network; }
+        }
+        if root.error != "": Text { text: root.error; color: T.amber; font-size: 13px; wrap: word-wrap; }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: end;
+            Btn { text: "Cancel"; small: true; clicked => { root.cancel(); } }
+            Btn {
+                text: "Save"; small: true; primary: true;
+                clicked => {
+                    root.save({ id: root.form.id, name: root.f-name, folder: root.f-folder, mode: root.mode == 1 ? "autonomous" : "approvals",
+                        edit: root.a-edit, command: root.a-command, install: root.a-install, git: root.a-git, outside: root.a-outside, network: root.a-network,
+                        brain: root.brain-ids[root.brain], model: root.f-model });
+                }
+            }
+        }
+    }
+}
+
+export component TeamSection inherits VerticalLayout {
+    in property <[AgentForm]> agents;
+    in property <[ProjectForm]> projects;
+    in-out property <string> agent-error;
+    in-out property <string> project-error;
+    callback save-agent(AgentForm) -> bool;
+    callback remove-agent(string);
+    callback save-project(ProjectForm) -> bool;
+    callback remove-project(string);
+    callback browse(string) -> string;
+    pure callback shows(string, string) -> bool;
+    pure callback note(string) -> string;
+    property <bool> agent-open;
+    property <AgentForm> agent-start;
+    property <bool> project-open;
+    property <ProjectForm> project-start;
+    property <string> confirm; // id waiting for a second click on Remove
+    spacing: 8px;
+
+    HorizontalLayout {
+        Heading { text: "Projects"; font-size: 16px; height: 34px; vertical-alignment: bottom; }
+        HorizontalLayout { alignment: end; VerticalLayout { alignment: end; if !root.project-open: Btn { text: "+ Project"; small: true; clicked => { root.project-error = ""; root.project-start = { mode: "approvals", brain: "claude" }; root.project-open = true; } } } }
+    }
+    if root.project-open: ProjectEditor {
+        form: root.project-start;
+        error: root.project-error;
+        browse(f) => { return root.browse(f); }
+        note(m) => { return root.note(m); }
+        cancel => { root.project-open = false; }
+        save(p) => { if root.save-project(p) { root.project-open = false; } }
+    }
+    if root.projects.length == 0 && !root.project-open: Sub { text: "No projects yet. A project is a folder the agents work in."; height: 30px; }
+    for p in root.projects: Row {
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Text { text: p.name; color: T.ink; font-size: 14px; font-weight: 600; }
+            Sub { text: p.folder; font-size: 12px; overflow: elide; }
+        }
+        Sub { text: p.mode == "autonomous" ? "Autonomous — not confined" : "Asks first"; color: p.mode == "autonomous" ? T.amber : #9a9b9f; font-size: 12px; vertical-alignment: center; }
+        // one editor at a time: its fields are filled when it opens
+        if !root.project-open: Btn { text: "Edit"; small: true; label: "Edit " + p.name; clicked => { root.project-error = ""; root.project-start = p; root.project-open = true; } }
+        Btn { text: root.confirm == p.id ? "Sure?" : "Remove"; small: true; label: "Remove " + p.name; clicked => { if root.confirm == p.id { root.remove-project(p.id); root.confirm = ""; } else { root.confirm = p.id; } } }
+    }
+
+    HorizontalLayout {
+        Heading { text: "Agents"; font-size: 16px; height: 34px; vertical-alignment: bottom; }
+        HorizontalLayout { alignment: end; VerticalLayout { alignment: end; if !root.agent-open: Btn { text: "+ Agent"; small: true; clicked => { root.agent-error = ""; root.agent-start = { runtime: "claude", auth: "signin" }; root.agent-open = true; } } } }
+    }
+    if root.agent-open: AgentEditor {
+        form: root.agent-start;
+        error: root.agent-error;
+        shows(r, f) => { return root.shows(r, f); }
+        cancel => { root.agent-open = false; }
+        save(a) => { if root.save-agent(a) { root.agent-open = false; } }
+    }
+    for a in root.agents: Row {
+        VerticalLayout {
+            horizontal-stretch: 1;
+            Text { text: a.name + "  ·  @" + a.slug; color: T.ink; font-size: 14px; font-weight: 600; }
+            Sub { text: a.good-at; font-size: 12px; overflow: elide; }
+        }
+        Sub { text: (a.runtime == "http" ? a.provider : a.runtime) + (a.mode == "readonly" ? " · read-only" : a.mode == "autonomous" ? " · autonomous" : ""); font-size: 12px; vertical-alignment: center; }
+        if !root.agent-open: Btn { text: "Edit"; small: true; label: "Edit " + a.name; clicked => { root.agent-error = ""; root.agent-start = a; root.agent-open = true; } }
+        Btn { text: root.confirm == a.id ? "Sure?" : "Remove"; small: true; label: "Remove " + a.name; clicked => { if root.confirm == a.id { root.remove-agent(a.id); root.confirm = ""; } else { root.confirm = a.id; } } }
+    }
+}
+
+export component KeysCard inherits Card {
+    in property <[KeyRowUi]> keys;
+    callback save-key(string, string);
+    callback remove-key(string);
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 8px;
+        Heading { text: "API keys"; font-size: 14px; height: 30px; vertical-alignment: center; }
+        for k in root.keys: Row {
+            VerticalLayout {
+                width: 190px;
+                alignment: center;
+                Text { text: k.label; color: T.ink; font-size: 14px; }
+                Sub { text: k.status; font-size: 12px; color: k.set ? #63d9a0 : #9a9b9f; }
+            }
+            f := Field { placeholder: k.id == "ollama-url" ? "http://host:11434" : (k.set ? "Paste a new key to replace it" : "Paste the key"); kind: k.id == "ollama-url" ? InputType.text : InputType.password; horizontal-stretch: 1; }
+            Btn { text: "Save"; small: true; label: "Save " + k.label; clicked => { if f.text != "" { root.save-key(k.id, f.text); f.text = ""; } } }
+            if k.set: Btn { text: "Remove"; small: true; label: "Remove " + k.label; clicked => { root.remove-key(k.id); } }
+        }
+        Sub { text: "Keys go to Windows Credential Manager and are handed only to kaito-agents. Kaito never shows them again."; font-size: 12px; wrap: word-wrap; height: 40px; }
+    }
+}

@@ -171,6 +171,16 @@ public sealed class CoreServerTests : IAsyncLifetime
     static Func<JsonElement, bool> OfType(string type) => m => m.GetProperty("type").GetString() == type;
 
     [Fact]
+    public async Task Agents_hello_tells_ui_clients_agents_are_online()
+    {
+        await using var ui = await TestClient.Connect(_server);
+        await ui.Ask("hello", "{}");
+        await using var agents = await Agents(_server);
+        var ev = await ui.Next(m => m.GetProperty("type").GetString() == "event" && m.GetProperty("name").GetString() == "agents.online");
+        Assert.Equal(JsonValueKind.Object, ev.GetProperty("data").ValueKind);
+    }
+
+    [Fact]
     public async Task Relay_forwards_chat_request_and_routes_reply_to_sender()
     {
         await using var agents = await Agents(_server);

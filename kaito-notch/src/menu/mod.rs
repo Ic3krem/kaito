@@ -1,5 +1,8 @@
 //! The full menu window (Slint): which pages show, where it opens, when it closes. The window itself is in `ui`.
+pub mod ai;
 pub mod ui;
+
+pub use ai::{agent_form_fields, validate_agent, AgentRow, Field, KeyRow, ProjectRow};
 
 use crate::calendar::{iso_ms, local_ms, ms_iso, next_card, wall_ms, CalEvent, NextCard};
 use crate::signals::MediaSession;
@@ -93,6 +96,10 @@ pub struct View {
     pub now_ms: i64,
     /// The notch's Pomodoro while it runs: (focus, not break; seconds left).
     pub pomo: Option<(bool, u32)>,
+    /// kaito-agents' agents and projects, and which API keys kaito-core holds.
+    pub agents: Vec<AgentRow>,
+    pub projects: Vec<ProjectRow>,
+    pub keys: Vec<KeyRow>,
 }
 
 /// The Media page and the Sound card. `sessions` has one chip per app Windows lists.
@@ -294,6 +301,7 @@ impl View {
             limits: isl.limits.clone(),
             now_ms: wall,
             pomo: s.pomo.run.then_some((s.pomo.focus, s.pomo.left)),
+            agents: ai::agent_rows(&isl.ai_agents), projects: ai::project_rows(&isl.projects), keys: ai::key_rows(&isl.keys),
         }
     }
 }
