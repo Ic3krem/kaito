@@ -11,8 +11,8 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'kaito-orch-'));
 const tick = () => new Promise(r => setTimeout(r, 5));
 
 // fake runtimes: `brain` scripts what the brain does; agents echo their task
-function setup({ brain, agent, projectMode = 'approvals', unavailable = [] } = {}) {
-  const store = openStore(tmp());
+function setup({ brain, agent, projectMode = 'approvals', unavailable = [], mind = null } = {}) {
+  const store = openStore(tmp(), mind);
   const project = store.projects.save({ name: 'p', folder: tmp(), mode: projectMode, approve: ['command'] });
   const events = [];
   const emit = (name, data) => events.push([name, data]);
@@ -28,7 +28,7 @@ function setup({ brain, agent, projectMode = 'approvals', unavailable = [] } = {
       },
     };
   };
-  const orch = createOrchestrator({ store, runtimeFor, approvals, emit });
+  const orch = createOrchestrator({ store, runtimeFor, approvals, emit, brain: mind });
   const chatId = store.chats.create(project.id);
   const until = async (pred, ms = 2000) => { const t = Date.now(); while (!pred()) { if (Date.now() - t > ms) throw new Error('timeout'); await tick(); } };
   const doneFor = runId => events.find(([n, d]) => n === 'chat.done' && d.runId === runId);
@@ -166,4 +166,64 @@ test('step_text_keeps_last_64kb', async () => {
   await s.until(() => s.doneFor(runId));
   const last = s.events.filter(([n]) => n === 'chat.step').at(-1)[1];
   assert.ok(last.text.startsWith('…(cut)') && last.text.endsWith('END') && last.text.length <= 64 * 1024 + 10);
+});
+
+import { openBrain } from './brain.mjs';
+const mindWith = () => { const b = openBrain(path.join(tmp(), 'brain')); b.init(); b.remember('memory', 'Owner prefers TypeScript'); return b; };
+
+test('lead_prompt_has_brain_context', async () => {
+  const mind = mindWith();
+  const s = setup({ mind });
+  fs.appendFileSync(path.join(mind.projectDir(s.project.slug), 'spec.md'), '\nGoal: ship the todo app\n');
+  const { runId } = await s.orch.send(s.chatId, 'hi');
+  await s.until(() => s.doneFor(runId));
+  const ins = s.runs[0].o.instructions;
+  assert.match(ins, /Owner prefers TypeScript/);
+  assert.match(ins, /Goal: ship the todo app/);
+  assert.match(ins, /brain_search/);
+});
+
+test('lead_prompt_look_only_line', async () => {
+  const s = setup({ mind: mindWith(), projectMode: 'readonly' });
+  const { runId } = await s.orch.send(s.chatId, 'hi');
+  await s.until(() => s.doneFor(runId));
+  assert.match(s.runs[0].o.instructions, /Mode: Look only/);
+});
+
+test('lead_has_brain_tools', async () => {
+  const s = setup({ mind: mindWith() });
+  const { runId } = await s.orch.send(s.chatId, 'hi');
+  await s.until(() => s.doneFor(runId));
+  const names = s.runs[0].o.tools.map(t => t.name);
+  for (const n of ['brain_read', 'brain_search', 'remember', 'delegate_coder']) assert.ok(names.includes(n), n);
+});
+
+test('remember_tool_appends', async () => {
+  const mind = mindWith();
+  const s = setup({ mind, brain: async o => {
+    await callTool(o, 'remember', { where: 'notes', text: 'tests use vitest' });
+    const found = await callTool(o, 'brain_search', { text: 'vitest' });
+    const read = await callTool(o, 'brain_read', { path: 'memory.md' });
+    const refused = await callTool(o, 'brain_read', { path: '../ai/projects.json' });
+    return { text: `${found}|${read.includes('TypeScript')}|${refused}` };
+  } });
+  const { runId } = await s.orch.send(s.chatId, 'hi');
+  await s.until(() => s.doneFor(runId));
+  assert.match(fs.readFileSync(path.join(mind.projectDir(s.project.slug), 'notes.md'), 'utf8'), /tests use vitest/);
+  const answer = s.store.chats.read(s.chatId).find(e => e.kind === 'assistant').text;
+  assert.match(answer, /notes\.md:\d+: .*vitest/);
+  assert.match(answer, /\|true\|Error: /);
+});
+
+test('log_written_after_run', async () => {
+  const mind = mindWith();
+  const s = setup({ mind });
+  const { runId } = await s.orch.send(s.chatId, 'please build the thing');
+  await s.until(() => s.doneFor(runId));
+  await s.until(() => fs.readdirSync(path.join(mind.root, 'logs')).length === 1);
+  const [f] = fs.readdirSync(path.join(mind.root, 'logs'));
+  assert.match(f, /please build the thing/);
+  const body = fs.readFileSync(path.join(mind.root, 'logs', f), 'utf8');
+  assert.match(body, /please build the thing/); assert.match(body, /brain says hi/);
+  assert.match(body, new RegExp(`project: ${s.project.slug}`));
 });
