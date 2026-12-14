@@ -1069,10 +1069,7 @@ impl Island {
         let rows = ((l.y + l.h - 6.0 - top) / row_h).floor().max(1.0) as usize;
         let rf = font(W::Regular, 11.0);
         let on_day = |d: i64| -> Vec<(usize, &CalEvent)> {
-            events.iter().enumerate().filter(|(_, e)| {
-                let (s, en) = (cal::local_ms(e.start).div_euclid(DAY_MS), (cal::local_ms(e.end) - 1).max(cal::local_ms(e.start)).div_euclid(DAY_MS));
-                s <= d && d <= en
-            }).collect()
+            events.iter().enumerate().filter(|(_, e)| { let (s, en) = cal::event_days(e, cal::local_ms); s <= d && d <= en }).collect()
         };
         if self.cal_week_on {
             for i in 0..7usize.min(rows) {

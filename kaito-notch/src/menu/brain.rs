@@ -40,8 +40,10 @@ pub struct Note { pub path: String, pub name: String, pub kind: Kind }
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Graph { pub notes: Vec<Note>, pub edges: Vec<(usize, usize)> }
 
-/// Newest logs kept in the graph; older ones are still on disk and in Files.
+/// Newest logs kept in the graph; older ones are still on disk.
 pub const LOGS_SHOWN: usize = 60;
+/// Most notes the page shows: the layout is O(n²) on the menu thread, which also runs the mouse hook.
+pub const MAX_NODES: usize = 300;
 
 fn md_files(dir: &Path, rel: &str, out: &mut Vec<String>) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
@@ -69,8 +71,14 @@ pub fn scan(root: &Path) -> Graph {
     let mut projects: Vec<String> = std::fs::read_dir(root.join("projects")).into_iter().flatten().flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     projects.sort();
+    projects.truncate(MAX_NODES / 3);
     for p in &projects { g.notes.push(Note { path: format!("projects/{p}"), name: p.clone(), kind: Kind::Project }); }
-    for f in files.iter().filter(|f| !f.starts_with("logs/") || logs.contains(f)) {
+    // over the cap, keep memory, then project notes, skills, other notes, logs
+    let rank = |f: &String| if f == "memory.md" { 0 } else if f.starts_with("projects/") { 1 } else if f.starts_with("skills/") { 2 } else if f.starts_with("logs/") { 4 } else { 3 };
+    let mut files: Vec<String> = files.into_iter().filter(|f| !f.starts_with("logs/") || logs.contains(f)).collect();
+    files.sort_by_key(rank); // stable: keeps the folder order within a rank
+    files.truncate(MAX_NODES - g.notes.len());
+    for f in files.iter() {
         let stem = f.rsplit('/').next().unwrap_or(f).trim_end_matches(".md").to_string();
         let kind = match f.as_str() {
             "memory.md" => Kind::Memory,
@@ -84,6 +92,14 @@ pub fn scan(root: &Path) -> Graph {
         g.notes.push(Note { path: f.clone(), name, kind });
     }
     let project_of = |slug: &str| g.notes.iter().position(|n| n.kind == Kind::Project && n.name == slug);
+    // link targets by lower-case path (no .md) and by file name, built once
+    let mut by_name: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for (i, m) in g.notes.iter().enumerate().rev() {
+        if m.kind == Kind::Project { continue; }
+        let p = m.path.trim_end_matches(".md").to_lowercase();
+        by_name.insert(p.rsplit('/').next().unwrap_or("").to_string(), i);
+        by_name.insert(p, i);
+    }
     let mut edges = Vec::new();
     for (i, n) in g.notes.iter().enumerate() {
         if n.kind == Kind::Project { continue; }
@@ -96,8 +112,7 @@ pub fn scan(root: &Path) -> Graph {
         if let Some(j) = owner.as_deref().and_then(project_of) { edges.push((j.min(i), j.max(i))); }
         for link in text.split("[[").skip(1).filter_map(|t| t.split("]]").next()) {
             let target = link.split('|').next().unwrap_or("").trim().to_lowercase();
-            let hit = g.notes.iter().position(|m| m.path.trim_end_matches(".md").to_lowercase() == target
-                || m.path.rsplit('/').next().unwrap_or("").trim_end_matches(".md").to_lowercase() == target);
+            let hit = by_name.get(&target).copied();
             if let Some(j) = hit.filter(|&j| j != i) { edges.push((j.min(i), j.max(i))); }
         }
     }
@@ -245,6 +260,18 @@ mod tests {
         let d = |i: usize, j: usize| ((a[i].0 - a[j].0).powi(2) + (a[i].1 - a[j].1).powi(2)).sqrt();
         let avg = (0..12).flat_map(|i| (i + 1..12).map(move |j| (i, j))).map(|(i, j)| d(i, j)).sum::<f32>() / 66.0;
         assert!(d(0, 1) < avg);
+    }
+
+    #[test]
+    fn scan_caps_nodes_keeping_memory_and_projects() {
+        let r = tmp();
+        put(&r, "memory.md", "m");
+        put(&r, "projects/app/spec.md", "s");
+        for i in 0..400 { put(&r, &format!("skills/s{i:03}.md"), "x [[memory]]"); }
+        let g = scan(&r);
+        assert!(g.notes.len() <= MAX_NODES);
+        assert!(g.notes.iter().any(|n| n.kind == Kind::Memory) && g.notes.iter().any(|n| n.kind == Kind::Project));
+        assert!(g.edges.iter().all(|&(a, b)| a < g.notes.len() && b < g.notes.len()));
     }
 
     #[test]

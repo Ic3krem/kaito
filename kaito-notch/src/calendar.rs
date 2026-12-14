@@ -101,11 +101,18 @@ pub fn month_cells(y: i64, m: i64) -> [i64; 42] {
     std::array::from_fn(|i| sunday + i as i64)
 }
 
-/// Day numbers (local) that an event touches; an event ending exactly at midnight leaves the next day out.
+/// First and last local day an event touches; ending exactly at midnight leaves the next day out.
+/// All-day events are dates already (UTC midnight to midnight), so they are not shifted to local time.
+pub fn event_days(e: &CalEvent, local: impl Fn(i64) -> i64) -> (i64, i64) {
+    let (s, en) = if e.all_day { (e.start, e.end) } else { (local(e.start), local(e.end)) };
+    (s.div_euclid(DAY_MS), (en - 1).max(s).div_euclid(DAY_MS))
+}
+
+/// Day numbers (local) that events touch.
 pub fn days_with_events(events: &[CalEvent], local: impl Fn(i64) -> i64) -> std::collections::HashSet<i64> {
     events.iter().flat_map(|e| {
-        let (s, en) = (local(e.start).div_euclid(DAY_MS), (local(e.end) - 1).max(local(e.start)).div_euclid(DAY_MS));
-        // ponytail: a long event marks at most 62 days, enough for any month grid
+        let (s, en) = event_days(e, &local);
+        // ponytail: a long event marks at most 62 days from its start; past that only the agenda lists it
         s..=en.min(s + 62)
     }).collect()
 }
@@ -187,6 +194,15 @@ mod tests {
         for d in ["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-05"] { assert!(days.contains(&day(d)), "{d}"); }
         assert!(!days.contains(&day("2027-01-06")), "ending at midnight does not mark the next day");
         assert!(!days.contains(&day("2026-12-29")));
+    }
+
+    #[test]
+    fn all_day_event_stays_on_its_date() {
+        // ICS all-day = UTC midnight to midnight; west of UTC, converting it would also mark the day before
+        let e = CalEvent { id: "h".into(), title: "Holiday".into(), start: iso_ms("2026-12-20T00:00:00Z").unwrap(), end: iso_ms("2026-12-21T00:00:00Z").unwrap(), all_day: true, join: None, provider: "ics".into() };
+        let west = |t: i64| t - 5 * 3_600_000;
+        assert_eq!(days_with_events(std::slice::from_ref(&e), west).into_iter().collect::<Vec<_>>(), vec![day("2026-12-20")]);
+        assert_eq!(event_days(&e, west), (day("2026-12-20"), day("2026-12-20")));
     }
 
     const T0: i64 = 1_797_235_200_000; // 2026-12-14T08:00:00Z

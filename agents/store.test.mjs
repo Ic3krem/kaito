@@ -133,3 +133,10 @@ test('existing_projects_get_slug_on_open', () => {
   assert.equal(p.folder, folder);
   assert.ok(fs.existsSync(path.join(b.root, 'projects', 'old-one', 'notes.md')));
 });
+
+test('removed_project_slug_not_reused', () => {
+  const [s] = withBrain();
+  const a = s.projects.save({ name: 'App', mode: 'approvals' });
+  s.projects.remove(a.id);
+  assert.equal(s.projects.save({ name: 'App', mode: 'approvals' }).slug, 'app-2');
+});

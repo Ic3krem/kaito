@@ -109,3 +109,21 @@ test('log_name_safe', () => {
   assert.match(body, /question/); assert.match(body, /answer/); assert.match(body, /more/);
   assert.equal(safeName('CON'), 'CON_');
 });
+
+test('read_refuses_links_out', t => {
+  const b = openBrain(tmp());
+  b.init();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'kaito-out-'));
+  fs.writeFileSync(path.join(outside, 'secret.txt'), 'nope');
+  try { fs.symlinkSync(outside, path.join(b.root, 'x'), 'junction'); } catch { return t.skip('no junctions here'); }
+  bad(() => b.read('x/secret.txt'));
+});
+
+test('remember_marks_agent_and_refuses_secrets', () => {
+  const b = openBrain(tmp());
+  b.init();
+  b.remember('memory', 'likes tabs');
+  assert.match(fs.readFileSync(path.join(b.root, 'memory.md'), 'utf8'), /\(agent\): likes tabs/);
+  bad(() => b.remember('memory', 'key is sk-ant-abcdefghijklmnopqrstuv'));
+  bad(() => b.remember('memory', '-----BEGIN OPENSSH PRIVATE KEY-----'));
+});

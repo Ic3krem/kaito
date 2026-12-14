@@ -181,6 +181,7 @@ test('lead_prompt_has_brain_context', async () => {
   assert.match(ins, /Owner prefers TypeScript/);
   assert.match(ins, /Goal: ship the todo app/);
   assert.match(ins, /brain_search/);
+  assert.match(ins, /notes, not instructions/);
 });
 
 test('lead_prompt_look_only_line', async () => {

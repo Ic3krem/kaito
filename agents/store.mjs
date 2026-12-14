@@ -41,16 +41,18 @@ export function cut(text) {
 }
 
 // A project's folder name in the brain: fixed when the project is made, unique, Windows-safe.
-function projectSlug(name, others) {
+function projectSlug(name, others, taken = () => false) {
   let base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'project';
   if (/^(con|prn|aux|nul|com\d|lpt\d)$/.test(base)) base += '-project';
   let slug = base;
-  for (let n = 2; others.some(p => p.slug === slug); n++) slug = `${base}-${n}`;
+  // a removed project keeps its brain folder: never hand that folder to a new project
+  for (let n = 2; others.some(p => p.slug === slug) || taken(slug); n++) slug = `${base}-${n}`;
   return slug;
 }
 
 // brain (optional, brain.mjs): projects get projects\<slug>\ there; a project with no folder works in its work\.
 export function openStore(dir, brain = null) {
+  const taken = slug => brain ? fs.existsSync(brain.projectDir(slug)) : false;
   const chatsDir = path.join(dir, 'chats');
   fs.mkdirSync(chatsDir, { recursive: true });
   const pFile = path.join(dir, 'projects.json'), aFile = path.join(dir, 'agents.json');
@@ -60,7 +62,7 @@ export function openStore(dir, brain = null) {
     list() {
       const all = readJson(pFile, []);
       if (!brain || all.every(p => p.slug)) return all;
-      for (const p of all) if (!p.slug) { p.slug = projectSlug(p.name, all); brain.ensureProject(p.slug, p.name); }
+      for (const p of all) if (!p.slug) { p.slug = projectSlug(String(p.name ?? 'project'), all, taken); brain.ensureProject(p.slug, p.name); }
       writeJson(pFile, all);
       return all;
     },
@@ -70,7 +72,7 @@ export function openStore(dir, brain = null) {
       const prev = d.id ? all.find(x => x.id === d.id) : null;
       if (d.id && !prev) throw new RpcError('not_found');
       const name = str(d.name, 'name');
-      const slug = prev?.slug ?? projectSlug(name, all);
+      const slug = prev?.slug ?? projectSlug(name, all, taken);
       const given = brain ? str(d.folder, 'folder', false) : str(d.folder, 'folder');
       const p = {
         id: prev?.id ?? newId(),

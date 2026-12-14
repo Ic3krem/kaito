@@ -95,6 +95,11 @@ export function openBrain(root) {
     if (typeof rel !== 'string' || !rel.trim() || path.isAbsolute(rel) || /^[a-zA-Z]:/.test(rel)) bad('path must be inside the brain');
     const full = path.resolve(root, rel);
     if (path.relative(root, full).startsWith('..')) bad('path must be inside the brain');
+    // a link or junction inside the brain must not lead out of it
+    let real;
+    try { real = fs.realpathSync(full); } catch { return full; }
+    const back = path.relative(fs.realpathSync(root), real);
+    if (back.startsWith('..') || path.isAbsolute(back)) bad('path must be inside the brain');
     return full;
   }
 
@@ -116,6 +121,8 @@ export function openBrain(root) {
 
   function remember(where, text, slug) {
     if (typeof text !== 'string' || !text.trim()) bad('text required');
+    // ponytail: catches common key shapes only; the prompt also says never to remember secrets
+    if (/sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*KEY-----|xox[abps]-[A-Za-z0-9-]{10,}/.test(text)) bad('that looks like a secret');
     let file;
     if (where === 'memory') file = path.join(root, 'memory.md');
     else if (where === 'notes') { if (!slug) bad('no project'); file = path.join(ensureProject(slug), 'notes.md'); }
@@ -127,7 +134,7 @@ export function openBrain(root) {
     } else bad('where must be memory, notes or skill:<name>');
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const cur = readText(file);
-    fs.appendFileSync(file, `${cur && !cur.endsWith('\n') ? '\n' : ''}- ${day()}: ${text.trim().replace(/\n+/g, ' ')}\n`);
+    fs.appendFileSync(file, `${cur && !cur.endsWith('\n') ? '\n' : ''}- ${day()} (agent): ${text.trim().replace(/\n+/g, ' ')}\n`);
     return path.relative(root, file).replaceAll('\\', '/');
   }
 
