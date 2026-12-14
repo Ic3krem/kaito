@@ -90,3 +90,46 @@ test('agent validation and unknown types', async () => {
   assert.equal(await code(handle('chat.create', { projectId: 'nope' }, { store: s })), 'not_found');
   assert.equal(await code(handle('chat.nope', {}, { store: s })), 'unknown_type');
 });
+
+import { openBrain } from './brain.mjs';
+const withBrain = () => { const b = openBrain(path.join(tmp(), 'brain')); b.init(); return [openStore(tmp(), b), b]; };
+
+test('project_without_folder_lives_in_brain', () => {
+  const [s, b] = withBrain();
+  const p = s.projects.save({ name: 'My App', mode: 'approvals' });
+  assert.equal(p.slug, 'my-app');
+  assert.equal(p.folder, path.join(b.root, 'projects', 'my-app', 'work'));
+  assert.ok(fs.statSync(p.folder).isDirectory());
+  for (const f of ['spec.md', 'notes.md']) assert.ok(fs.existsSync(path.join(b.root, 'projects', 'my-app', f)), f);
+  assert.match(fs.readFileSync(path.join(b.root, 'projects', 'my-app', 'spec.md'), 'utf8'), /My App/);
+});
+
+test('slugs_unique_and_fixed', () => {
+  const [s] = withBrain();
+  const a = s.projects.save({ name: 'App', mode: 'approvals' });
+  const a2 = s.projects.save({ name: 'App', mode: 'approvals' });
+  assert.deepEqual([a.slug, a2.slug], ['app', 'app-2']);
+  const renamed = s.projects.save({ ...a, name: 'Renamed' });
+  assert.equal(renamed.slug, 'app');
+  assert.equal(renamed.folder, a.folder);
+  assert.equal(s.projects.save({ name: 'CON', mode: 'approvals' }).slug, 'con-project');
+  assert.equal(s.projects.save({ name: 'a/b', mode: 'approvals' }).slug, 'a-b');
+  assert.equal(s.projects.save({ name: '???', mode: 'approvals' }).slug, 'project');
+});
+
+test('readonly_project_mode_ok', () => {
+  const [s] = withBrain();
+  assert.equal(s.projects.save({ name: 'x', mode: 'readonly' }).mode, 'readonly');
+  assert.throws(() => s.projects.save({ name: 'y', mode: 'yolo' }), e => e.code === 'bad_request');
+});
+
+test('existing_projects_get_slug_on_open', () => {
+  const b = openBrain(path.join(tmp(), 'brain')); b.init();
+  const dir = tmp(), folder = tmp();
+  fs.writeFileSync(path.join(dir, 'projects.json'), JSON.stringify([{ id: 'p1', name: 'Old One', folder, mode: 'approvals', approve: [], brain: { runtime: 'claude', model: '' } }]));
+  const s = openStore(dir, b);
+  const [p] = s.projects.list();
+  assert.equal(p.slug, 'old-one');
+  assert.equal(p.folder, folder);
+  assert.ok(fs.existsSync(path.join(b.root, 'projects', 'old-one', 'notes.md')));
+});
