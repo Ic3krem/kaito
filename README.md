@@ -76,7 +76,7 @@ dotnet publish core/src/Kaito.Core -c Release -r win-x64 -o out/core-pub
 cd agents; npm i --omit=optional
 ```
 
-Then run `tools\start-kaito.ps1`. `kaito.exe --dev` opens a control panel for trying states by hand.
+Then run `kaito-notch\target\release\kaito.exe` (it starts Kaito.Core itself, hidden). `kaito.exe --dev` opens a control panel for trying states by hand.
 `tools\pack-release.ps1 -Version x.y.z` builds the installer into `out\release\` (needs Inno Setup 6:
 `winget install JRSoftware.InnoSetup`).
 

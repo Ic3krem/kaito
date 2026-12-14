@@ -1,13 +1,17 @@
 //! The Slint menu window: built on open, dropped on close (memory goes back to the notch-only baseline).
-//! Closes on Esc, ✕, a press outside (another window takes the foreground) and 60 s without input.
+//! Closes on Esc, ✕, a press outside (a mouse hook while open, or another window taking the foreground) and 60 s without input.
 use super::{event_span, idle_expired, resolve, visible_pages, Page, View, COLUMNS, LENGTHS};
 use crate::notch::RectF;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::{cell::RefCell, rc::Rc, time::{Duration, Instant}};
 use windows::Win32::{
-    Foundation::{HWND, POINT},
-    UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_TOOLWINDOW},
+    Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
+    UI::WindowsAndMessaging::{
+        CallNextHookEx, GetAncestor, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, SetWindowLongPtrW,
+        SetWindowsHookExW, UnhookWindowsHookEx, WindowFromPoint, GA_ROOT, GWL_EXSTYLE, HHOOK, MSLLHOOKSTRUCT, WH_MOUSE_LL,
+        WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_RBUTTONDOWN, WS_EX_TOOLWINDOW,
+    },
 };
 
 slint::include_modules!();
@@ -24,6 +28,7 @@ struct Open {
     stats: crate::system::Sampler,
     stats_at: Option<Instant>,
     tiles_at: Option<Instant>,
+    mouse_hook: Option<HHOOK>,
 }
 
 thread_local! {
@@ -91,13 +96,17 @@ pub fn open(rect: RectF, origin: (i32, i32), scale: f32, view: &View) {
     }
     let poll = slint::Timer::default();
     poll.start(slint::TimerMode::Repeated, POLL, check);
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { win, _poll: poll, hwnd, last_input: Instant::now(), cursor: cursor(), seen_front: false, stats: Default::default(), stats_at: None, tiles_at: None }));
+    // Windows often won't give the menu the foreground when the notch opens it, so the foreground check alone misses
+    // outside presses: a low-level mouse hook (this thread's message loop) sees every press while the menu is open.
+    let mouse_hook = unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(outside_press), None, 0) }.ok();
+    OPEN.with(|o| *o.borrow_mut() = Some(Open { win, _poll: poll, hwnd, last_input: Instant::now(), cursor: cursor(), seen_front: false, stats: Default::default(), stats_at: None, tiles_at: None, mouse_hook }));
     eprintln!("menu: shown in {} ms", t0.elapsed().as_millis());
 }
 
 /// Hide now, drop on the next loop turn (a callback of the window may still be running).
 pub fn close() {
     let Some(m) = OPEN.with(|o| o.borrow_mut().take()) else { return };
+    if let Some(h) = m.mouse_hook { unsafe { let _ = UnhookWindowsHookEx(h); } }
     let _ = m.win.hide();
     slint::Timer::single_shot(Duration::ZERO, move || drop(m));
     if let Some(h) = hooks() { (h.closed)(); }
@@ -418,6 +427,18 @@ fn pick_folder(current: &str) -> String {
 }
 
 fn close_soon() { slint::Timer::single_shot(Duration::ZERO, close); }
+
+/// A press on a window of another process closes the menu. Kaito's own windows (notch, menu, chat, folder picker) don't.
+unsafe extern "system" fn outside_press(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
+    if code >= 0 && matches!(w.0 as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) {
+        let pt = unsafe { (*(l.0 as *const MSLLHOOKSTRUCT)).pt };
+        let root = unsafe { GetAncestor(WindowFromPoint(pt), GA_ROOT) };
+        let mut pid = 0;
+        unsafe { GetWindowThreadProcessId(root, Some(&mut pid)) };
+        if pid != std::process::id() { close_soon(); }
+    }
+    unsafe { CallNextHookEx(None, code, w, l) }
+}
 
 fn touched() { OPEN.with(|o| if let Some(m) = o.borrow_mut().as_mut() { m.last_input = Instant::now(); }); }
 

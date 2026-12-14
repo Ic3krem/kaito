@@ -3,8 +3,6 @@
   #error Pass /DVersion=x.y.z (pack-release.ps1 does)
 #endif
 
-; Quotes are doubled because Launch is used inside quoted Inno values.
-#define Launch '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File ""{app}\start-kaito.ps1""'
 
 [Setup]
 AppId={{7C3F2A1E-5B9D-4E8A-9C61-0D4B2E8F7A35}
@@ -35,16 +33,16 @@ Name: startup; Description: "Start Kaito when Windows starts"; Flags: unchecked
 Source: "..\out\release\Kaito\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
-Name: "{userprograms}\Kaito"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "{#Launch}"; WorkingDir: "{app}"; IconFilename: "{app}\kaito.ico"
-Name: "{userdesktop}\Kaito"; Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "{#Launch}"; WorkingDir: "{app}"; IconFilename: "{app}\kaito.ico"; Tasks: desktopicon
+Name: "{userprograms}\Kaito"; Filename: "{app}\kaito.exe"; WorkingDir: "{app}"; IconFilename: "{app}\kaito.ico"
+Name: "{userdesktop}\Kaito"; Filename: "{app}\kaito.exe"; WorkingDir: "{app}"; IconFilename: "{app}\kaito.ico"; Tasks: desktopicon
 
 [Registry]
-; Same value the menu's "Start with Windows" switch writes, so the switch shows it as on.
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Kaito"; ValueData: "powershell.exe {#Launch}"; Tasks: startup
+; kaito.exe starts Kaito.Core itself, hidden. Same value the menu's "Start with Windows" switch writes, so the switch shows it as on.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Kaito"; ValueData: """{app}\kaito.exe"""; Tasks: startup
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "Kaito"; Flags: uninsdeletevalue dontcreatekey
 
 [Run]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "{#Launch}"; WorkingDir: "{app}"; Description: "Start Kaito"; Flags: postinstall nowait runhidden skipifsilent
+Filename: "{app}\kaito.exe"; WorkingDir: "{app}"; Description: "Start Kaito"; Flags: postinstall nowait skipifsilent
 
 [Code]
 // Files in use can't be replaced: stop the notch and core (and core's agents child) first. Data in %APPDATA%\Kaito stays.

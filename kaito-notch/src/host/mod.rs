@@ -449,7 +449,9 @@ static INBOX: Mutex<VecDeque<CoreMsg>> = Mutex::new(VecDeque::new());
 
 fn start_core() {
     let Some(hwnd) = with(|a| a.hwnd().0 as isize) else { return };
-    let core = core_client::start(core_client::default_core_json(), move |m| {
+    let json = core_client::default_core_json();
+    crate::system::startup::ensure_core(&json);
+    let core = core_client::start(json, move |m| {
         INBOX.lock().unwrap().push_back(m);
         unsafe { let _ = PostMessageW(Some(HWND(hwnd as *mut _)), WM_APP, WPARAM(0), LPARAM(0)); }
     });

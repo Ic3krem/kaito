@@ -1,6 +1,6 @@
 # Builds out\release\Kaito-<version>-Setup.exe (Inno Setup 6, tools\kaito.iss) from the release builds (see README → Build).
 # Layout: kaito.exe, Kaito.Core.exe, agents\ (no tests; its npm packages installed fresh), chat\ (no tests),
-# start-kaito.ps1, icon, licenses.
+# icon, licenses.
 param([Parameter(Mandatory)][string]$Version)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -11,7 +11,7 @@ foreach ($f in $need) { if (-not (Test-Path $f)) { throw "Build first: $f is mis
 if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
 New-Item -ItemType Directory -Force "$dir\licenses" | Out-Null
 Copy-Item $need $dir
-Copy-Item "$root\tools\start-kaito.ps1", "$root\assets\kaito.ico", "$root\LICENSE", "$root\README.md" $dir
+Copy-Item "$root\assets\kaito.ico", "$root\LICENSE", "$root\README.md" $dir
 Copy-Item "$root\kaito-notch\ui\fonts\OFL-*.txt" "$dir\licenses"
 foreach ($part in 'agents', 'chat') {
     $src = "$root\$part"
