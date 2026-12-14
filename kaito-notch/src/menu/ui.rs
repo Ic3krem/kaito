@@ -126,7 +126,55 @@ pub fn preview(view: &View, page: Page) -> Result<MenuWindow, slint::PlatformErr
     VIEW.with(|v| *v.borrow_mut() = Some(view.clone()));
     wire_rules(&win);
     fill(&win, view, page);
+    if page == Page::Brain { load_brain(&win, &super::brain::root()); }
     Ok(win)
+}
+
+/// Brain page state: the scanned notes, their graph positions, and what the search matched.
+struct BrainView { root: std::path::PathBuf, graph: super::brain::Graph, pos: Vec<(f32, f32)>, hits: Vec<usize>, sel: Option<usize> }
+thread_local! { static BRAIN: RefCell<Option<BrainView>> = const { RefCell::new(None) }; }
+const GRAPH_BOX: f32 = 390.0;
+
+/// Scans the brain and fills the page (only when the page opens or a note is added: the layout is O(n²)).
+fn load_brain(win: &MenuWindow, root: &std::path::Path) {
+    let graph = super::brain::scan(root);
+    // labels are up to 110 px wide: keep dots 45 px from the sides so a label is never cut
+    let pos = super::brain::layout(graph.notes.len(), &graph.edges, GRAPH_BOX - 90.0, GRAPH_BOX - 30.0, 150).into_iter().map(|(x, y)| (x + 45.0, y + 4.0)).collect();
+    BRAIN.with(|b| *b.borrow_mut() = Some(BrainView { root: root.to_path_buf(), graph, pos, hits: Vec::new(), sel: None }));
+    show_brain(win);
+}
+
+fn show_brain(win: &MenuWindow) {
+    BRAIN.with(|b| {
+        let b = b.borrow();
+        let Some(b) = b.as_ref() else { return };
+        let files = win.get_brain_files_view();
+        let order: Vec<usize> = if files { let mut o: Vec<usize> = (0..b.graph.notes.len()).collect(); o.sort_by(|&x, &y| b.graph.notes[x].path.cmp(&b.graph.notes[y].path)); o } else { (0..b.graph.notes.len()).collect() };
+        win.set_brain_nodes(ModelRc::new(VecModel::from(order.iter().map(|&i| {
+            let n = &b.graph.notes[i];
+            BrainNode { x: b.pos[i].0, y: b.pos[i].1, label: (if files { n.path.as_str() } else { n.name.as_str() }).into(), kind: n.kind.id().into(), hit: b.hits.contains(&i) }
+        }).collect::<Vec<_>>())));
+        win.set_brain_edges(b.graph.edges.iter().map(|&(i, j)| format!("M{:.1} {:.1}L{:.1} {:.1}", b.pos[i].0, b.pos[i].1, b.pos[j].0, b.pos[j].1)).collect::<String>().into());
+        win.set_brain_searching(!b.hits.is_empty());
+        win.set_brain_sel(b.sel.and_then(|s| order.iter().position(|&i| i == s)).map_or(-1, |i| i as i32));
+        match b.sel.map(|s| &b.graph.notes[s]) {
+            Some(n) => { win.set_brain_title(n.name.as_str().into()); win.set_brain_text(super::brain::note_text(&b.root, n).into()); }
+            None => { win.set_brain_title(SharedString::new()); win.set_brain_text(SharedString::new()); }
+        }
+    });
+}
+
+/// The note under the page's row/node index `i` (Files view lists by path).
+fn brain_pick(win: &MenuWindow, i: i32) -> Option<usize> {
+    BRAIN.with(|b| {
+        let b = b.borrow();
+        let b = b.as_ref()?;
+        let i = usize::try_from(i).ok()?;
+        if !win.get_brain_files_view() { return (i < b.graph.notes.len()).then_some(i); }
+        let mut o: Vec<usize> = (0..b.graph.notes.len()).collect();
+        o.sort_by(|&x, &y| b.graph.notes[x].path.cmp(&b.graph.notes[y].path));
+        o.get(i).copied()
+    })
 }
 
 /// The rules the agent and project editors ask Rust for (pure, so look checks get them too).
@@ -217,7 +265,7 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
         runtime: a.runtime.as_str().into(), provider: a.provider.as_str().into(), model: a.model.as_str().into(), auth: a.auth.as_str().into(),
         instructions: a.instructions.as_str().into(), tools: a.tools.as_str().into(), mode: a.mode.as_str().into() }).collect::<Vec<_>>())));
     let has = |p: &super::ProjectRow, c: &str| p.approve.iter().any(|x| x == c);
-    win.set_projects(ModelRc::new(VecModel::from(v.projects.iter().map(|p| ProjectForm { id: p.id.as_str().into(), name: p.name.as_str().into(), folder: p.folder.as_str().into(),
+    win.set_projects(ModelRc::new(VecModel::from(v.projects.iter().map(|p| ProjectForm { id: p.id.as_str().into(), name: p.name.as_str().into(), slug: p.slug.as_str().into(), folder: p.folder.as_str().into(),
         mode: p.mode.as_str().into(), edit: has(p, "edit"), command: has(p, "command"), install: has(p, "install"), git: has(p, "git"), outside: has(p, "outside"), network: has(p, "network"),
         brain: p.brain.as_str().into(), model: p.model.as_str().into() }).collect::<Vec<_>>())));
     win.set_keys(ModelRc::new(VecModel::from(v.keys.iter().map(|k| KeyRowUi { id: k.id.into(), label: k.label.into(), set: k.set, status: k.status.into() }).collect::<Vec<_>>())));
@@ -233,12 +281,64 @@ fn wire(win: &MenuWindow) {
         PAGE.with(|c| c.set(p));
         touched();
         if p == Page::Connections { if let Some(h) = hooks() { (h.refresh_limits)(None); } }
-        if let (Some(w), Some(v)) = (weak.upgrade(), VIEW.with(|v| v.borrow().clone())) { fill(&w, &v, p); }
+        if let (Some(w), Some(v)) = (weak.upgrade(), VIEW.with(|v| v.borrow().clone())) {
+            fill(&w, &v, p);
+            if p == Page::Brain { load_brain(&w, &super::brain::root()); }
+        }
+    });
+    let weak = win.as_weak();
+    win.on_brain_select(move |i| {
+        touched();
+        let Some(w) = weak.upgrade() else { return };
+        let pick = brain_pick(&w, i);
+        BRAIN.with(|b| if let Some(b) = b.borrow_mut().as_mut() { b.sel = pick; });
+        show_brain(&w);
+    });
+    let weak = win.as_weak();
+    win.on_brain_search(move |q| {
+        touched();
+        BRAIN.with(|b| if let Some(b) = b.borrow_mut().as_mut() { b.hits = super::brain::search(&b.root, &b.graph, &q); });
+        if let Some(w) = weak.upgrade() { show_brain(&w); }
+    });
+    let weak = win.as_weak();
+    win.on_brain_files_toggled(move || { if let Some(w) = weak.upgrade() { show_brain(&w); } });
+    let weak = win.as_weak();
+    win.on_brain_edit(move || {
+        touched();
+        let target = BRAIN.with(|b| b.borrow().as_ref().and_then(|b| b.sel.map(|s| {
+            let n = &b.graph.notes[s];
+            if n.kind == super::brain::Kind::Project { b.root.join(&n.path).join("spec.md") } else { b.root.join(&n.path) }
+        })));
+        if let (Some(t), Some(w)) = (target, weak.upgrade()) { if let Err(e) = super::brain::open(&t) { w.set_toast(e.into()); } }
+    });
+    let weak = win.as_weak();
+    win.on_brain_new(move || {
+        touched();
+        let Some(w) = weak.upgrade() else { return };
+        let root = super::brain::root();
+        match super::brain::new_note(&root) {
+            Ok(p) => { let _ = super::brain::open(&p); load_brain(&w, &root); }
+            Err(e) => w.set_toast(format!("Kaito could not make the note ({e}).").into()),
+        }
+    });
+    let weak = win.as_weak();
+    win.on_brain_obsidian(move || {
+        touched();
+        let root = super::brain::root();
+        // no Obsidian: the folder in Explorer instead
+        let r = super::brain::open_in_obsidian(&root).or_else(|_| super::brain::open(&root));
+        if let (Err(e), Some(w)) = (r, weak.upgrade()) { w.set_toast(e.into()); }
     });
     win.on_close_menu(close_soon);
     win.on_touched(touched);
     let send = |kind: &str, data: serde_json::Value| { touched(); if let Some(h) = hooks() { (h.core)(kind, data); } };
     win.on_browse(|cur| pick_folder(&cur).into());
+    let weak = win.as_weak();
+    win.on_open_brain(move |slug, what| {
+        touched();
+        let r = super::brain::project_target(&super::brain::root(), &slug, &what).ok_or_else(|| "Kaito could not find that note.".to_string()).and_then(|t| super::brain::open(&t));
+        if let (Err(e), Some(w)) = (r, weak.upgrade()) { w.set_toast(e.into()); }
+    });
     let weak = win.as_weak();
     win.on_save_agent(move |f| {
         let a = super::AgentRow { id: f.id.into(), name: f.name.into(), slug: f.slug.into(), good_at: f.good_at.into(), runtime: f.runtime.into(), provider: f.provider.into(),
@@ -253,7 +353,7 @@ fn wire(win: &MenuWindow) {
     win.on_save_project(move |f| {
         let approve = [("edit", f.edit), ("command", f.command), ("install", f.install), ("git", f.git), ("outside", f.outside), ("network", f.network)]
             .into_iter().filter(|(_, on)| *on).map(|(c, _)| c.to_string()).collect();
-        let p = super::ProjectRow { id: f.id.into(), name: f.name.into(), folder: f.folder.into(), mode: f.mode.into(), approve, brain: f.brain.into(), model: f.model.into() };
+        let p = super::ProjectRow { id: f.id.into(), name: f.name.into(), slug: f.slug.into(), folder: f.folder.into(), mode: f.mode.into(), approve, brain: f.brain.into(), model: f.model.into() };
         if let Err(e) = super::ai::validate_project(&p) { if let Some(w) = weak.upgrade() { w.set_project_error(e.into()); } return false; }
         send("projects.save", super::ai::project_json(&p));
         send("projects.list", serde_json::json!({}));
@@ -490,7 +590,7 @@ fn hwnd_of(win: &MenuWindow) -> Option<HWND> {
 fn title(p: Page) -> &'static str {
     match p {
         Page::Home => "Home", Page::Media => "Media", Page::Controls => "Controls", Page::Calendar => "Calendar",
-        Page::Tasks => "Tasks", Page::Connections => "AI connections", Page::Agents => "Agents",
+        Page::Tasks => "Tasks", Page::Connections => "AI connections", Page::Brain => "Brain", Page::Agents => "Agents",
         Page::Automations => "Automations", Page::Scheduler => "Scheduler", Page::Settings => "Settings",
     }
 }
@@ -508,6 +608,7 @@ fn icon(p: Page) -> String {
         Page::Scheduler => format!("{}M12 7v5l3 2", c(12.0, 12.0, 9.0)),
         Page::Connections => "M9 7H6a5 5 0 0 0 0 10h3M15 7h3a5 5 0 0 1 0 10h-3M8 12h8".into(),
         Page::Agents => format!("{}{}{}M12 9v3M12 12l-5 4M12 12l5 4", c(12.0, 6.0, 3.0), c(5.0, 18.0, 3.0), c(19.0, 18.0, 3.0)),
+        Page::Brain => format!("{}{}{}M8.4 6.4l7.2 1.2M6.6 8.4l2.6 7.2M16.6 10l-4.8 6.4", c(6.0, 6.0, 2.5), c(18.0, 8.0, 2.5), c(10.0, 18.0, 2.5)),
         Page::Automations => format!("{}{}M9 7h3a2 2 0 0 1 2 2v6a2 2 0 0 0 2 2", r(2.0, 4.0, 7.0, 6.0, 1.5), r(15.0, 14.0, 7.0, 6.0, 1.5)),
         Page::Settings => format!("{}M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1", c(12.0, 12.0, 3.0)),
     }

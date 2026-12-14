@@ -117,6 +117,7 @@ export component AgentsPage inherits Rectangle {
     callback save-project(ProjectForm) -> bool;
     callback remove-project(string);
     callback browse(string) -> string;
+    callback open-brain(string, string);
     pure callback shows(string, string) -> bool;
     pure callback note(string) -> string;
     VerticalLayout {
@@ -161,6 +162,7 @@ export component AgentsPage inherits Rectangle {
             save-project(p) => { return root.save-project(p); }
             remove-project(id) => { root.remove-project(id); }
             browse(f) => { return root.browse(f); }
+            open-brain(slug, what) => { root.open-brain(slug, what); }
             shows(r, f) => { return root.shows(r, f); }
             note(m) => { return root.note(m); }
         }

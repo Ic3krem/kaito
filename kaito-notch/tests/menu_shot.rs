@@ -28,7 +28,21 @@ fn menu_pages_render() {
     };
     let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../out/shots");
     std::fs::create_dir_all(&out).unwrap();
-    for (page, ai) in [(Page::Tasks, false), (Page::Settings, true), (Page::Home, true), (Page::Calendar, false), (Page::Media, false), (Page::Controls, false), (Page::Connections, true), (Page::Agents, true), (Page::Automations, true), (Page::Scheduler, true)] {
+    // a sample brain for the Brain page, in a scratch APPDATA
+    let appdata = std::env::temp_dir().join(format!("kaito-shot-{}", std::process::id()));
+    let put = |rel: &str, t: &str| { let p = appdata.join("Kaito/brain").join(rel); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(p, t).unwrap(); };
+    put("memory.md", "# Memory\n\nI run IT for a hotel group. Windows, PowerShell, short answers.\nSee [[deploy]] and [[git tips]].\n");
+    put("skills/deploy.md", "Deploy a container through a PR first\n");
+    put("skills/git tips.md", "Rebase before pushing\n");
+    put("projects/kaito/spec.md", "# Kaito\n\nA notch for Windows.\n");
+    put("projects/kaito/notes.md", "# Notes\n\n- 2026-12-15: tests use cargo test; see [[memory]]\n");
+    put("projects/paris/spec.md", "# Paris\n");
+    put("projects/paris/notes.md", "# Notes\n");
+    for (d, t, p) in [("2026-12-14", "menu closes outside", "kaito"), ("2026-12-15", "brain design", "kaito"), ("2026-12-13", "labor report", "paris")] {
+        put(&format!("logs/{d} {t}.md"), &format!("chat: 0\nproject: {p}\n\n# {t}\n"));
+    }
+    unsafe { std::env::set_var("APPDATA", &appdata) };
+    for (page, ai) in [(Page::Tasks, false), (Page::Settings, true), (Page::Home, true), (Page::Calendar, false), (Page::Media, false), (Page::Controls, false), (Page::Connections, true), (Page::Brain, true), (Page::Agents, true), (Page::Automations, true), (Page::Scheduler, true)] {
         let view = View {
             ai, offline: false, columns: task_columns(&tasks, "2026-12-10"), due_today: 1, date: "Thursday, December 10".into(),
             next: next_card(&evs, now, |t| t), week: week(&evs, now, |t| t), media: media.clone(),
@@ -47,12 +61,13 @@ fn menu_pages_render() {
                 {"id":"a2","name":"Coder","slug":"coder","goodAt":"Implements code changes and runs tests.","runtime":"codex"},
                 {"id":"a3","name":"Cheap","slug":"cheap","goodAt":"Quick answers.","runtime":"http","provider":"openrouter"}])),
             projects: kaito_notch::menu::ai::project_rows(&serde_json::json!([
-                {"id":"p1","name":"Kaito","folder":"C:\\code\\kaito","mode":"approvals","approve":["install","git"],"brain":{"runtime":"claude"}},
+                {"id":"p1","name":"Kaito","slug":"kaito","folder":"C:\\code\\kaito","mode":"approvals","approve":["install","git"],"brain":{"runtime":"claude"}},
                 {"id":"p2","name":"Scratch","folder":"C:\\code\\scratch","mode":"autonomous","approve":[],"brain":{"runtime":"codex"}}])),
             keys: kaito_notch::menu::ai::key_rows(&serde_json::json!({"anthropic": true, "openai": false})),
         };
         let win = preview(&view, page).unwrap();
-        win.window().set_size(slint::LogicalSize::new(880.0, 560.0));
+        // the Agents page scrolls: render it tall to see it all
+        win.window().set_size(slint::LogicalSize::new(880.0, if page == Page::Agents { 1500.0 } else { 560.0 }));
         win.show().unwrap();
         let px = win.window().take_snapshot().unwrap();
         win.hide().unwrap();

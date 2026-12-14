@@ -4,7 +4,7 @@ import { ComboBox, TextEdit } from "std-widgets.slint";
 import { T, Heading, Sub, Btn, Card, Switch, Field } from "theme.slint";
 
 export struct AgentForm { id: string, name: string, slug: string, good-at: string, runtime: string, provider: string, model: string, auth: string, instructions: string, tools: string, mode: string }
-export struct ProjectForm { id: string, name: string, folder: string, mode: string, edit: bool, command: bool, install: bool, git: bool, outside: bool, network: bool, brain: string, model: string }
+export struct ProjectForm { id: string, name: string, slug: string, folder: string, mode: string, edit: bool, command: bool, install: bool, git: bool, outside: bool, network: bool, brain: string, model: string }
 export struct KeyRowUi { id: string, label: string, set: bool, status: string }
 
 component Row inherits Rectangle {
@@ -78,6 +78,46 @@ component AgentEditor inherits Card {
     }
 }
 
+// One of the three permission choices.
+component ModeCard inherits Rectangle {
+    in property <string> title;
+    in property <string> sub;
+    in property <bool> selected;
+    callback clicked;
+    height: 62px;
+    border-radius: 10px;
+    background: selected ? #17231e : T.field;
+    border-width: 1px;
+    border-color: selected ? T.on : T.line;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-action-default => { root.clicked(); }
+    VerticalLayout {
+        padding: 10px;
+        spacing: 3px;
+        Text { text: root.title; color: root.selected ? T.on : T.ink; font-size: 13px; font-weight: 600; }
+        Sub { text: root.sub; font-size: 11px; wrap: word-wrap; }
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// A small pill that opens something.
+component Chip inherits Rectangle {
+    in property <string> text;
+    callback clicked;
+    height: 24px;
+    width: t.preferred-width + 20px;
+    border-radius: 12px;
+    background: ta.has-hover ? T.btn : T.field;
+    border-width: 1px;
+    border-color: T.line;
+    accessible-role: button;
+    accessible-label: "Open " + root.text;
+    accessible-action-default => { root.clicked(); }
+    t := Text { text: root.text; color: T.mute; font-size: 12px; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
 component ProjectEditor inherits Card {
     in property <ProjectForm> form;
     in property <string> error;
@@ -86,11 +126,15 @@ component ProjectEditor inherits Card {
     callback browse(string) -> string;
     pure callback note(string) -> string;
     property <[string]> brain-ids: ["claude", "codex", "openai", "gemini", "openrouter", "ollama"];
+    property <[string]> mode-ids: ["readonly", "approvals", "autonomous"];
     property <int> brain: form.brain == "codex" ? 1 : form.brain == "openai" ? 2 : form.brain == "gemini" ? 3 : form.brain == "openrouter" ? 4 : form.brain == "ollama" ? 5 : 0;
-    property <int> mode: form.mode == "autonomous" ? 1 : 0;
+    property <int> mode: form.mode == "readonly" ? 0 : form.mode == "autonomous" ? 2 : 1;
     property <string> f-name: form.name;
     property <string> f-folder: form.folder;
     property <string> f-model: form.model;
+    // a new project lives in the brain unless the owner picks a folder; an existing one shows where it is
+    property <bool> use-folder: form.id != "";
+    property <bool> advanced;
     // a new project asks before every kind of action
     property <bool> a-edit: form.id == "" || form.edit;
     property <bool> a-command: form.id == "" || form.command;
@@ -100,29 +144,45 @@ component ProjectEditor inherits Card {
     property <bool> a-network: form.id == "" || form.network;
     VerticalLayout {
         padding: 14px;
-        spacing: 8px;
+        spacing: 10px;
         Heading { text: root.form.id == "" ? "New project" : "Edit " + root.form.name; font-size: 14px; }
         Labelled { label: "Name"; Field { placeholder: "My app"; text <=> root.f-name; } }
-        Labelled {
+        if !root.use-folder: HorizontalLayout {
+            spacing: 8px;
+            Sub { text: "Kaito makes its folder in the brain."; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+            Btn { text: "Use an existing folder instead"; small: true; clicked => { root.use-folder = true; } }
+        }
+        if root.use-folder: Labelled {
             label: "Folder";
             Field { placeholder: "C:\\path\\to\\project"; text <=> root.f-folder; }
             Btn { text: "Browse…"; small: true; clicked => { root.f-folder = root.browse(root.f-folder); } }
         }
-        Labelled {
-            label: "Brain";
+        Sub { text: "What can the agents do?"; font-size: 13px; }
+        HorizontalLayout {
+            spacing: 8px;
+            ModeCard { title: "Look only"; sub: "Read and answer, never change anything."; selected: root.mode == 0; clicked => { root.mode = 0; } }
+            ModeCard { title: "Ask me first"; sub: "Asks on the notch before risky steps."; selected: root.mode == 1; clicked => { root.mode = 1; } }
+            ModeCard { title: "Go ahead"; sub: "Works without asking. Not confined."; selected: root.mode == 2; clicked => { root.mode = 2; } }
+        }
+        Text { text: root.note(root.mode-ids[root.mode]); color: root.mode == 2 ? T.amber : T.mute; font-size: 12px; wrap: word-wrap; }
+        HorizontalLayout {
+            alignment: start;
+            Btn { text: root.advanced ? "Advanced ▾" : "Advanced ▸"; small: true; clicked => { root.advanced = !root.advanced; } }
+        }
+        if root.advanced: Labelled {
+            label: "Lead model";
             ComboBox { model: ["Claude (sign-in)", "Codex (sign-in)", "OpenAI API", "Gemini API", "OpenRouter API", "Ollama (local)"]; current-index <=> root.brain; }
             Field { placeholder: "Default model"; text <=> root.f-model; }
         }
-        Labelled { label: "Permissions"; ComboBox { model: ["Ask (approvals)", "Autonomous"]; current-index <=> root.mode; } }
-        Text { text: root.note(root.mode == 1 ? "autonomous" : "approvals"); color: root.mode == 1 ? T.amber : #9a9b9f; font-size: 12px; wrap: word-wrap; }
-        if root.mode == 0: HorizontalLayout {
+        if root.advanced && root.mode == 1: Sub { text: "Ask before:"; font-size: 13px; }
+        if root.advanced && root.mode == 1: HorizontalLayout {
             spacing: 14px;
             alignment: start;
             Tick { text: "Edit files"; checked <=> root.a-edit; }
             Tick { text: "Commands"; checked <=> root.a-command; }
             Tick { text: "Installs"; checked <=> root.a-install; }
         }
-        if root.mode == 0: HorizontalLayout {
+        if root.advanced && root.mode == 1: HorizontalLayout {
             spacing: 14px;
             alignment: start;
             Tick { text: "Git"; checked <=> root.a-git; }
@@ -135,13 +195,44 @@ component ProjectEditor inherits Card {
             alignment: end;
             Btn { text: "Cancel"; small: true; clicked => { root.cancel(); } }
             Btn {
-                text: "Save"; small: true; primary: true;
+                text: root.form.id == "" ? "Create" : "Save"; small: true; primary: true;
                 clicked => {
-                    root.save({ id: root.form.id, name: root.f-name, folder: root.f-folder, mode: root.mode == 1 ? "autonomous" : "approvals",
+                    root.save({ id: root.form.id, slug: root.form.slug, name: root.f-name, folder: root.use-folder ? root.f-folder : "", mode: root.mode-ids[root.mode],
                         edit: root.a-edit, command: root.a-command, install: root.a-install, git: root.a-git, outside: root.a-outside, network: root.a-network,
                         brain: root.brain-ids[root.brain], model: root.f-model });
                 }
             }
+        }
+    }
+}
+
+// One agent on the team.
+component AgentCard inherits Rectangle {
+    in property <AgentForm> a;
+    in property <bool> confirm;
+    in property <bool> can-edit;
+    callback edit;
+    callback remove;
+    border-radius: 10px;
+    background: T.card;
+    border-width: 1px;
+    border-color: T.line;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: root.a.name; color: T.ink; font-size: 14px; font-weight: 600; overflow: elide; horizontal-stretch: 1; }
+            Sub { text: "@" + root.a.slug; font-size: 11px; vertical-alignment: center; }
+        }
+        Sub { text: (root.a.runtime == "http" ? root.a.provider : root.a.runtime) + (root.a.mode == "readonly" ? " · look only" : root.a.mode == "autonomous" ? " · go ahead" : root.a.mode == "approvals" ? " · asks first" : ""); font-size: 12px; color: T.on; }
+        Sub { text: root.a.good-at; font-size: 12px; wrap: word-wrap; overflow: elide; }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: end;
+            if root.can-edit: Btn { text: "Edit"; small: true; label: "Edit " + root.a.name; clicked => { root.edit(); } }
+            Btn { text: root.confirm ? "Sure?" : "Remove"; small: true; label: "Remove " + root.a.name; clicked => { root.remove(); } }
         }
     }
 }
@@ -158,6 +249,7 @@ export component TeamSection inherits VerticalLayout {
     callback browse(string) -> string;
     pure callback shows(string, string) -> bool;
     pure callback note(string) -> string;
+    callback open-brain(string, string); // (project slug, spec|notes|skills|logs)
     property <bool> agent-open;
     property <AgentForm> agent-start;
     property <bool> project-open;
@@ -177,21 +269,31 @@ export component TeamSection inherits VerticalLayout {
         cancel => { root.project-open = false; }
         save(p) => { if root.save-project(p) { root.project-open = false; } }
     }
-    if root.projects.length == 0 && !root.project-open: Sub { text: "No projects yet. A project is a folder the agents work in."; height: 30px; }
+    if root.projects.length == 0 && !root.project-open: Sub { text: "No projects yet. Give one a name and Kaito makes its folder in the brain."; height: 30px; }
     for p in root.projects: Row {
         VerticalLayout {
             horizontal-stretch: 1;
+            spacing: 4px;
             Text { text: p.name; color: T.ink; font-size: 14px; font-weight: 600; }
             Sub { text: p.folder; font-size: 12px; overflow: elide; }
+            if p.slug != "": HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                Sub { text: "Brain:"; font-size: 12px; vertical-alignment: center; }
+                Chip { text: "spec.md"; clicked => { root.open-brain(p.slug, "spec"); } }
+                Chip { text: "notes.md"; clicked => { root.open-brain(p.slug, "notes"); } }
+                Chip { text: "skills"; clicked => { root.open-brain(p.slug, "skills"); } }
+                Chip { text: "chat logs"; clicked => { root.open-brain(p.slug, "logs"); } }
+            }
         }
-        Sub { text: p.mode == "autonomous" ? "Autonomous — not confined" : "Asks first"; color: p.mode == "autonomous" ? T.amber : #9a9b9f; font-size: 12px; vertical-alignment: center; }
+        Sub { text: p.mode == "autonomous" ? "Go ahead" : p.mode == "readonly" ? "Look only" : "Ask me first"; color: p.mode == "autonomous" ? T.amber : T.mute; font-size: 12px; vertical-alignment: center; }
         // one editor at a time: its fields are filled when it opens
         if !root.project-open: Btn { text: "Edit"; small: true; label: "Edit " + p.name; clicked => { root.project-error = ""; root.project-start = p; root.project-open = true; } }
         Btn { text: root.confirm == p.id ? "Sure?" : "Remove"; small: true; label: "Remove " + p.name; clicked => { if root.confirm == p.id { root.remove-project(p.id); root.confirm = ""; } else { root.confirm = p.id; } } }
     }
 
     HorizontalLayout {
-        Heading { text: "Agents"; font-size: 16px; height: 34px; vertical-alignment: bottom; }
+        Heading { text: "Team"; font-size: 16px; height: 34px; vertical-alignment: bottom; }
         HorizontalLayout { alignment: end; VerticalLayout { alignment: end; if !root.agent-open: Btn { text: "+ Agent"; small: true; clicked => { root.agent-error = ""; root.agent-start = { runtime: "claude", auth: "signin" }; root.agent-open = true; } } } }
     }
     if root.agent-open: AgentEditor {
@@ -201,15 +303,24 @@ export component TeamSection inherits VerticalLayout {
         cancel => { root.agent-open = false; }
         save(a) => { if root.save-agent(a) { root.agent-open = false; } }
     }
-    for a in root.agents: Row {
-        VerticalLayout {
-            horizontal-stretch: 1;
-            Text { text: a.name + "  ·  @" + a.slug; color: T.ink; font-size: 14px; font-weight: 600; }
-            Sub { text: a.good-at; font-size: 12px; overflow: elide; }
+    Sub { text: "The lead model plans and hands each step to the agent that fits it best."; font-size: 12px; }
+    // cards, three a row
+    Rectangle {
+        property <length> gap: 8px;
+        property <length> cw: (self.width - 2 * self.gap) / 3;
+        property <length> ch: 118px;
+        height: ceil(root.agents.length / 3) * (self.ch + self.gap);
+        for a[i] in root.agents: AgentCard {
+            x: mod(i, 3) * (parent.cw + parent.gap);
+            y: floor(i / 3) * (parent.ch + parent.gap);
+            width: parent.cw;
+            height: parent.ch;
+            a: a;
+            confirm: root.confirm == a.id;
+            can-edit: !root.agent-open;
+            edit => { root.agent-error = ""; root.agent-start = a; root.agent-open = true; }
+            remove => { if root.confirm == a.id { root.remove-agent(a.id); root.confirm = ""; } else { root.confirm = a.id; } }
         }
-        Sub { text: (a.runtime == "http" ? a.provider : a.runtime) + (a.mode == "readonly" ? " · read-only" : a.mode == "autonomous" ? " · autonomous" : ""); font-size: 12px; vertical-alignment: center; }
-        if !root.agent-open: Btn { text: "Edit"; small: true; label: "Edit " + a.name; clicked => { root.agent-error = ""; root.agent-start = a; root.agent-open = true; } }
-        Btn { text: root.confirm == a.id ? "Sure?" : "Remove"; small: true; label: "Remove " + a.name; clicked => { if root.confirm == a.id { root.remove-agent(a.id); root.confirm = ""; } else { root.confirm = a.id; } } }
     }
 }
 
