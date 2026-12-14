@@ -3,8 +3,9 @@
 # Kaito
 
 A small notch for Windows. Kaito sits on a screen edge as a black island and wakes up to show what is going on:
-music with synced lyrics, volume and output changes, battery, your next meeting, tasks, quick tiles, system stats,
-and (optionally) your AI tools' usage limits and a small team of AI agents that work in your project folders.
+music with synced lyrics, volume and output changes, battery, your next meeting and the month's calendar, tasks, quick
+tiles, system stats, and (optionally) your AI tools' usage limits and a small team of AI agents that work in your
+project folders and keep a shared brain of notes.
 Long-press, right-click or the gear opens the full menu.
 
 Runs on Windows 10 1809+ and Windows 11 (x64). Idle use is about 20 MB of RAM and near-zero CPU.
@@ -24,8 +25,8 @@ Settings → *Start at sign-in* adds Kaito to your startup apps.
 
 Off by default. With *AI agents* off, Kaito starts no Node process, no browser view and makes no model calls.
 
-Switch it on in the menu, then on the **Agents** page add a **project** (a folder the agents work in) and, if you like,
-edit the **agents**. Three come ready: Planner (Claude, read-only), Coder (Codex) and Reviewer (Claude, read-only).
+Switch it on in the menu, then on the **Agents** page add a **project**: give it a name and Kaito makes its folder
+in the brain (or pick a folder you already have). If you like, edit the **team**. Three come ready: Planner (Claude, read-only), Coder (Codex) and Reviewer (Claude, read-only).
 Open the chat from the notch (*Tell Kaito*, Ctrl+Alt+K, or *Open chat* on the Agents tab) or the Agents page. A
 **brain** model reads your message, answers or hands steps to agents (`@coder` asks for one by name), and you watch
 each step in the chat; the notch shows what is running.
@@ -42,13 +43,22 @@ mode decides what they may do.
 
 **Permission modes** (per project, an agent can be stricter):
 
-- **Ask (approvals)**: before the kinds of action you tick (edit files, commands, installs, git, outside the folder,
+- **Look only**: agents read and answer, and change nothing in the project. They can still add what they learn to
+  the brain.
+- **Ask me first**: before the kinds of action you tick (edit files, commands, installs, git, outside the folder,
   network) the notch and the chat ask; Deny stops that action.
   Codex agents stay inside the project folder unless you tick *outside the folder* together with *edit files* and
   *commands*, so that each step that could leave it asks you first.
-- **Autonomous — not confined**: agents edit, run commands and install without asking, and nothing keeps them inside
+- **Go ahead — not confined**: agents edit, run commands and install without asking, and nothing keeps them inside
   the project folder. Use it only on folders you can afford to lose, ideally under git.
-- **Read-only** (agents only): the agent can read and search, nothing else.
+
+**The brain.** `%APPDATA%\Kaito\brain` is a folder of Markdown notes that opens as an Obsidian vault:
+`memory.md` (about you and how you like to work), `skills\` (one how-to per file), `projects\<name>\` (each
+project's `spec.md`, `notes.md` and, for projects made in the brain, its `work\` folder) and `logs\` (a readable
+copy of every chat). Before each run the lead agent gets your memory, the project's spec and notes, the list of
+skills and the project's recent logs; it can search and read the brain, and it adds what it learns to the end of a
+note. It never rewrites or deletes your notes. Browse it on the menu's **Brain** page (a graph or a file list), or
+with **Open in Obsidian**.
 
 Chats, agents and projects are files in `%APPDATA%\Kaito\ai`. Nothing is sent anywhere except to the model you picked.
 

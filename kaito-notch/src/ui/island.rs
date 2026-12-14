@@ -19,20 +19,22 @@ pub enum TopKind { None, Stats, Vol, Meet, Focus, Done, Dl, Chg, Low }
 pub struct TopLine { pub kind: TopKind, pub text: String, pub act: Option<String>, pub music: bool }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tab { Today, Agents, Music, Approvals }
+pub enum Tab { Today, Calendar, Agents, Music, Approvals }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputId { Ask, AddTask }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Hit { Tab(Tab), Gear, Chat, LyricsYes, LyricsNo, LyricsView, Pact, PPlay, PReset, TAdd, Task(usize), Join, MPrev, MPlay, MNext, Dev, Vol(RectF), Allow, Deny, Input(InputId), Send, Give(usize), Unpark(usize), Zone(Zone) }
+pub enum Hit { Tab(Tab), Gear, Chat, LyricsYes, LyricsNo, LyricsView, Pact, PPlay, PReset, TAdd, Task(usize), Join, MPrev, MPlay, MNext, Dev, Vol(RectF), Allow, Deny, Input(InputId), Send, Give(usize), Unpark(usize), Zone(Zone),
+    /// Calendar tab: month arrows, a day (local day number), Day/Week, + Event, an event's Join (index into the events).
+    CalPrev, CalNext, CalDay(i64), CalView, CalAdd, CalJoin(usize) }
 
 /// The two drop zones shown while files are dragged over the island (artifact `.dropz`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Zone { Kaito, Park }
 
 #[derive(Clone, Debug, PartialEq)]
-pub enum Action { None, Relayout, OpenMenu, OpenUrl(String), Focus(InputId) }
+pub enum Action { None, Relayout, OpenMenu, OpenMenuPage(&'static str), OpenUrl(String), Focus(InputId) }
 
 /// What the shape currently shows (artifact showPill/showOpen/showBump).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -45,6 +47,13 @@ const FOOT: f32 = 6.0 + 26.0 + 13.0 + 10.0;
 /// The one-time "Show lyrics?" strip under the Music card.
 const LYR_ASK: f32 = 30.0;
 const SHELF_ROW: f32 = 22.0 + 6.0;
+/// Calendar tab: the pane on the top/bottom edge (month grid | agenda), and the grid and agenda stacked on the sides.
+const CAL_PANE: f32 = 196.0;
+const CAL_GRID_W: f32 = 236.0;
+const CAL_LIST_SIDE: f32 = 132.0;
+const DAY_MS: i64 = 86_400_000;
+const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const WD: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const PLACE_AI: &str = "Tell Kaito what to do…   Ctrl+Alt+K";
 const PLACE_QUICK: &str = "Quick add: task, reminder or event…";
 
@@ -91,6 +100,10 @@ pub struct Island {
     sent_until: u64,
     /// kaito-core meetings (None = sample card); a meeting dismissed with Join; any calendar failing to refresh.
     cal: Option<Vec<CalEvent>>,
+    /// Calendar tab: the month shown (None = this month), the day picked (None = today), Week instead of Day.
+    cal_view: Option<(i64, i64)>,
+    cal_sel: Option<i64>,
+    cal_week_on: bool,
     meet_skip: Option<String>,
     pub cal_err: bool,
     /// Chats with a run in kaito-agents (chat ids), and when the user last tried to switch AI off over them.
@@ -104,7 +117,7 @@ impl Island {
     pub fn sample() -> Self {
         Island {
             s: State::sample(), tab: Tab::Today, ai: true, ask: TextInput::new(500), add: TextInput::new(500), add_open: false,
-            focus: None, clock: String::new(), live: None, core_out: Vec::new(), chat_out: None, ai_agents: serde_json::Value::Null, projects: serde_json::Value::Null, keys: serde_json::Value::Null, limits: Vec::new(), media_live: false, battery_live: false, np: None, sessions: Vec::new(), hot: None, cover: None, media_out: Vec::new(), lyrics_pref: None, lyrics_out: Vec::new(), pref_out: None, lyrics: None, lyrics_asked: String::new(), lyrics_view: false, sent_until: 0, cal: None, meet_skip: None, cal_err: false, runs: Vec::new(), ai_off_ask: None, fade: [0.0; 3], hits: RefCell::new(Vec::new()),
+            focus: None, clock: String::new(), live: None, core_out: Vec::new(), chat_out: None, ai_agents: serde_json::Value::Null, projects: serde_json::Value::Null, keys: serde_json::Value::Null, limits: Vec::new(), media_live: false, battery_live: false, np: None, sessions: Vec::new(), hot: None, cover: None, media_out: Vec::new(), lyrics_pref: None, lyrics_out: Vec::new(), pref_out: None, lyrics: None, lyrics_asked: String::new(), lyrics_view: false, sent_until: 0, cal: None, cal_view: None, cal_sel: None, cal_week_on: false, meet_skip: None, cal_err: false, runs: Vec::new(), ai_off_ask: None, fade: [0.0; 3], hits: RefCell::new(Vec::new()),
         }
     }
 
@@ -124,7 +137,9 @@ impl Island {
     }
 
     pub fn tabs(&self) -> Vec<Tab> {
-        if self.agents() { vec![Tab::Today, Tab::Agents, Tab::Music, Tab::Approvals] } else { vec![Tab::Today, Tab::Music] }
+        let mut v = if self.agents() { vec![Tab::Today, Tab::Agents, Tab::Music, Tab::Approvals] } else { vec![Tab::Today, Tab::Music] };
+        if self.cal.is_some() { v.insert(1, Tab::Calendar); }
+        v
     }
 
     pub fn ask_placeholder(&self) -> &'static str { if self.agents() { PLACE_AI } else { PLACE_QUICK } }
@@ -203,7 +218,7 @@ impl Island {
     }
 
     fn pane_h(&self, side: bool) -> f32 {
-        (if side { self.side_pane_h() } else { PANE }) + if self.lyrics_asking() { LYR_ASK } else { 0.0 }
+        (if side { self.side_pane_h() } else if self.tab == Tab::Calendar { CAL_PANE } else { PANE }) + if self.lyrics_asking() { LYR_ASK } else { 0.0 }
     }
 
     /// The Music tab asks once, while a real song is there.
@@ -236,6 +251,7 @@ impl Island {
     fn side_pane_h(&self) -> f32 {
         match self.tab {
             Tab::Today => 42.0 + 6.0 + 66.0 + 6.0 + 94.0,
+            Tab::Calendar => CAL_PANE + 6.0 + CAL_LIST_SIDE,
             Tab::Agents => 94.0 + 6.0 + 94.0,
             Tab::Music => 8.0 + 74.5 + 10.0 + 74.8 + 8.0,
             Tab::Approvals => if self.warn() { 104.0 } else { 60.0 },
@@ -310,6 +326,24 @@ impl Island {
         match h {
             Hit::Tab(t) => { self.tab = t; Action::Relayout }
             Hit::Gear => Action::OpenMenu,
+            Hit::CalPrev | Hit::CalNext => {
+                let (y, m) = self.cal_month();
+                self.cal_view = Some(cal::shift_month(y, m, if h == Hit::CalNext { 1 } else { -1 }));
+                self.request_calendar(cal::wall_ms());
+                Action::Relayout
+            }
+            Hit::CalDay(d) => {
+                self.cal_sel = Some(d);
+                let (y, m, _) = cal::ymd(d);
+                if (y, m) != self.cal_month() { self.cal_view = Some((y, m)); self.request_calendar(cal::wall_ms()); }
+                Action::Relayout
+            }
+            Hit::CalView => { self.cal_week_on = !self.cal_week_on; Action::Relayout }
+            Hit::CalAdd => Action::OpenMenuPage("calendar"),
+            Hit::CalJoin(i) => match self.cal.as_ref().and_then(|e| e.get(i)).and_then(|e| e.join.clone()) {
+                Some(u) => Action::OpenUrl(u),
+                None => Action::None,
+            },
             Hit::Pact => {
                 if self.top_line(now).act.as_deref() == Some("Join") {
                     let m = self.s.meet.take();
@@ -647,6 +681,14 @@ impl Island {
         if self.live == Some(true) && id.starts_with("local-") { self.core_out.push(("calendar.remove".into(), serde_json::json!({"id": id}))); }
     }
 
+    /// The Calendar tab's month (year, month), its picked day (a local day number) and whether it shows the week.
+    pub fn cal_month(&self) -> (i64, i64) {
+        self.cal_view.unwrap_or_else(|| { let (y, m, _) = cal::ymd(Self::today()); (y, m) })
+    }
+    pub fn cal_day(&self) -> i64 { self.cal_sel.unwrap_or_else(Self::today) }
+    pub fn cal_week(&self) -> bool { self.cal_week_on }
+    fn today() -> i64 { cal::local_ms(cal::wall_ms()).div_euclid(DAY_MS) }
+
     /// The live calendar (None before the first calendar.range reply).
     pub fn events(&self) -> Option<&[CalEvent]> { self.cal.as_deref() }
 
@@ -672,9 +714,11 @@ impl Island {
     /// Ask kaito-core for yesterday to two days ahead, and the accounts' status.
     pub fn request_calendar(&mut self, wall: i64) {
         if self.live != Some(true) { return; }
-        const DAY: i64 = 86_400_000;
-        // covers the menu's Monday-to-Sunday week as well as the island's next day
-        self.core_out.push(("calendar.range".into(), serde_json::json!({"from": cal::ms_iso(wall - 8 * DAY), "to": cal::ms_iso(wall + 8 * DAY)})));
+        // covers the menu's Monday-to-Sunday week, the island's next day, and the Calendar tab's month grid
+        let (y, m) = self.cal_month();
+        let cells = cal::month_cells(y, m);
+        let (from, to) = (cal::utc_ms(cells[0] * DAY_MS).min(wall - 8 * DAY_MS), cal::utc_ms((cells[41] + 1) * DAY_MS).max(wall + 8 * DAY_MS));
+        self.core_out.push(("calendar.range".into(), serde_json::json!({"from": cal::ms_iso(from), "to": cal::ms_iso(to)})));
         self.core_out.push(("calendar.accounts".into(), serde_json::json!({})));
     }
 
@@ -837,7 +881,7 @@ impl Island {
         }
         let f = font(W::Semibold, 11.0);
         let tabs = self.tabs();
-        let label = |t: Tab| match t { Tab::Today => "Today", Tab::Agents => "Agents", Tab::Music => "Music", Tab::Approvals => "Approvals" };
+        let label = |t: Tab| match t { Tab::Today => "Today", Tab::Calendar => "Calendar", Tab::Agents => "Agents", Tab::Music => "Music", Tab::Approvals => "Approvals" };
         let (pad, gap) = if side { (7.0, 1.0) } else { (10.0, 2.0) };
         let tw: Vec<f32> = tabs.iter().map(|t| width(label(*t), &f) + 2.0 * pad + if *t == Tab::Approvals && self.warn() { 19.0 } else { 0.0 }).collect();
         let gear_w = 13.0 + 2.0 * pad;
@@ -864,6 +908,7 @@ impl Island {
         let more = RectF { x: b.x + 10.0, y: b.y + HEAD, w: b.w - 20.0, h: self.pane_h(side) };
         if self.s.dropping { self.drop_zones(cv, more, side); } else { match self.tab {
             Tab::Today => self.pane_today(cv, more, side, now),
+            Tab::Calendar => self.pane_calendar(cv, more, side),
             Tab::Agents => self.pane_agents(cv, more, side),
             Tab::Music => self.pane_music(cv, more, side),
             Tab::Approvals => self.pane_approvals(cv, more, side),
@@ -953,6 +998,121 @@ impl Island {
     fn stack(&self, more: RectF, hs: &[f32]) -> Vec<RectF> {
         let mut y = more.y;
         hs.iter().map(|h| { let r = RectF { x: more.x, y, w: more.w, h: *h }; y += h + 6.0; r }).collect()
+    }
+
+    /// Calendar tab: the month grid (today ringed, a dot under days with events) and the picked day's agenda, or its week.
+    fn pane_calendar(&self, cv: &Canvas, more: RectF, side: bool) {
+        let r = if side { self.stack(more, &[CAL_PANE, CAL_LIST_SIDE]) } else { self.cols(more, &[1.0], Some(CAL_GRID_W)) };
+        let (g, l) = (r[0], r[1]);
+        self.card(cv, g);
+        self.card(cv, l);
+        let events = self.cal.as_deref().unwrap_or_default();
+        let (today, sel, (y, m)) = (Self::today(), self.cal_day(), self.cal_month());
+        // month header with arrows
+        let hy = g.y + 15.0;
+        text(cv, &format!("{} {y}", MONTHS[(m - 1) as usize]), g.x + 12.0, hy, &font(W::Semibold, 12.5), white(0.92), g.w - 76.0);
+        let af = font(W::Semibold, 14.0);
+        for (i, (glyph, h)) in [("‹", Hit::CalPrev), ("›", Hit::CalNext)].into_iter().enumerate() {
+            let b = RectF { x: g.x + g.w - 56.0 + i as f32 * 26.0, y: hy - 10.0, w: 22.0, h: 20.0 };
+            rrect(cv, b, 6.0, white(0.06));
+            text_center(cv, glyph, b, &af, white(0.8));
+            self.push(b, h);
+        }
+        // weekday letters, then six weeks
+        let cw = (g.w - 12.0) / 7.0;
+        let wy = g.y + 30.0;
+        for (i, wd) in WD.iter().enumerate() {
+            text_center(cv, &wd[..1], RectF { x: g.x + 6.0 + i as f32 * cw, y: wy, w: cw, h: 12.0 }, &font(W::Regular, 9.5), white(0.4));
+        }
+        let y0 = wy + 14.0;
+        let ch = (g.y + g.h - 6.0 - y0) / 6.0;
+        let marks = cal::days_with_events(events, cal::local_ms);
+        let rad = (ch.min(cw) / 2.0 - 1.0).min(10.0);
+        let df = font(W::Regular, 10.5);
+        for (i, d) in cal::month_cells(y, m).into_iter().enumerate() {
+            let c = RectF { x: g.x + 6.0 + (i % 7) as f32 * cw, y: y0 + (i / 7) as f32 * ch, w: cw, h: ch };
+            let (cx, cy) = (c.x + c.w / 2.0, c.y + c.h / 2.0 - 1.0);
+            let (_, dm, dd) = cal::ymd(d);
+            let inside = dm == m;
+            if d == sel { circle(cv, cx, cy, rad, white(0.16)); }
+            if d == today {
+                let mut ring = Paint::default();
+                ring.set_anti_alias(true);
+                ring.set_style(PaintStyle::Stroke);
+                ring.set_stroke_width(1.5);
+                ring.set_color(rgba(0x8fe8bf, 1.0));
+                cv.draw_circle((cx, cy), rad, &ring);
+            }
+            text_center(cv, &dd.to_string(), RectF { x: c.x, y: cy - 6.0, w: c.w, h: 12.0 }, &df, white(if inside { 0.9 } else { 0.3 }));
+            if marks.contains(&d) { circle(cv, cx, cy + rad - 2.0, 1.6, rgba(0x8fe8bf, if inside { 1.0 } else { 0.4 })); }
+            self.push(c, Hit::CalDay(d));
+        }
+        // agenda: header with Day/Week and + Event
+        let ly = l.y + 15.0;
+        let (_, sm, sd) = cal::ymd(sel);
+        let week0 = sel - (sel + 4).rem_euclid(7); // the Sunday of the picked day's week
+        let title = if self.cal_week_on { let (_, wm, wd) = cal::ymd(week0); format!("Week of {} {wd}", &MONTHS[(wm - 1) as usize][..3]) }
+            else { format!("{} {} {sd}", WD[(sel + 4).rem_euclid(7) as usize], &MONTHS[(sm - 1) as usize][..3]) };
+        let pf = font(W::Semibold, 10.5);
+        let mut right = l.x + l.w - 10.0;
+        for (label, h) in [("+ Event", Hit::CalAdd), (if self.cal_week_on { "Day" } else { "Week" }, Hit::CalView)] {
+            let w = width(label, &pf) + 16.0;
+            let b = RectF { x: right - w, y: ly - 10.0, w, h: 20.0 };
+            rrect(cv, b, 10.0, white(if h == Hit::CalAdd { 0.14 } else { 0.07 }));
+            text_center(cv, label, b, &pf, white(0.9));
+            self.push(b, h);
+            right -= w + 6.0;
+        }
+        text(cv, &title, l.x + 12.0, ly, &font(W::Semibold, 12.5), white(0.92), right - l.x - 18.0);
+        let row_h = 18.0;
+        let top = l.y + 32.0;
+        let rows = ((l.y + l.h - 6.0 - top) / row_h).floor().max(1.0) as usize;
+        let rf = font(W::Regular, 11.0);
+        let on_day = |d: i64| -> Vec<(usize, &CalEvent)> {
+            events.iter().enumerate().filter(|(_, e)| {
+                let (s, en) = (cal::local_ms(e.start).div_euclid(DAY_MS), (cal::local_ms(e.end) - 1).max(cal::local_ms(e.start)).div_euclid(DAY_MS));
+                s <= d && d <= en
+            }).collect()
+        };
+        if self.cal_week_on {
+            for i in 0..7usize.min(rows) {
+                let d = week0 + i as i64;
+                let cy = top + i as f32 * row_h + row_h / 2.0;
+                let (_, _, dd) = cal::ymd(d);
+                let day_evs = on_day(d);
+                text(cv, &format!("{} {dd}", WD[i]), l.x + 12.0, cy, &font(W::Semibold, 11.0), white(if d == today { 1.0 } else { 0.6 }), 50.0);
+                let what = match day_evs.len() { 0 => String::new(), 1 => day_evs[0].1.title.clone(), n => format!("{} +{}", day_evs[0].1.title, n - 1) };
+                text(cv, &what, l.x + 66.0, cy, &rf, white(0.85), l.w - 78.0);
+                self.push(RectF { x: l.x, y: cy - row_h / 2.0, w: l.w, h: row_h }, Hit::CalDay(d));
+            }
+            return;
+        }
+        let day_evs = on_day(sel);
+        if day_evs.is_empty() {
+            text(cv, "Nothing on this day.", l.x + 12.0, top + row_h / 2.0, &rf, white(0.45), l.w - 24.0);
+            return;
+        }
+        let now = cal::wall_ms();
+        // the now-line sits before the first event that has not started yet (today only)
+        let now_at = (sel == today).then(|| day_evs.iter().position(|(_, e)| !e.all_day && e.start > now).unwrap_or(day_evs.len()));
+        let shown = day_evs.len().min(if day_evs.len() > rows { rows - 1 } else { rows });
+        for (k, (idx, e)) in day_evs.iter().take(shown).enumerate() {
+            let cy = top + k as f32 * row_h + row_h / 2.0;
+            if now_at == Some(k) { rrect(cv, RectF { x: l.x + 8.0, y: cy - row_h / 2.0 - 1.0, w: l.w - 16.0, h: 1.5 }, 1.0, rgba(0xff5a52, 0.9)); }
+            let when = if e.all_day { "All day".to_string() } else { cal::hm(cal::local_ms(e.start)) };
+            text(cv, &when, l.x + 12.0, cy, &rf, white(0.5), 46.0);
+            let mut tw = l.w - 72.0;
+            if e.join.is_some() {
+                let b = RectF { x: l.x + l.w - 44.0, y: cy - 8.0, w: 34.0, h: 16.0 };
+                rrect(cv, b, 8.0, rgba(0x8fe8bf, 0.9));
+                text_center(cv, "Join", b, &font(W::Semibold, 9.5), rgba(0x0d1a14, 1.0));
+                self.push(b, Hit::CalJoin(*idx));
+                tw -= 40.0;
+            }
+            text(cv, &e.title, l.x + 60.0, cy, &rf, white(0.9), tw);
+        }
+        if now_at == Some(shown) && shown < rows { rrect(cv, RectF { x: l.x + 8.0, y: top + shown as f32 * row_h - 1.0, w: l.w - 16.0, h: 1.5 }, 1.0, rgba(0xff5a52, 0.9)); }
+        if day_evs.len() > shown { text(cv, &format!("+{} more", day_evs.len() - shown), l.x + 12.0, top + shown as f32 * row_h + row_h / 2.0, &rf, white(0.45), l.w - 24.0); }
     }
 
     fn pane_today(&self, cv: &Canvas, more: RectF, side: bool, _now: u64) {

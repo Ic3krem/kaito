@@ -103,6 +103,13 @@ pub fn open(rect: RectF, origin: (i32, i32), scale: f32, view: &View) {
     eprintln!("menu: shown in {} ms", t0.elapsed().as_millis());
 }
 
+/// The page the menu opens on next (or shows now, if open), by id.
+pub fn set_page(id: &str) {
+    let Some(p) = Page::from_id(id) else { return };
+    PAGE.with(|c| c.set(p));
+    if let Some(v) = VIEW.with(|v| v.borrow().clone()) { OPEN.with(|o| if let Some(m) = o.borrow().as_ref() { fill(&m.win, &v, p); }); }
+}
+
 /// Hide now, drop on the next loop turn (a callback of the window may still be running).
 pub fn close() {
     let Some(m) = OPEN.with(|o| o.borrow_mut().take()) else { return };

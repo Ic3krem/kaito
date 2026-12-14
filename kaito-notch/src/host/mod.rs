@@ -263,6 +263,7 @@ impl App {
             Action::None => {}
             Action::Relayout => self.relayout(),
             Action::OpenMenu => { self.open_menu(); (self.on_event)(Event::OpenMenu) }
+            Action::OpenMenuPage(id) => { crate::menu::ui::set_page(id); self.open_menu(); (self.on_event)(Event::OpenMenu) }
             Action::Focus(_) => unsafe { let _ = SetForegroundWindow(self.hwnd()); },
             Action::OpenUrl(u) => {
                 // only web links from calendar data are opened
