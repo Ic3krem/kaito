@@ -5,13 +5,17 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { READERS } from './limits.mjs';
 import { openStore } from './store.mjs';
+import { openBrain } from './brain.mjs';
 import { handle } from './rpc.mjs';
 import { createApprovals } from './approvals.mjs';
 import { createOrchestrator } from './orchestrator.mjs';
 import { makeRuntimeFor } from './runtimes/index.mjs';
 
 const KAITO = path.join(process.env.APPDATA || '', 'Kaito');
-const store = openStore(path.join(KAITO, 'ai'));
+const brain = openBrain(path.join(KAITO, 'brain')); // made here: this process only runs while AI is on
+brain.init();
+const store = openStore(path.join(KAITO, 'ai'), brain);
+store.projects.list(); // gives existing projects their brain folder
 // API keys: core writes {"type":"keys","keys":{provider:value}} lines to stdin (never over the WebSocket)
 export const keys = {};
 
@@ -38,7 +42,7 @@ function send(type, data) {
 }
 export const emit = (name, data) => send('relay.event', { name, data });
 const approvals = createApprovals(emit);
-const orchestrator = createOrchestrator({ store, runtimeFor: makeRuntimeFor(keys), approvals, emit });
+const orchestrator = createOrchestrator({ store, runtimeFor: makeRuntimeFor(keys), approvals, emit, brain });
 
 async function answer(m) {
   try { send('relay.reply', { to: m.id, ok: true, body: await handle(m.type, m.data ?? {}, { store, keys, emit, approvals, orchestrator }) }); }

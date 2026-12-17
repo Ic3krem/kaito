@@ -1,5 +1,6 @@
 //! The full menu window (Slint): which pages show, where it opens, when it closes. The window itself is in `ui`.
 pub mod ai;
+pub mod brain;
 pub mod ui;
 
 pub use ai::{agent_form_fields, validate_agent, AgentRow, Field, KeyRow, ProjectRow};
@@ -19,16 +20,16 @@ const MARGIN: f32 = 8.0;
 pub const IDLE_MS: u64 = 60_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Page { Home, Media, Controls, Calendar, Tasks, Connections, Agents, Automations, Scheduler, Settings }
+pub enum Page { Home, Media, Controls, Calendar, Tasks, Connections, Brain, Agents, Automations, Scheduler, Settings }
 
 impl Page {
-    pub const ALL: [Page; 10] = [Page::Home, Page::Media, Page::Controls, Page::Calendar, Page::Tasks,
-        Page::Connections, Page::Agents, Page::Automations, Page::Scheduler, Page::Settings];
+    pub const ALL: [Page; 11] = [Page::Home, Page::Media, Page::Controls, Page::Calendar, Page::Tasks,
+        Page::Connections, Page::Brain, Page::Agents, Page::Automations, Page::Scheduler, Page::Settings];
 
     pub fn id(self) -> &'static str {
         match self {
             Page::Home => "home", Page::Media => "media", Page::Controls => "controls", Page::Calendar => "calendar",
-            Page::Tasks => "tasks", Page::Connections => "connections", Page::Agents => "agents",
+            Page::Tasks => "tasks", Page::Connections => "connections", Page::Brain => "brain", Page::Agents => "agents",
             Page::Automations => "automations", Page::Scheduler => "scheduler", Page::Settings => "settings",
         }
     }
@@ -36,10 +37,10 @@ impl Page {
     pub fn from_id(id: &str) -> Option<Page> { Page::ALL.into_iter().find(|p| p.id() == id) }
 
     /// Pages that only exist while the AI layer is on.
-    pub fn ai(self) -> bool { matches!(self, Page::Connections | Page::Agents | Page::Automations | Page::Scheduler) }
+    pub fn ai(self) -> bool { matches!(self, Page::Connections | Page::Brain | Page::Agents | Page::Automations | Page::Scheduler) }
 
     /// Sample-only pages, hidden until they are built.
-    pub fn preview(self) -> bool { matches!(self, Page::Automations | Page::Scheduler) || (self == Page::Agents && !crate::AGENTS_READY) }
+    pub fn preview(self) -> bool { matches!(self, Page::Automations | Page::Scheduler) || (matches!(self, Page::Agents | Page::Brain) && !crate::AGENTS_READY) }
 }
 
 /// Sidebar order (artifact renderNav): base pages, the AI group when on, Settings last.
@@ -355,10 +356,11 @@ mod tests {
     #[test]
     fn nav_ai_on_shows_ai_pages() {
         let v = visible_pages(true);
-        assert_eq!(v.len(), 8, "automations and scheduler are not built yet");
+        assert_eq!(v.len(), 9, "automations and scheduler are not built yet");
         assert_eq!(v[5], Page::Connections);
-        assert_eq!(v[6], Page::Agents);
-        assert_eq!(v[7], Page::Settings);
+        assert_eq!(v[6], Page::Brain);
+        assert_eq!(v[7], Page::Agents);
+        assert_eq!(v[8], Page::Settings);
         assert_eq!(resolve(Page::Agents, true), Page::Agents);
         assert_eq!(resolve(Page::Scheduler, true), Page::Home);
         assert!(Page::ALL.iter().all(|p| Page::from_id(p.id()) == Some(*p)));

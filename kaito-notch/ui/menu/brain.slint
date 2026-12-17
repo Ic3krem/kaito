@@ -1,0 +1,148 @@
+// Brain page: the agents' notes (memory, projects, skills, chat logs) as a graph or a file list, the selected
+// note beside it. Positions, links and text come from Rust (src/menu/brain.rs); editing happens in the default editor.
+import { T, Heading, Sub, Btn, Field } from "theme.slint";
+
+export struct BrainNode { x: float, y: float, label: string, kind: string, hit: bool }
+
+export component BrainPage inherits VerticalLayout {
+    in property <[BrainNode]> nodes;
+    in property <string> edges; // SVG path commands in the graph's 390 × 390 box
+    in property <int> selected: -1;
+    in property <string> sel-title;
+    in property <string> sel-text;
+    in property <bool> searching;
+    in-out property <bool> files-view;
+    callback files-toggled();
+    callback select(int);
+    callback search(string);
+    callback edit();
+    callback new-note();
+    callback obsidian();
+    spacing: 10px;
+
+    function tint(kind: string) -> color {
+        return kind == "memory" ? T.on : kind == "project" ? #7fb2ff : kind == "skill" ? T.amber : kind == "log" ? #6b6c70 : kind == "spec" || kind == "notes" ? #c9a7ff : T.mute;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        Field { placeholder: "Search the brain (Enter)"; accepted(q) => { root.search(q); } }
+        Btn { text: root.files-view ? "Graph" : "Files"; small: true; clicked => { root.files-view = !root.files-view; root.files-toggled(); } }
+        Btn { text: "New note"; small: true; clicked => { root.new-note(); } }
+        Btn { text: "Open in Obsidian"; small: true; clicked => { root.obsidian(); } }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        Rectangle {
+            width: 390px;
+            height: 390px;
+            border-radius: 12px;
+            background: #0b0c0e;
+            border-width: 1px;
+            border-color: T.line;
+            clip: true;
+            if root.nodes.length == 0: Sub {
+                width: parent.width - 40px;
+                text: "The brain is empty. Switch AI on once and Kaito sets it up in %APPDATA%\\Kaito\\brain.";
+                wrap: word-wrap;
+                horizontal-alignment: center;
+            }
+            if !root.files-view: Path {
+                width: 390px;
+                height: 390px;
+                viewbox-width: 390;
+                viewbox-height: 390;
+                commands: root.edges;
+                stroke: #2c2e33;
+                stroke-width: 1px;
+            }
+            if !root.files-view: Rectangle {
+                width: 390px;
+                height: 390px;
+                for n[i] in root.nodes: Rectangle {
+                    property <length> r: n.kind == "project" || n.kind == "memory" ? 8px : 5px;
+                    x: n.x * 1px - self.width / 2;
+                    y: n.y * 1px - self.r;
+                    width: min(max(lbl.preferred-width, 2 * self.r), 110px);
+                    height: 2 * self.r + 16px;
+                    Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: 0;
+                        width: 2 * root.r-of(n.kind);
+                        height: self.width;
+                        border-radius: self.width / 2;
+                        background: root.tint(n.kind);
+                        border-width: root.selected == i ? 2px : n.hit ? 2px : 0px;
+                        border-color: root.selected == i ? T.ink : #ffffff;
+                        opacity: root.searching && !n.hit ? 0.25 : 1;
+                    }
+                    lbl := Text {
+                        y: 2 * parent.r + 2px;
+                        width: parent.width;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                        text: n.label;
+                        font-size: 10px;
+                        color: root.selected == i ? T.ink : T.mute;
+                        opacity: root.searching && !n.hit ? 0.3 : 1;
+                    }
+                    accessible-role: button;
+                    accessible-label: n.label;
+                    accessible-action-default => { root.select(i); }
+                    TouchArea { mouse-cursor: pointer; clicked => { root.select(i); } }
+                }
+            }
+            if root.files-view: Flickable {
+                content-height: root.nodes.length * 26px + 12px;
+                for n[i] in root.nodes: Rectangle {
+                    x: 8px;
+                    y: 6px + i * 26px;
+                    width: parent.width - 16px;
+                    height: 24px;
+                    border-radius: 6px;
+                    background: root.selected == i ? T.btn : fa.has-hover ? #17181b : transparent;
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        spacing: 8px;
+                        Rectangle { width: 8px; height: 8px; y: 8px; border-radius: 4px; background: root.tint(n.kind); }
+                        Text { text: n.label; color: n.hit || !root.searching ? T.ink : T.mute; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                    }
+                    accessible-role: button;
+                    accessible-label: n.label;
+                    accessible-action-default => { root.select(i); }
+                    fa := TouchArea { mouse-cursor: pointer; clicked => { root.select(i); } }
+                }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 390px;
+            border-radius: 12px;
+            background: T.card;
+            border-width: 1px;
+            border-color: T.line;
+            VerticalLayout {
+                padding: 12px;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Heading { text: root.selected < 0 ? "Pick a note" : root.sel-title; font-size: 14px; overflow: elide; horizontal-stretch: 1; vertical-alignment: center; }
+                    if root.selected >= 0: Btn { text: "Edit"; small: true; label: "Edit " + root.sel-title; clicked => { root.edit(); } }
+                }
+                Flickable {
+                    vertical-stretch: 1;
+                    content-height: body.preferred-height;
+                    body := Text {
+                        width: parent.width;
+                        text: root.selected < 0 ? "Click a dot in the graph, or a file in Files. Memory (green) is about you; projects are blue, skills amber, chat logs grey." : root.sel-text;
+                        color: root.selected < 0 ? T.mute : T.ink;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+
+    pure function r-of(kind: string) -> length { return kind == "project" || kind == "memory" ? 8px : 5px; }
+}

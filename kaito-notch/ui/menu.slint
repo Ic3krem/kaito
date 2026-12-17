@@ -6,6 +6,7 @@ import { SettingsPage } from "menu/settings.slint";
 import { HomePage } from "menu/home.slint";
 import { MediaPage, SessionChip } from "menu/media.slint";
 import { CalendarPage, WeekEvent } from "menu/calendar.slint";
+import { BrainPage, BrainNode } from "menu/brain.slint";
 import { ControlsPage, Disp, BtDev } from "menu/controls.slint";
 import { ConnectionsPage, AgentsPage, AutomationsPage, SchedulerPage, Approval, Job, Conn, ConnBar, AgentForm, ProjectForm, KeyRowUi } from "menu/ai.slint";
 
@@ -152,6 +153,20 @@ export component MenuWindow inherits Window {
     callback save-project(ProjectForm) -> bool;
     callback remove-project(string);
     callback browse(string) -> string;
+    callback open-brain(string, string);
+    in property <[BrainNode]> brain-nodes;
+    in property <string> brain-edges;
+    in property <int> brain-sel: -1;
+    in property <string> brain-title;
+    in property <string> brain-text;
+    in property <bool> brain-searching;
+    in-out property <bool> brain-files-view;
+    callback brain-files-toggled();
+    callback brain-select(int);
+    callback brain-search(string);
+    callback brain-edit();
+    callback brain-new();
+    callback brain-obsidian();
     pure callback shows(string, string) -> bool;
     pure callback project-note(string) -> string;
     callback save-key(string, string);
@@ -375,6 +390,21 @@ export component MenuWindow inherits Window {
                                 set-brightness(i, p) => { root.set-brightness(i, p); }
                             }
                             if root.page == "connections": ConnectionsPage { conns: root.conns; keys: root.keys; refresh(id) => { root.refresh-limits(id); } note(t) => { root.toast = t; } save-key(p, v) => { root.save-key(p, v); } remove-key(p) => { root.remove-key(p); } }
+                            if root.page == "brain": BrainPage {
+                                nodes: root.brain-nodes;
+                                edges: root.brain-edges;
+                                selected: root.brain-sel;
+                                sel-title: root.brain-title;
+                                sel-text: root.brain-text;
+                                searching: root.brain-searching;
+                                files-view <=> root.brain-files-view;
+                                files-toggled => { root.brain-files-toggled(); }
+                                select(i) => { root.brain-select(i); }
+                                search(q) => { root.brain-search(q); }
+                                edit => { root.brain-edit(); }
+                                new-note => { root.brain-new(); }
+                                obsidian => { root.brain-obsidian(); }
+                            }
                             if root.page == "agents": AgentsPage {
                                 approvals: root.approvals;
                                 jobs: root.jobs;
@@ -389,6 +419,7 @@ export component MenuWindow inherits Window {
                                 save-project(p) => { return root.save-project(p); }
                                 remove-project(id) => { root.remove-project(id); }
                                 browse(f) => { return root.browse(f); }
+                                open-brain(slug, what) => { root.open-brain(slug, what); }
                                 shows(r, f) => { return root.shows(r, f); }
                                 note(m) => { return root.project-note(m); }
                             }

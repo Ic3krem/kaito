@@ -4,8 +4,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 export const CAP = 64 * 1024; // longest text kept per event (step output, logs)
-export const MODES = ['autonomous', 'approvals'];
-export const AGENT_MODES = ['readonly', ...MODES];
+export const MODES = ['readonly', 'approvals', 'autonomous']; // Look only / Ask me first / Go ahead
+export const AGENT_MODES = MODES;
 export const CLASSES = ['edit', 'command', 'install', 'git', 'outside', 'network'];
 export const RUNTIMES = ['claude', 'codex', 'http'];
 
@@ -40,28 +40,51 @@ export function cut(text) {
   return typeof text === 'string' && text.length > CAP ? '…(cut)' + text.slice(-CAP) : text;
 }
 
-export function openStore(dir) {
+// A project's folder name in the brain: fixed when the project is made, unique, Windows-safe.
+function projectSlug(name, others, taken = () => false) {
+  let base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '') || 'project';
+  if (/^(con|prn|aux|nul|com\d|lpt\d)$/.test(base)) base += '-project';
+  let slug = base;
+  // a removed project keeps its brain folder: never hand that folder to a new project
+  for (let n = 2; others.some(p => p.slug === slug) || taken(slug); n++) slug = `${base}-${n}`;
+  return slug;
+}
+
+// brain (optional, brain.mjs): projects get projects\<slug>\ there; a project with no folder works in its work\.
+export function openStore(dir, brain = null) {
+  const taken = slug => brain ? fs.existsSync(brain.projectDir(slug)) : false;
   const chatsDir = path.join(dir, 'chats');
   fs.mkdirSync(chatsDir, { recursive: true });
   const pFile = path.join(dir, 'projects.json'), aFile = path.join(dir, 'agents.json');
   const chatFile = id => /^[a-f0-9]{12}$/.test(id ?? '') ? path.join(chatsDir, `${id}.jsonl`) : bad('bad chat id');
 
   const projects = {
-    list: () => readJson(pFile, []),
+    list() {
+      const all = readJson(pFile, []);
+      if (!brain || all.every(p => p.slug)) return all;
+      for (const p of all) if (!p.slug) { p.slug = projectSlug(String(p.name ?? 'project'), all, taken); brain.ensureProject(p.slug, p.name); }
+      writeJson(pFile, all);
+      return all;
+    },
     get(id) { return projects.list().find(p => p.id === id) ?? (() => { throw new RpcError('not_found'); })(); },
     save(d) {
+      const all = projects.list();
+      const prev = d.id ? all.find(x => x.id === d.id) : null;
+      if (d.id && !prev) throw new RpcError('not_found');
+      const name = str(d.name, 'name');
+      const slug = prev?.slug ?? projectSlug(name, all, taken);
+      const given = brain ? str(d.folder, 'folder', false) : str(d.folder, 'folder');
       const p = {
-        id: d.id ? str(d.id, 'id') : newId(),
-        name: str(d.name, 'name'),
-        folder: path.resolve(str(d.folder, 'folder')),
+        id: prev?.id ?? newId(),
+        name, slug,
+        folder: given ? path.resolve(given) : path.join(brain.ensureProject(slug, name), 'work'),
         mode: MODES.includes(d.mode) ? d.mode : bad('mode'),
         approve: Array.isArray(d.approve ?? []) && (d.approve ?? []).every(c => CLASSES.includes(c)) ? [...new Set(d.approve ?? [])] : bad('approve'),
         brain: { runtime: RUNTIMES.includes(d.brain?.runtime ?? 'claude') ? d.brain?.runtime ?? 'claude' : bad('brain'), model: str(d.brain?.model, 'model', false), ...(d.brain?.provider ? { provider: str(d.brain.provider, 'provider') } : {}) },
       };
       if (!isDir(p.folder)) throw new RpcError('folder_missing');
-      const all = projects.list();
+      if (brain) brain.ensureProject(slug, name);
       const i = all.findIndex(x => x.id === p.id);
-      if (d.id && i < 0) throw new RpcError('not_found');
       if (i < 0) all.push(p); else all[i] = p;
       writeJson(pFile, all);
       return p;

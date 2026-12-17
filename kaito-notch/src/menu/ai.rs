@@ -7,8 +7,9 @@ use serde_json::{json, Value};
 pub struct AgentRow { pub id: String, pub name: String, pub slug: String, pub good_at: String, pub runtime: String, pub provider: String, pub model: String, pub auth: String, pub instructions: String, pub tools: String, pub mode: String }
 
 /// One project. `brain` is a chat-window brain id (claude, codex, openai, gemini, openrouter, ollama).
+/// `slug` = its folder in the brain (projects\<slug>); an empty `folder` on save = work in the brain.
 #[derive(Clone, Debug, PartialEq, Default)]
-pub struct ProjectRow { pub id: String, pub name: String, pub folder: String, pub mode: String, pub approve: Vec<String>, pub brain: String, pub model: String }
+pub struct ProjectRow { pub id: String, pub name: String, pub slug: String, pub folder: String, pub mode: String, pub approve: Vec<String>, pub brain: String, pub model: String }
 
 /// An API-key row: whether a key is stored, never the key.
 #[derive(Clone, Debug, PartialEq)]
@@ -44,7 +45,6 @@ pub fn validate_agent(a: &AgentRow, all: &[AgentRow]) -> Result<(), &'static str
 
 pub fn validate_project(p: &ProjectRow) -> Result<(), &'static str> {
     if p.name.trim().is_empty() { return Err("Give the project a name."); }
-    if p.folder.trim().is_empty() { return Err("Pick the project folder."); }
     Ok(())
 }
 
@@ -65,7 +65,7 @@ pub fn project_rows(v: &Value) -> Vec<ProjectRow> {
         let (rt, prov) = (S(&p["brain"], "runtime"), S(&p["brain"], "provider"));
         let prov = if rt == "http" && prov.is_empty() { "openai".to_string() } else { prov };
         ProjectRow {
-            id: S(p, "id"), name: S(p, "name"), folder: S(p, "folder"), mode: S(p, "mode"),
+            id: S(p, "id"), name: S(p, "name"), slug: S(p, "slug"), folder: S(p, "folder"), mode: S(p, "mode"),
             approve: p["approve"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(Into::into)).collect(),
             brain: BRAINS.iter().find(|b| b.1 == rt && b.2 == prov).map_or("claude", |b| b.0).into(), model: S(&p["brain"], "model"),
         }
@@ -86,7 +86,8 @@ pub fn project_json(p: &ProjectRow) -> Value {
     let (_, rt, prov) = BRAINS.iter().find(|b| b.0 == p.brain).copied().unwrap_or(BRAINS[0]);
     let mut brain = json!({ "runtime": rt, "model": p.model.trim() });
     if !prov.is_empty() { brain["provider"] = json!(prov); }
-    let mut j = json!({ "name": p.name.trim(), "folder": p.folder.trim(), "mode": p.mode, "approve": p.approve, "brain": brain });
+    let mut j = json!({ "name": p.name.trim(), "mode": p.mode, "approve": p.approve, "brain": brain });
+    if !p.folder.trim().is_empty() { j["folder"] = json!(p.folder.trim()); }
     if !p.id.is_empty() { j["id"] = json!(p.id); }
     j
 }
@@ -103,8 +104,11 @@ pub fn key_rows(keys: &Value) -> Vec<KeyRow> {
 }
 
 pub fn project_note(mode: &str) -> &'static str {
-    if mode == "autonomous" { "Autonomous — not confined: agents edit, run commands and install without asking, anywhere on this PC." }
-    else { "Agents ask in the notch before the ticked kinds of action." }
+    match mode {
+        "autonomous" => "Go ahead — not confined: agents edit, run commands and install without asking, anywhere on this PC.",
+        "readonly" => "Look only: agents only read the project. They can still add what they learn to the brain.",
+        _ => "Agents ask in the notch before the ticked kinds of action (Advanced).",
+    }
 }
 
 /// A refused save, in words.
@@ -140,7 +144,6 @@ mod tests {
         assert_eq!(validate_agent(&agent("", "coder "), &all), Err("Another agent already has that name."));
         assert_eq!(validate_agent(&agent("a1", "Coder"), &all), Ok(())); // saving itself unchanged
         assert!(validate_agent(&AgentRow { runtime: "http".into(), ..agent("", "Cheap") }, &all).is_err());
-        assert!(validate_project(&ProjectRow { name: "x".into(), ..Default::default() }).is_err());
     }
 
     #[test]
@@ -154,7 +157,7 @@ mod tests {
 
     #[test]
     fn project_mode_autonomous_shows_not_confined_note() {
-        assert!(project_note("autonomous").starts_with("Autonomous — not confined"));
+        assert!(project_note("autonomous").starts_with("Go ahead — not confined"));
         assert!(!project_note("approvals").contains("not confined"));
     }
 
@@ -170,5 +173,25 @@ mod tests {
         assert_eq!((p[0].brain.as_str(), p[0].approve.clone()), ("gemini", vec!["git".to_string()]));
         assert_eq!(project_json(&p[0])["brain"], json!({"runtime":"http","provider":"gemini","model":"m"}));
         assert_eq!(project_json(&ProjectRow { brain: "codex".into(), ..p[0].clone() })["brain"], json!({"runtime":"codex","model":"m"}));
+    }
+
+    #[test]
+    fn project_without_folder_is_valid() {
+        assert_eq!(validate_project(&ProjectRow { name: "My app".into(), ..Default::default() }), Ok(()));
+        assert!(validate_project(&ProjectRow { name: " ".into(), ..Default::default() }).is_err());
+    }
+
+    #[test]
+    fn project_json_omits_empty_folder() {
+        let p = ProjectRow { name: "My app".into(), mode: "readonly".into(), brain: "claude".into(), ..Default::default() };
+        assert!(project_json(&p).get("folder").is_none());
+        assert_eq!(project_json(&ProjectRow { folder: "C:\\x".into(), ..p })["folder"], json!("C:\\x"));
+    }
+
+    #[test]
+    fn project_rows_read_slug_and_readonly() {
+        let p = project_rows(&json!([{"id":"p1","name":"App","slug":"app","folder":"C:\\b\\projects\\app\\work","mode":"readonly","approve":[],"brain":{"runtime":"claude"}}]));
+        assert_eq!((p[0].slug.as_str(), p[0].mode.as_str()), ("app", "readonly"));
+        assert!(project_note("readonly").contains("only read"));
     }
 }

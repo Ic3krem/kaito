@@ -58,7 +58,7 @@ pub fn next_card(events: &[CalEvent], now: i64, local: impl Fn(i64) -> i64) -> O
 }
 
 /// 24-hour "10:30" from local wall-clock milliseconds.
-fn hm(local_ms: i64) -> String {
+pub fn hm(local_ms: i64) -> String {
     let m = local_ms.rem_euclid(DAY_MS) / 60_000;
     format!("{}:{:02}", m / 60, m % 60)
 }
@@ -81,6 +81,40 @@ fn civil_ms(y: i64, mo: i64, d: i64, h: i64, mi: i64, se: i64) -> i64 {
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146_097 + doe - 719_468;
     ((days * 24 + h) * 60 + mi) * 60_000 + se * 1000
+}
+
+/// (year, month, day) of a day number (days since 1970-01-01).
+pub fn ymd(day: i64) -> (i64, i64, i64) {
+    let s = ms_iso(day * DAY_MS);
+    (s[0..4].parse().unwrap_or(1970), s[5..7].parse().unwrap_or(1), s[8..10].parse().unwrap_or(1))
+}
+
+pub fn shift_month(y: i64, m: i64, by: i64) -> (i64, i64) {
+    let n = y * 12 + (m - 1) + by;
+    (n.div_euclid(12), n.rem_euclid(12) + 1)
+}
+
+/// The notch's month grid: 6 weeks of day numbers, Sunday first, the 1st in the first row.
+pub fn month_cells(y: i64, m: i64) -> [i64; 42] {
+    let first = civil_ms(y, m, 1, 0, 0, 0) / DAY_MS;
+    let sunday = first - (first + 4).rem_euclid(7); // 1970-01-01 was a Thursday
+    std::array::from_fn(|i| sunday + i as i64)
+}
+
+/// First and last local day an event touches; ending exactly at midnight leaves the next day out.
+/// All-day events are dates already (UTC midnight to midnight), so they are not shifted to local time.
+pub fn event_days(e: &CalEvent, local: impl Fn(i64) -> i64) -> (i64, i64) {
+    let (s, en) = if e.all_day { (e.start, e.end) } else { (local(e.start), local(e.end)) };
+    (s.div_euclid(DAY_MS), (en - 1).max(s).div_euclid(DAY_MS))
+}
+
+/// Day numbers (local) that events touch.
+pub fn days_with_events(events: &[CalEvent], local: impl Fn(i64) -> i64) -> std::collections::HashSet<i64> {
+    events.iter().flat_map(|e| {
+        let (s, en) = event_days(e, &local);
+        // ponytail: a long event marks at most 62 days from its start; past that only the agenda lists it
+        s..=en.min(s + 62)
+    }).collect()
 }
 
 /// Unix ms now.
@@ -136,6 +170,40 @@ pub fn ms_iso(ms: i64) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    const D: i64 = DAY_MS;
+    fn day(s: &str) -> i64 { iso_ms(&format!("{s}T00:00:00Z")).unwrap() / D }
+
+    #[test]
+    fn month_cells_42() {
+        let feb = month_cells(2026, 2);
+        assert_eq!(feb.len(), 42);
+        assert_eq!(feb[0], day("2026-02-01"), "Feb 2026 starts on a Sunday");
+        let aug = month_cells(2026, 8);
+        assert_eq!((aug[0], aug[6], aug[36], aug[41]), (day("2026-07-26"), day("2026-08-01"), day("2026-08-31"), day("2026-09-05")));
+        assert_eq!(ymd(day("2024-02-29")), (2024, 2, 29));
+        assert_eq!((hm(30 * 60_000), hm(13 * 3_600_000 + 5 * 60_000)), ("0:30".to_string(), "13:05".to_string()));
+        assert_eq!(shift_month(2026, 12, 1), (2027, 1));
+        assert_eq!(shift_month(2026, 1, -1), (2025, 12));
+    }
+
+    #[test]
+    fn multi_day_event_marks_each_day() {
+        let e = |s: &str, en: &str| CalEvent { id: "x".into(), title: "x".into(), start: iso_ms(s).unwrap(), end: iso_ms(en).unwrap(), all_day: false, join: None, provider: "local".into() };
+        let days = days_with_events(&[e("2026-12-30T10:00:00Z", "2027-01-02T09:00:00Z"), e("2027-01-05T10:00:00Z", "2027-01-06T00:00:00Z")], |t| t);
+        for d in ["2026-12-30", "2026-12-31", "2027-01-01", "2027-01-02", "2027-01-05"] { assert!(days.contains(&day(d)), "{d}"); }
+        assert!(!days.contains(&day("2027-01-06")), "ending at midnight does not mark the next day");
+        assert!(!days.contains(&day("2026-12-29")));
+    }
+
+    #[test]
+    fn all_day_event_stays_on_its_date() {
+        // ICS all-day = UTC midnight to midnight; west of UTC, converting it would also mark the day before
+        let e = CalEvent { id: "h".into(), title: "Holiday".into(), start: iso_ms("2026-12-20T00:00:00Z").unwrap(), end: iso_ms("2026-12-21T00:00:00Z").unwrap(), all_day: true, join: None, provider: "ics".into() };
+        let west = |t: i64| t - 5 * 3_600_000;
+        assert_eq!(days_with_events(std::slice::from_ref(&e), west).into_iter().collect::<Vec<_>>(), vec![day("2026-12-20")]);
+        assert_eq!(event_days(&e, west), (day("2026-12-20"), day("2026-12-20")));
+    }
 
     const T0: i64 = 1_797_235_200_000; // 2026-12-14T08:00:00Z
 

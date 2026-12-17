@@ -389,8 +389,10 @@ fn calendar_wake_and_requests() {
     i.request_calendar(start);
     let kinds: Vec<_> = i.core_out.iter().map(|(k, d)| (k.as_str(), d.clone())).collect();
     assert_eq!(kinds[0].0, "calendar.range");
-    assert_eq!(kinds[0].1["from"], "2026-12-06T09:00:00Z", "8 days back: the menu shows Monday to Sunday");
-    assert_eq!(kinds[0].1["to"], "2026-12-22T09:00:00Z");
+    // 8 days each way for the menu's week, widened to the notch's month grid (Sun Nov 29 .. Sat Jan 9)
+    let (from, to) = (kinds[0].1["from"].as_str().unwrap().to_string(), kinds[0].1["to"].as_str().unwrap().to_string());
+    assert!(from.as_str() <= "2026-11-29T12:00:00Z" && from.as_str() >= "2026-11-28T00:00:00Z", "{from}");
+    assert!(to.as_str() >= "2027-01-09T12:00:00Z" && to.as_str() <= "2027-01-11T00:00:00Z", "{to}");
     assert_eq!(kinds[1].0, "calendar.accounts");
 }
 
@@ -626,4 +628,84 @@ fn tell_kaito_and_chat_link_open_the_chat_window() {
     assert!(i.core_out.is_empty());
     i.click(Hit::Chat, 0.0, 0);
     assert_eq!(i.chat_out.take().as_deref(), Some(""));
+}
+
+#[test]
+fn calendar_tab_shows_when_calendar_live() {
+    let mut i = quiet();
+    assert!(!i.tabs().contains(&Tab::Calendar), "no calendar data yet");
+    i.set_events(&standup(None), iso_ms("2026-12-14T08:00:00Z").unwrap());
+    assert_eq!(i.tabs()[..2], [Tab::Today, Tab::Calendar]);
+    let h_today = i.measure(kaito_notch::ink::Edge::Top).1;
+    assert_eq!(i.click(Hit::Tab(Tab::Calendar), 0.0, 0), Action::Relayout);
+    assert!(i.measure(kaito_notch::ink::Edge::Top).1 > h_today + 60.0, "the month grid needs a taller pane");
+    assert!(i.measure(kaito_notch::ink::Edge::Left).1 > h_today);
+}
+
+#[test]
+fn next_month_requests_range() {
+    let mut i = quiet();
+    i.live = Some(true);
+    i.set_events(&standup(None), iso_ms("2026-12-14T08:00:00Z").unwrap());
+    i.tab = Tab::Calendar;
+    let (y, m) = i.cal_month();
+    assert_eq!(i.click(Hit::CalNext, 0.0, 0), Action::Relayout);
+    let want = kaito_notch::calendar::shift_month(y, m, 1);
+    assert_eq!(i.cal_month(), want);
+    let first = kaito_notch::calendar::month_cells(want.0, want.1)[0];
+    let r = i.core_out.iter().find(|(k, _)| k == "calendar.range").expect("asks for the new month").1.clone();
+    let from = iso_ms(r["from"].as_str().unwrap()).unwrap();
+    assert!(from <= first * 86_400_000 + 14 * 3_600_000, "covers the grid's first day");
+    i.click(Hit::CalPrev, 0.0, 0);
+    i.click(Hit::CalPrev, 0.0, 0);
+    assert_eq!(i.cal_month(), kaito_notch::calendar::shift_month(y, m, -1));
+}
+
+#[test]
+fn calendar_day_view_and_add() {
+    let mut i = quiet();
+    i.set_events(&standup(None), iso_ms("2026-12-14T08:00:00Z").unwrap());
+    i.tab = Tab::Calendar;
+    let d = kaito_notch::calendar::month_cells(2026, 12)[20];
+    assert_eq!(i.click(Hit::CalDay(d), 0.0, 0), Action::Relayout);
+    assert_eq!(i.cal_day(), d);
+    assert!(!i.cal_week());
+    i.click(Hit::CalView, 0.0, 0);
+    assert!(i.cal_week());
+    assert_eq!(i.click(Hit::CalAdd, 0.0, 0), Action::OpenMenuPage("calendar"));
+}
+
+/// Look check: out/shots/calendar-tab.png (this month, events around today)
+#[test]
+#[ignore]
+fn calendar_shot() {
+    use kaito_notch::calendar::{ms_iso, wall_ms};
+    use kaito_notch::ink::State;
+    use kaito_notch::notch::{Notch, Screen};
+    let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../out/shots");
+    let now = wall_ms();
+    let h = 3_600_000;
+    let ev = |id: &str, t: &str, s: i64, len: i64, all: bool, join: Option<&str>| serde_json::json!({"id":id,"title":t,"start":ms_iso(s),"end":ms_iso(s + len),"allDay":all,"joinUrl":join,"provider":"local"});
+    let evs = serde_json::json!([
+        ev("a", "Standup", now - 2 * h, h / 4, false, None),
+        ev("b", "Design review", now + h, h, false, Some("https://zoom.us/j/1")),
+        ev("c", "1:1 with Sam", now + 3 * h, h / 2, false, None),
+        ev("d", "Gym", now + 26 * h, h, false, None),
+        ev("e", "Offsite", now + 5 * 24 * h, 3 * 24 * h, false, None),
+    ]);
+    let mut i = quiet();
+    i.set_events(&evs, now);
+    i.tab = Tab::Calendar;
+    let mut t = 1_000;
+    let mut n = Notch::new(Screen { w: 1280.0, h: 800.0, taskbar: 40.0 }, t);
+    n.set(State::Open, t);
+    let (w, hh) = i.measure(n.edge());
+    n.set_content_size(w, hh);
+    for _ in 0..600 { t += 16; if !n.tick(t, 0.016) { break; } }
+    i.animate(Show { pill: false, open: true, bump: false }, 1.0, true);
+    let mut s = skia_safe::surfaces::raster_n32_premul((1280, 360)).unwrap();
+    s.canvas().clear(skia_safe::Color::from_rgb(0x2a, 0x23, 0x66));
+    n.paint_ink(s.canvas(), 0.0);
+    i.paint(s.canvas(), n.island_geo(), n.edge(), n.open_h(), n.pill_w(), EyePose::default(), t);
+    std::fs::write(out.join("calendar-tab.png"), s.image_snapshot().encode(None, skia_safe::EncodedImageFormat::PNG, None).unwrap().as_bytes()).unwrap();
 }

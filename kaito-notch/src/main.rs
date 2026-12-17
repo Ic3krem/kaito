@@ -5,6 +5,9 @@
 fn main() -> windows::core::Result<()> {
     // --dev opens the artifact's control bar beside the notch
     let dev = std::env::args().any(|a| a == "--dev");
+    // one notch per session: the shortcut or sign-in starting a second copy just exits (the handle lives until exit)
+    let _one = unsafe { windows::Win32::System::Threading::CreateMutexW(None, true, windows::core::w!("Local\\Kaito.Notch")) }?;
+    if unsafe { windows::Win32::Foundation::GetLastError() } == windows::Win32::Foundation::ERROR_ALREADY_EXISTS { return Ok(()); }
     // a GUI release has no console, so a panic (panic=abort) would vanish without a trace: append it to crash.log
     std::panic::set_hook(Box::new(|info| {
         let msg = format!("{} {info}\n{}\n", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()),
