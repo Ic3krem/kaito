@@ -29,6 +29,10 @@ MinVersion=10.0.17763
 Name: desktopicon; Description: "Create a desktop shortcut"
 Name: startup; Description: "Start Kaito when Windows starts"; Flags: unchecked
 
+[InstallDelete]
+; the 1.0 launcher; kaito.exe starts Kaito.Core itself now
+Type: files; Name: "{app}\start-kaito.ps1"
+
 [Files]
 Source: "..\out\release\Kaito\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
