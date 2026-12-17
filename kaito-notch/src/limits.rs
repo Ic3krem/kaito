@@ -55,6 +55,21 @@ pub fn resets_in(resets: Option<i64>, now: i64) -> Option<String> {
     })
 }
 
+/// The notch's Limits card: sources with numbers first, then failed reads; "off" sources (not installed, signed out,
+/// no plan) are left to the AI connections page. At most `n`.
+pub fn notch_rows(l: &[AiLimit], n: usize) -> Vec<&AiLimit> {
+    let mut v: Vec<_> = l.iter().filter(|x| !x.bars.is_empty() || x.status == "error").collect();
+    v.sort_by_key(|x| x.bars.is_empty());
+    v.truncate(n);
+    v
+}
+
+/// "42 · 62%" (one figure per bar), or "can't read" when there are none.
+pub fn short(l: &AiLimit) -> String {
+    if l.bars.is_empty() { return "can't read".into(); }
+    format!("{}%", l.bars.iter().map(|b| b.pct.to_string()).collect::<Vec<_>>().join(" · "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -72,6 +87,18 @@ mod tests {
         assert_eq!(l[0].bars, vec![Bar { label: "5-hour".into(), pct: 21, resets: Some(5000) }, Bar { label: "Weekly".into(), pct: 19, resets: None }]);
         assert_eq!((l[1].status.as_str(), l[1].bars.len()), ("off", 0));
         assert!(parse(&json!({"x":1})).is_empty());
+    }
+
+    #[test]
+    fn notch_rows_skip_off_and_put_numbers_first() {
+        let l = |id: &str, status: &str, pcts: &[u8]| AiLimit { id: id.into(), status: status.into(),
+            bars: pcts.iter().map(|&pct| Bar { pct, ..Default::default() }).collect(), ..Default::default() };
+        let all = [l("claude", "error", &[]), l("opencode", "off", &[]), l("codex", "ok", &[38]), l("antigravity", "ok", &[12, 40])];
+        let ids: Vec<_> = notch_rows(&all, 3).iter().map(|x| x.id.as_str()).collect();
+        assert_eq!(ids, ["codex", "antigravity", "claude"]);
+        assert_eq!(notch_rows(&all, 1).len(), 1);
+        assert_eq!(short(&all[3]), "12 · 40%");
+        assert_eq!(short(&all[0]), "can't read");
     }
 
     #[test]

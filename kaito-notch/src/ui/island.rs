@@ -1248,19 +1248,25 @@ impl Island {
         }
         let lc = r[1];
         self.card(cv, lc);
-        let mut y = self.lab(cv, lc, "Limits", "sample");
-        for (name, pct, col, small) in [("Claude", 0.42, 0xd4a3ff, "42 · 62%"), ("ChatGPT", 0.47, 0x5fd4a8, "38/80"), ("Gemini", 0.12, 0x7aa7ff, "12%")] {
+        let rows = crate::limits::notch_rows(&self.limits, 3);
+        let age = rows.iter().map(|l| l.at).max().map(|at| crate::limits::age(at, cal::wall_ms())).unwrap_or_default();
+        let mut y = self.lab(cv, lc, "Limits", &age);
+        if rows.is_empty() {
+            let msg = if self.limits.is_empty() { "Reading your plans…" } else { "No plan limits to show" };
+            text_center(cv, msg, RectF { y, h: lc.y + lc.h - y - 6.0, ..lc }, &font(W::Regular, 11.0), white(0.5));
+            return;
+        }
+        for l in rows {
             let cy = y + 10.0;
-            let c = if name == "Claude" { rgba(0xd4a3ff, 1.0) } else { white(1.0) };
-            text(cv, name, lc.x + 10.0, cy, &font(if name == "Claude" { W::Semibold } else { W::Regular }, 12.0), c, 50.0);
-            let sw = text_right(cv, small, lc.x + lc.w - 10.0, cy, &font(W::Regular, 11.0), white(0.5));
-            // Claude has two windows (5 h and weekly): two 4 px bars, 2 px apart, as the artifact's .bars
-            let bars: &[(f32, u32)] = if name == "Claude" { &[(pct, col), (0.62, 0xa77bdb)] } else { &[(pct, col)] };
-            let top = cy - (bars.len() as f32 * 6.0 - 2.0) / 2.0;
-            for (i, (p, c)) in bars.iter().enumerate() {
+            // the artifact's colors: Claude's weekly bar a darker purple, any other second bar dimmed
+            let (col, col2) = match l.id.as_str() { "claude" => (0xd4a3ff, 0xa77bdb), "codex" => (0x5fd4a8, 0x3f9c7a), "antigravity" => (0x7aa7ff, 0x5577bb), _ => (0xcfcfcf, 0x8f8f8f) };
+            text(cv, &l.name, lc.x + 10.0, cy, &font(W::Regular, 12.0), white(1.0), 50.0);
+            let sw = text_right(cv, &crate::limits::short(l), lc.x + lc.w - 10.0, cy, &font(W::Regular, 11.0), white(0.5));
+            let top = cy - (l.bars.len() as f32 * 6.0 - 2.0) / 2.0;
+            for (i, b) in l.bars.iter().enumerate() {
                 let bar = RectF { x: lc.x + 10.0 + 57.0, y: top + i as f32 * 6.0, w: (lc.w - 20.0 - 57.0 - sw - 7.0).max(10.0), h: 4.0 };
                 rrect(cv, bar, 2.0, white(0.12));
-                rrect(cv, RectF { w: bar.w * p, ..bar }, 2.0, rgba(*c, 1.0));
+                rrect(cv, RectF { w: bar.w * b.pct as f32 / 100.0, ..bar }, 2.0, rgba(if i == 0 { col } else { col2 }, 1.0));
             }
             y += 20.0;
         }
