@@ -59,7 +59,7 @@ pub struct Hooks {
     pub closed: Box<dyn Fn()>,
     /// A request to kaito-core / kaito-agents (agents, projects and keys saves, removals and lists).
     pub core: Box<dyn Fn(&str, serde_json::Value)>,
-    /// Settings page: (key, value) -> applied and saved, or text for the toast. Keys: startup, ics, longPress, edge, game.
+    /// Settings page: (key, value) -> applied and saved, or text for the toast. Keys: startup, ics, github, longPress, edge, game.
     pub setting: Box<dyn Fn(&str, serde_json::Value) -> Result<(), String>>,
     /// Controls page tools: screenshot, record, colour, bt-settings. Err = text for the toast.
     pub tool: Box<dyn Fn(&str) -> Result<(), String>>,
@@ -265,6 +265,7 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
     win.set_focus_note(note.into());
     let prefs = crate::settings_local::path();
     win.set_s_startup(crate::system::startup::enabled());
+    win.set_s_github(crate::settings_local::github(&prefs).unwrap_or_default().into());
     win.set_s_press(match crate::settings_local::long_press(&prefs) { None => 2, Some(ms) if ms >= 800 => 1, _ => 0 });
     win.set_s_edge(crate::settings_local::edge(&prefs).and_then(|e| crate::settings_local::EDGES.iter().position(|(x, _)| *x == e)).unwrap_or(0) as i32);
     win.set_s_game(i32::from(crate::settings_local::game(&prefs) == crate::notch::GameMode::Stats));
@@ -443,6 +444,7 @@ fn wire(win: &MenuWindow) {
         if let Some(w) = weak.upgrade() {
             match r {
                 Err(e) => w.set_toast(e.into()),
+                Ok(()) if key == "github" => w.set_toast(if val.trim().is_empty() { "GitHub is off" } else { "Watching it: see the GitHub tab on the notch" }.into()),
                 Ok(()) if key == "ics" => w.set_toast("Adding the calendar…".into()),
                 Ok(()) => {}
             }

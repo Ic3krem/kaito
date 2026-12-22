@@ -752,6 +752,7 @@ fn chat_states_paint_with_their_buttons() {
             let mut i = live_ai();
             i.clock = "10:42 AM".into();
             i.set_events(&json!([]), 0);
+            i.git.repo = Some("o/kaito".into()); // the most tabs there can be
             i.tell();
             i.thread.project = "Kaito".into();
             if state != "empty" { ask(&mut i, "Does the notch close by itself while it writes, and can you add a test for it?"); run(&mut i, "chat.user", json!({"text":"Does the notch close by itself while it writes, and can you add a test for it?"})); }
@@ -792,6 +793,80 @@ fn chat_states_paint_with_their_buttons() {
                 let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../out/shots");
                 std::fs::create_dir_all(&out).unwrap();
                 std::fs::write(out.join(format!("chat-{en}-{state}.png")), img.encode(None, skia_safe::EncodedImageFormat::PNG, None).unwrap().as_bytes()).unwrap();
+            }
+        }
+    }
+}
+
+fn github(news: &[&str]) -> kaito_notch::github::Update {
+    let it = |id: &str, kind: &str, n: u32, state: &str, text: &str, at: &str| json!({"id":id,"kind":kind,"n":n,"state":state,"text":text,"who":"mika-dev","url":format!("https://github.com/o/kaito/{n}"),"at":at,"created":at});
+    kaito_notch::github::Update { repo: Some("o/kaito".into()), error: None, news: news.iter().map(|s| s.to_string()).collect(), snap: Some(json!({
+        "repo":"o/kaito","stars":12,"forks":1,"prs":1,"issues":1,"downloads":48,"latest":{"tag":"v2.0.0","at":"2026-12-17T16:48:58Z","downloads":31,"url":"https://github.com/o/kaito/releases/tag/v2.0.0"},
+        "items":[it("i4","pr",4,"open","Chat inside the notch","2026-12-22T20:46:28Z"), it("c9","comment",5,"","Same on my laptop with two screens","2026-12-22T10:00:00Z"), it("i5","issue",5,"open","Notch is behind the taskbar on a second screen","2026-12-21T10:00:00Z"),
+            it("i3","pr",3,"merged","Kaito 2.0: installer, brain, Agents page, Calendar tab, real limits","2026-12-18T10:00:00Z"), it("i2","issue",2,"closed","Typo","2026-12-12T10:00:00Z"), it("i1","issue",1,"closed","Sixth","2026-12-11T10:00:00Z")]})) }
+}
+
+#[test]
+fn github_tab_tells_news_and_opens_links() {
+    use kaito_notch::signals::Signal;
+    let mut i = live_ai();
+    assert!(!i.tabs().contains(&Tab::Github), "off until a repository is set");
+    assert!(!i.apply_signal(Signal::Github(github(&[])), 0), "nothing new, no pill");
+    assert!(i.tabs().contains(&Tab::Github));
+    assert!(i.apply_signal(Signal::Github(github(&["New issue #5: Notch", "2 new downloads"])), 0));
+    assert_eq!(i.top_line(0).text, "kaito: New issue #5: Notch · 1 more");
+    i.on_open();
+    assert_eq!(i.tab, Tab::Github, "opens on the news");
+    assert_eq!(i.click(Hit::GitRelease, 0.0, 0), Action::OpenUrl("https://github.com/o/kaito/releases/tag/v2.0.0".into()));
+    assert_eq!(i.click(Hit::GitItem(0), 0.0, 0), Action::OpenUrl("https://github.com/o/kaito/4".into()));
+    assert_eq!(i.click(Hit::GitItem(99), 0.0, 0), Action::None);
+    i.on_close();
+    i.tab = Tab::Today;
+    i.on_open();
+    assert_eq!(i.tab, Tab::Today, "seen");
+    i.tab = Tab::Github;
+    i.apply_signal(Signal::Github(Default::default()), 0);
+    assert_eq!(i.tab, Tab::Today, "turned off");
+}
+
+/// Every edge, with KAITO_SHOTS also out/shots/github-*.png.
+#[test]
+fn github_pane_paints() {
+    use kaito_notch::{ink::State, notch::{Notch, Screen}, signals::Signal};
+    for (edge, name) in [(Edge::Top, "top"), (Edge::Left, "left")] {
+        for state in ["full", "error", "loading"] {
+            let mut i = live_ai();
+            i.clock = "10:42 AM".into();
+            i.set_events(&json!([]), 0);
+            let mut u = github(&[]);
+            if state != "full" { u.snap = None; }
+            if state == "error" { u.error = Some("Not found, or not public".into()); }
+            i.apply_signal(Signal::Github(u), 0);
+            i.click(Hit::Tab(Tab::Github), 0.0, 0);
+            let mut t = 1_000;
+            let mut n = Notch::new(Screen { w: 1280.0, h: 800.0, taskbar: 40.0 }, t);
+            if edge != Edge::Top { n.move_to(edge, t); for _ in 0..900 { t += 16; n.tick(t, 0.016); } }
+            n.set(State::Open, t);
+            let (w, h) = i.measure(n.edge());
+            n.set_content_size(w, h);
+            for _ in 0..900 { t += 16; if !n.tick(t, 0.016) { break; } }
+            i.animate(Show { pill: false, open: true, bump: false }, 1.0, true);
+            let g = n.island_geo();
+            let mut s = skia_safe::surfaces::raster_n32_premul((1280, 800)).unwrap();
+            n.paint_ink(s.canvas(), 0.0);
+            i.paint(s.canvas(), g, n.edge(), n.open_h(), n.pill_w(), EyePose::default(), t);
+            let mut found = std::collections::HashSet::new();
+            for y in (g.y as i32..(g.y + g.h) as i32).step_by(3) { for x in (g.x as i32..(g.x + g.w) as i32).step_by(3) {
+                if let Some(h) = i.hit(x as f32, y as f32) { found.insert(format!("{h:?}")); }
+            } }
+            for (want, on) in [("GitRepo", true), ("GitRelease", state == "full"), ("GitItem(4)", state == "full"), ("GitItem(5)", false), ("Gear", true), ("Send", true)] {
+                assert_eq!(found.contains(want), on, "{want} {state} {name}: {found:?}");
+            }
+            if std::env::var_os("KAITO_SHOTS").is_some() {
+                let img = s.image_snapshot_with_bounds(skia_safe::IRect::from_xywh(g.x as i32, g.y as i32, g.w as i32, g.h as i32)).unwrap();
+                let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../out/shots");
+                std::fs::create_dir_all(&out).unwrap();
+                std::fs::write(out.join(format!("github-{name}-{state}.png")), img.encode(None, skia_safe::EncodedImageFormat::PNG, None).unwrap().as_bytes()).unwrap();
             }
         }
     }

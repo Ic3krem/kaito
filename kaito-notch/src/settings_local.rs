@@ -32,6 +32,8 @@ pub const EDGES: [(crate::ink::Edge, &str); 4] =
 pub fn long_press(p: &Path) -> Option<u64> {
     match get(p, "longPress").and_then(|v| v.as_u64()) { Some(0) => None, Some(ms) => Some(ms), None => Some(500) }
 }
+/// The watched GitHub repository, "owner/name"; None = off.
+pub fn github(p: &Path) -> Option<String> { crate::github::parse_repo(get(p, "github")?.as_str()?).ok()? }
 pub fn edge(p: &Path) -> Option<crate::ink::Edge> {
     let v = get(p, "edge")?;
     EDGES.iter().find(|(_, id)| v.as_str() == Some(id)).map(|(e, _)| *e)

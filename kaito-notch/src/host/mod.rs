@@ -59,6 +59,7 @@ struct App {
     core: Option<CoreHandle>,
     signals: Option<SignalsHandle>,
     lyrics: Option<lyrics::LyricsHandle>,
+    github: Option<crate::github::Watch>,
     sampler: crate::system::Sampler,
     /// The edge last written to notch.json; a landed drag to another edge is saved.
     saved_edge: crate::ink::Edge,
@@ -388,6 +389,12 @@ pub fn run(on_event: Box<dyn FnMut(Event)>, dev: bool) -> windows::core::Result<
                     update(|_, i, _| { i.core_out.push(("calendar.addIcs".into(), serde_json::json!({ "url": url }))); String::new() });
                     Ok(())
                 }
+                "github" => {
+                    let repo = crate::github::parse_repo(v.as_str().unwrap_or(""))?;
+                    save(serde_json::json!(repo))?;
+                    with(|a| if let Some(g) = &a.github { g.set(repo); });
+                    Ok(())
+                }
                 "longPress" => { let ms = v.as_u64(); update(|n, _, _| { n.long_press = ms.filter(|m| *m > 0); String::new() }); save(v) }
                 "edge" => {
                     let e = settings_local::EDGES.iter().find(|(_, id)| v.as_str() == Some(id)).map(|(e, _)| *e).ok_or("Unknown edge")?;
@@ -430,7 +437,14 @@ fn start_signals() {
         SIGNALS.lock().unwrap().push_back(Signal::Lyrics(key, l));
         unsafe { let _ = PostMessageW(Some(HWND(hwnd as *mut _)), WM_SIGNALS, WPARAM(0), LPARAM(0)); }
     });
+    let g = crate::github::start(move |u| {
+        SIGNALS.lock().unwrap().push_back(Signal::Github(u));
+        unsafe { let _ = PostMessageW(Some(HWND(hwnd as *mut _)), WM_SIGNALS, WPARAM(0), LPARAM(0)); }
+    });
     with(|a| {
+        a.island.git.repo = settings_local::github(&settings_local::path());
+        g.set(a.island.git.repo.clone());
+        a.github = Some(g);
         a.island.lyrics_pref = settings_local::lyrics(&settings_local::path());
         a.signals = Some(h);
         a.lyrics = Some(l);
@@ -598,7 +612,7 @@ fn create_windows(on_event: Box<dyn FnMut(Event)>) -> windows::core::Result<()> 
         APP.with(|a| *a.borrow_mut() = Some(App {
             notch, island: isl, display, win: Layered::new(island), blob: Layered::new(blob), start, last_frame: start,
             frame_on: false, tracking: false, pressed: None, cursor_last: App::cursor_px(), moved_at: 0, pose: EyePose::default(),
-            was_open: false, on_event, core: None, signals: None, lyrics: None, sampler: Default::default(), saved_edge, ics_pending: false, menu_writes: Default::default(), chat_reqs: Default::default(),
+            was_open: false, on_event, core: None, signals: None, lyrics: None, github: None, sampler: Default::default(), saved_edge, ics_pending: false, menu_writes: Default::default(), chat_reqs: Default::default(),
         }));
         SetTimer(Some(island), TIMER_GAME, 2000, None);
         drop::register(island);

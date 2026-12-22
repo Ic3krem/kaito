@@ -53,6 +53,8 @@ pub enum Signal {
     Battery(Option<Power>),
     /// From the lyrics worker: (song key, lyrics or None when LRCLIB has none).
     Lyrics(String, Option<crate::lyrics::Lyrics>),
+    /// From the GitHub watcher.
+    Github(crate::github::Update),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
