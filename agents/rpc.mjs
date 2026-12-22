@@ -1,10 +1,44 @@
 // Requests relayed by kaito-core from the notch / chat window. Returns the reply body or throws RpcError(code).
 import fs from 'node:fs';
-import { RpcError } from './store.mjs';
+import { RpcError, CLASSES } from './store.mjs';
 
 export { RpcError };
 
 const folderOk = p => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
+
+// ---- the notch's chat: it shows the tail of the last-used chat and asks without picking a project first
+const TAIL = 12, SHORT = 4000; // messages and characters the notch gets; the chat window has the rest
+
+function tail(events) {
+  return events.filter(e => ['user', 'assistant', 'error', 'step'].includes(e.kind)).slice(-TAIL).map(e => ({
+    kind: e.kind, text: e.kind === 'step' ? '' : String(e.text ?? '').slice(0, SHORT),
+    ...(e.error ? { error: e.error } : {}),
+    ...(e.kind === 'step' ? { stepId: e.stepId, agent: e.agent, status: e.status, files: (e.files ?? []).slice(0, 50) } : {}),
+  }));
+}
+
+function latest({ store, orchestrator }) {
+  const chat = store.chats.latest();
+  if (!chat) return { chatId: null, project: '', events: [], runId: null };
+  return {
+    chatId: chat.id, project: store.projects.get(chat.projectId).name, events: tail(store.chats.read(chat.id)),
+    runId: orchestrator.running().find(r => r.chatId === chat.id)?.runId ?? null,
+  };
+}
+
+/** Send from the notch: to `chatId`, else the last-used chat. `fresh` starts a new chat in that chat's project. */
+async function ask({ chatId, text, fresh }, { store, orchestrator }) {
+  if (typeof text !== 'string' || !text.trim()) throw new RpcError('bad_request', 'empty message');
+  const from = chatId ? store.chats.meta(chatId) : store.chats.latest();
+  let projectId = from?.projectId;
+  if (!projectId) {
+    // first message ever: use the first project, or make one that asks before every kind of step
+    const project = store.projects.list().find(p => folderOk(p.folder)) ?? store.projects.save({ name: 'General', mode: 'approvals', approve: CLASSES });
+    projectId = project.id;
+  }
+  const id = from && !fresh ? from.id : store.chats.create(projectId);
+  return { chatId: id, project: store.projects.get(projectId).name, ...await orchestrator.send(id, text) };
+}
 
 export async function handle(type, data = {}, { store, approvals, orchestrator }) {
   switch (type) {
@@ -23,6 +57,8 @@ export async function handle(type, data = {}, { store, approvals, orchestrator }
       const reason = !project ? 'project_missing' : !folderOk(project.folder) ? 'folder_missing' : null;
       return { chat, project: project ?? null, events: store.chats.read(data.chatId), readonly: !!reason, ...(reason ? { reason } : {}) };
     }
+    case 'chat.latest': return latest({ store, orchestrator });
+    case 'chat.ask': return await ask(data, { store, orchestrator });
     case 'chat.send': return await orchestrator.send(data.chatId, data.text);
     case 'chat.cancel': orchestrator.cancel(data.chatId); return {};
     case 'chat.setBrain': return { brain: orchestrator.setBrain(data.chatId, data.brain) };

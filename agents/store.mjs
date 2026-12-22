@@ -150,6 +150,14 @@ export function openStore(dir, brain = null) {
         .filter(m => m?.projectId === projectId)
         .sort((a, b) => b.created - a.created);
     },
+    /** The chat used last (its file changes with every event) whose project is still there; null when there is none. */
+    latest() {
+      const usable = new Map(projects.list().filter(p => isDir(p.folder)).map(p => [p.id, p]));
+      return fs.readdirSync(chatsDir).filter(f => f.endsWith('.jsonl'))
+        .map(f => { try { return { ...chats.meta(f.slice(0, -6)), used: fs.statSync(path.join(chatsDir, f)).mtimeMs }; } catch { return null; } })
+        .filter(m => usable.has(m?.projectId))
+        .sort((a, b) => b.used - a.used || b.created - a.created)[0] ?? null;
+    },
     create(projectId) {
       projects.get(projectId);
       const id = newId();

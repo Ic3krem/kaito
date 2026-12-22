@@ -9,7 +9,7 @@ pub mod screen;
 use crate::ink::{Edge, State};
 use crate::notch::{Event, GameMode, Key, Notch, RectF};
 use crate::ui::eyes::{look, EyePose};
-use crate::ui::island::{Action, Hit, InputId, Island, Show};
+use crate::ui::island::{Action, ChatOpen, Hit, InputId, Island, Show, Tab};
 use layered::Layered;
 use screen::Display;
 use crate::core_client::{self, CoreHandle, CoreMsg};
@@ -66,6 +66,8 @@ struct App {
     ics_pending: bool,
     /// Ids of saves and removals sent from the menu; a refusal of one becomes a menu toast.
     menu_writes: std::collections::HashSet<String>,
+    /// chat.* requests waiting for their reply (id → kind).
+    chat_reqs: std::collections::HashMap<String, String>,
 }
 
 thread_local! {
@@ -158,23 +160,24 @@ impl App {
             if let Err(e) = settings_local::set(&settings_local::path(), "edge", serde_json::json!(id)) { eprintln!("notch.json: {e}"); }
         }
         for e in self.notch.take_events() {
-            if e == Event::FocusTellKaito { self.island.focus = Some(InputId::Ask); }
+            if e == Event::FocusTellKaito { self.island.tell(); self.relayout(); }
             if e == Event::OpenMenu { self.open_menu(); }
             (self.on_event)(e);
         }
         let open = self.notch.state() == State::Open;
         if open && !self.was_open { self.island.on_open(); self.island.request_calendar(crate::calendar::wall_ms()); self.island.clock = clock(); self.relayout(); }
-        if !open && self.was_open { self.island.focus = None; self.island.add_open = false; }
+        if !open && self.was_open { self.island.on_close(); }
         self.was_open = open;
         if let Some(c) = &self.core {
             for (kind, data) in self.island.core_out.drain(..) {
                 let id = c.request(&kind, data);
                 if kind.ends_with(".save") || kind.ends_with(".remove") || kind == "keys.set" { self.menu_writes.insert(id); }
+                else if kind.starts_with("chat.") { self.chat_reqs.insert(id, kind); }
             }
         }
-        if let Some(ask) = self.island.chat_out.take() {
+        if let Some(o) = self.island.chat_out.take() {
             // outside this borrow of the app: creating the window sends messages that can reach the island
-            slint::Timer::single_shot(std::time::Duration::ZERO, move || open_chat(&ask));
+            slint::Timer::single_shot(std::time::Duration::ZERO, move || open_chat(&o));
         }
         self.notch.input_focused = self.island.focus.is_some();
         let (hwnd, now, show) = (self.hwnd(), self.now(), self.show());
@@ -264,7 +267,7 @@ impl App {
             Action::Relayout => self.relayout(),
             Action::OpenMenu => { self.open_menu(); (self.on_event)(Event::OpenMenu) }
             Action::OpenMenuPage(id) => { crate::menu::ui::set_page(id); self.open_menu(); (self.on_event)(Event::OpenMenu) }
-            Action::Focus(_) => unsafe { let _ = SetForegroundWindow(self.hwnd()); },
+            Action::Focus(_) => { self.relayout(); unsafe { let _ = SetForegroundWindow(self.hwnd()); } }
             Action::OpenUrl(u) => {
                 // only web links from calendar data are opened
                 if u.starts_with("https://") {
@@ -282,9 +285,14 @@ impl App {
         let shift = unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0;
         let hwnd = self.hwnd();
         let now = self.now();
+        let chat = self.island.tab == Tab::Chat;
         let t = self.island.input_mut(id);
         match vk {
-            VK_ESCAPE => { self.island.focus = None; self.island.add_open = false; return true; }
+            VK_ESCAPE if id == InputId::AddTask => { self.island.focus = None; self.island.add_open = false; return true; }
+            VK_ESCAPE => { self.island.focus = None; return false; } // closes the island; the text stays
+            VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT if chat => {
+                self.island.thread.scroll_by(match vk { VK_UP => 34.0, VK_DOWN => -34.0, VK_PRIOR => 150.0, _ => -150.0 });
+            }
             VK_RETURN => { self.island.submit(id, now); self.relayout(); }
             VK_BACK => t.backspace(),
             VK_DELETE => t.delete(),
@@ -344,7 +352,7 @@ pub fn run(on_event: Box<dyn FnMut(Event)>, dev: bool) -> windows::core::Result<
         set_output: Box::new(|idx| { update(|_, i, _| { i.set_output(idx); String::new() }); }),
         refresh_limits: Box::new(|id| { update(|_, i, _| { i.refresh_limits(id.as_deref()); String::new() }); }),
         core: Box::new(|kind, data| { let kind = kind.to_string(); update(move |_, i, _| { i.core_out.push((kind, data)); String::new() }); }),
-        chat: Box::new(|text| { update(|_, i, _| { i.chat_out = Some(text); String::new() }); }),
+        chat: Box::new(|text| { update(|_, i, _| { i.chat_out = Some(ChatOpen { ask: text, chat: None }); String::new() }); }),
         decide: Box::new(|ok| { update(|_, i, now| { i.click(if ok { Hit::Allow } else { Hit::Deny }, 0.0, now); String::new() }); }),
         closed: Box::new(|| {}),
         tool: Box::new(|id| {
@@ -467,13 +475,18 @@ impl App {
             match &m {
                 CoreMsg::Online(on) => {
                     self.island.live = Some(*on);
-                    if !on { self.island.core_out.clear(); }
+                    if !on { self.island.core_out.clear(); self.chat_reqs.clear(); self.island.thread.lost(); }
                     self.island.request_calendar(crate::calendar::wall_ms());
                     if *on {
                         self.island.core_out.push(("ai.limits".into(), serde_json::json!({})));
                         // ai_off replies while AI is off: harmless; agents.online repeats these once kaito-agents is up
-                        for kind in ["approval.list", "agents.list", "projects.list", "keys.status"] { self.island.core_out.push((kind.into(), serde_json::json!({}))); }
+                        for kind in ["approval.list", "agents.list", "projects.list", "keys.status", "chat.latest"] { self.island.core_out.push((kind.into(), serde_json::json!({}))); }
                     }
+                }
+                // first: a chat reply's fields must not be read as calendar events or lists
+                CoreMsg::Reply { ok, body, id } if self.chat_reqs.contains_key(id) => {
+                    let kind = self.chat_reqs.remove(id).unwrap_or_default();
+                    self.island.chat_reply(&kind, *ok, body);
                 }
                 CoreMsg::Reply { ok: true, body, id } => {
                     self.menu_writes.remove(id);
@@ -504,7 +517,10 @@ impl App {
                     }
                 }
                 CoreMsg::Event { name, data } => match name.as_str() {
-                    "agents.online" => for kind in ["approval.list", "agents.list", "projects.list"] { self.island.core_out.push((kind.into(), serde_json::json!({}))); },
+                    "agents.online" => {
+                        self.island.thread.restarted();
+                        for kind in ["approval.list", "agents.list", "projects.list", "chat.latest"] { self.island.core_out.push((kind.into(), serde_json::json!({}))); }
+                    }
                     "keys.changed" => if let Some(k) = data.get("keys") { self.island.keys = k.clone(); },
                     "tasks.changed" => self.island.core_out.push(("tasks.list".into(), serde_json::json!({}))),
                     "calendar.changed" => self.island.request_calendar(crate::calendar::wall_ms()),
@@ -518,8 +534,9 @@ impl App {
                     },
                     "approval.request" => if self.island.apply_approval(data) { let now = self.now(); self.notch.wake(now); },
                     "approval.cleared" => if let Some(id) = data.get("id").and_then(|v| v.as_str()) { self.island.clear_approval(id) },
-                    "chat.step" => self.island.apply_step(data),
-                    "chat.done" => { let now = self.now(); if self.island.apply_done(data, now) { self.notch.wake(now); } }
+                    "chat.user" | "chat.delta" | "chat.assistant" | "chat.error" => self.island.chat_event(name, data),
+                    "chat.step" => { self.island.apply_step(data); self.island.chat_event(name, data); }
+                    "chat.done" => { self.island.chat_event(name, data); let now = self.now(); if self.island.apply_done(data, now) { self.notch.wake(now); } }
                     _ => {}
                 },
             }
@@ -531,9 +548,9 @@ impl App {
 }
 
 /// Change the notch from outside the window procedure (the dev panel), then lay out, redraw and re-arm timers.
-fn open_chat(ask: &str) {
+fn open_chat(o: &ChatOpen) {
     let r = match core_client::read_core_json(&core_client::default_core_json()) {
-        Some(core) => crate::chat::open(&core, Some(ask)),
+        Some(core) => crate::chat::open(&core, &o.ask, o.chat.as_deref()),
         None => Err("Kaito core is not running".into()),
     };
     if let Err(e) = r { update(|_, i, now| { i.toast(crate::ui::island::TopKind::Low, &format!("Chat: {e}"), 4000, None, now); String::new() }); }
@@ -581,7 +598,7 @@ fn create_windows(on_event: Box<dyn FnMut(Event)>) -> windows::core::Result<()> 
         APP.with(|a| *a.borrow_mut() = Some(App {
             notch, island: isl, display, win: Layered::new(island), blob: Layered::new(blob), start, last_frame: start,
             frame_on: false, tracking: false, pressed: None, cursor_last: App::cursor_px(), moved_at: 0, pose: EyePose::default(),
-            was_open: false, on_event, core: None, signals: None, lyrics: None, sampler: Default::default(), saved_edge, ics_pending: false, menu_writes: Default::default(),
+            was_open: false, on_event, core: None, signals: None, lyrics: None, sampler: Default::default(), saved_edge, ics_pending: false, menu_writes: Default::default(), chat_reqs: Default::default(),
         }));
         SetTimer(Some(island), TIMER_GAME, 2000, None);
         drop::register(island);
@@ -629,10 +646,19 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
                 unsafe { let _ = TrackMouseEvent(&mut t); }
                 a.notch.hover(true, now);
             }
-            let cur = if a.control_at(x, y).is_some() { IDC_HAND } else { IDC_ARROW };
+            let cur = match a.control_at(x, y) { None | Some(Hit::Thread) => IDC_ARROW, Some(Hit::Input(_)) => IDC_IBEAM, _ => IDC_HAND };
             unsafe { if let Ok(c) = LoadCursorW(None, cur) { SetCursor(Some(c)); } }
             a.notch.pointer_move(x, y, now);
             a.schedule();
+        }),
+        WM_MOUSEWHEEL => with(|a| {
+            if a.notch.state() != State::Open || a.island.tab != Tab::Chat { return; }
+            let (x, y) = a.cursor();
+            let now = a.now();
+            a.notch.pointer_move(x, y, now); // reading is using: it does not idle shut
+            a.island.thread.scroll_by((wp.0 >> 16) as u16 as i16 as f32 / 120.0 * 51.0);
+            a.schedule();
+            a.redraw();
         }),
         WM_SETCURSOR => Some(()),
         WM_MOUSELEAVE => with(|a| {
@@ -721,11 +747,13 @@ extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRES
             }
         }),
         WM_HOTKEY if wp.0 as i32 == HOTKEY_TELL => with(|a| {
-            let before = a.notch.state();
             let now = a.now();
-            a.notch.key(Key::CtrlAltK, now);
-            a.focus_if_open(before);
+            // a second press puts it away again
+            let typing = a.notch.state() == State::Open && a.island.focus == Some(InputId::Ask);
+            a.notch.key(if typing { Key::Esc } else { Key::CtrlAltK }, now);
+            if a.notch.state() == State::Open { unsafe { let _ = SetForegroundWindow(hwnd); } } // also when it was open already
             a.schedule();
+            a.redraw();
         }),
         WM_TIMER => with(|a| match wp.0 {
             TIMER_FRAME => a.frame(),

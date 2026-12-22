@@ -25,9 +25,14 @@ Settings → *Start at sign-in* adds Kaito to your startup apps.
 
 Off by default. With *AI agents* off, Kaito starts no Node process, no browser view and makes no model calls.
 
-Switch it on in the menu, then on the **Agents** page add a **project**: give it a name and Kaito makes its folder
+Switch it on in the menu, press Ctrl+Alt+K and type: the answer appears right in the notch, on its **Chat** tab. The
+button beside the box stops a run, *New* starts another chat, Esc or Ctrl+Alt+K again puts the notch away (the run
+goes on and the pill shows the answer), and *Full chat* opens the same chat in a window with full formatting and every
+step's output. Your first message makes a project called *General* that asks you before every change.
+
+To work on something of your own, on the **Agents** page add a **project**: give it a name and Kaito makes its folder
 in the brain (or pick a folder you already have). If you like, edit the **team**. Three come ready: Planner (Claude, read-only), Coder (Codex) and Reviewer (Claude, read-only).
-Open the chat from the notch (*Tell Kaito*, Ctrl+Alt+K, or *Open chat* on the Agents tab) or the Agents page. A
+The notch continues the chat you used last. A
 **brain** model reads your message, answers or hands steps to agents (`@coder` asks for one by name), and you watch
 each step in the chat; the notch shows what is running.
 

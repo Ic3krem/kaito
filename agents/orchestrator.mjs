@@ -155,7 +155,7 @@ export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw
       const project = store.projects.get(meta.projectId);
       if (!fs.existsSync(project.folder)) throw new RpcError('folder_missing');
       const job = { chatId, runId: newId(), text, project, ac: new AbortController() };
-      store.chats.append(chatId, { kind: 'user', chatId, runId: job.runId, text });
+      emit('chat.user', { chatId, runId: job.runId, text }); // logged, and the notch and chat window both show it
       const q = queues.get(project.id) ?? { active: null, waiting: [] };
       queues.set(project.id, q);
       const queued = !!q.active || q.waiting.length > 0;

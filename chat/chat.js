@@ -14,7 +14,7 @@ const ERRORS = {
   folder_missing: 'The project folder is missing.', project_missing: 'This chat\'s project was removed.',
 };
 
-let ws, seq = 0, agents = [], projects = [], chatId = null, running = false, readonly = false, pick = 0;
+let ws, seq = 0, agents = [], projects = [], chatId = null, running = false, readonly = false, pick = 0, sent = null;
 const pending = new Map();
 const live = { text: '', el: null }; // the streaming brain answer of the current run
 
@@ -58,16 +58,34 @@ async function load() {
   if (!projects.length) { status('No projects yet. Add one in the Kaito menu (Agents → Projects).'); setRunning(false); return; }
   const last = localStorage.getItem('project');
   sel.value = projects.some(p => p.id === last) ? last : projects[0].id;
-  await openProject(sel.value);
+  const want = hash.get('chat'); // the chat the notch was showing
+  if (!want || !await showChat(want)) await openProject(sel.value);
   const ask = hash.get('ask');
   if (ask) { history.replaceState(null, '', location.pathname + '#port=' + hash.get('port') + '&token=' + hash.get('token')); hash.delete('ask'); $('text').value = ask; send(); }
 }
 
-async function openProject(id) {
+function setProject(id) {
   localStorage.setItem('project', id);
   const p = projects.find(x => x.id === id);
-  $('mode').textContent = p.mode === 'autonomous' ? 'Autonomous — not confined' : 'Approvals';
+  $('project').value = id;
+  $('mode').textContent = { readonly: 'Look only', autonomous: 'Go ahead — not confined' }[p.mode] ?? 'Ask me first';
   $('mode').className = p.mode;
+}
+
+/** Show one chat by id (from the notch). False when it or its project is gone. */
+async function showChat(id) {
+  try {
+    const { chat } = await call('chat.open', { chatId: id });
+    if (!projects.some(p => p.id === chat.projectId)) return false;
+    setProject(chat.projectId);
+    chatId = id;
+    await openChat();
+    return true;
+  } catch { return false; }
+}
+
+async function openProject(id) {
+  setProject(id);
   const { chats } = await call('chat.list', { projectId: id });
   chatId = chats[0]?.id ?? (await call('chat.create', { projectId: id })).chatId;
   await openChat();
@@ -107,6 +125,9 @@ function onEvent(name, d) {
   if (name.startsWith('approval.')) return approvals(name, d);
   if (d.chatId !== chatId) return;
   switch (name) {
+    case 'chat.user': // ours is on screen already; one typed in the notch is not
+      if (sent === d.text) sent = null; else { append(renderMessage({ kind: 'user', text: d.text })); setRunning(true); }
+      break;
     case 'chat.delta':
       if (!live.el) { live.text = ''; append('<div class="msg kaito live"></div>'); live.el = $('log').lastElementChild; }
       live.text += d.text; live.el.innerHTML = markdown(live.text); scroll();
@@ -145,7 +166,8 @@ async function send() {
   $('text').value = ''; hideMentions();
   append(renderMessage({ kind: 'user', text }));
   setRunning(true); scroll(true);
-  try { await call('chat.send', { chatId, text }); } catch (e) { append(renderMessage({ kind: 'error', error: why(e) })); setRunning(false); }
+  sent = text;
+  try { await call('chat.send', { chatId, text }); } catch (e) { sent = null; append(renderMessage({ kind: 'error', error: why(e) })); setRunning(false); }
 }
 
 // @ autocomplete
@@ -184,8 +206,11 @@ $('text').onkeydown = e => {
   else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
 };
 
-// Tell Kaito while the window is open: kaito.exe posts the text here (src/chat/mod.rs)
-window.chrome?.webview?.addEventListener('message', e => { if (typeof e.data === 'string' && e.data.trim()) { $('text').value = e.data; send(); } });
+// While the window is open kaito.exe posts here (src/chat/mod.rs): text to send, or {chat} to show
+window.chrome?.webview?.addEventListener('message', e => {
+  if (e.data?.chat) return void showChat(e.data.chat);
+  if (typeof e.data === 'string' && e.data.trim()) { $('text').value = e.data; send(); }
+});
 
 setRunning(false);
 connect();
