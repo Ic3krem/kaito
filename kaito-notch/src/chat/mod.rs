@@ -34,10 +34,11 @@ thread_local! { static CHAT: RefCell<Option<Chat>> = const { RefCell::new(None) 
 pub fn is_open() -> bool { CHAT.with(|c| c.borrow().is_some()) }
 
 /// The page URL. The token rides in the hash, which never leaves the WebView (not sent in any request).
-pub fn url(core: &CoreInfo, ask: Option<&str>) -> String {
+pub fn url(core: &CoreInfo, ask: &str, chat: Option<&str>) -> String {
     let enc = |s: &str| s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>();
     let mut u = format!("https://{HOST}/index.html#port={}&token={}", core.port, enc(&core.token));
-    if let Some(a) = ask.filter(|a| !a.trim().is_empty()) { u += &format!("&ask={}", enc(a)); }
+    if !ask.trim().is_empty() { u += &format!("&ask={}", enc(ask)); }
+    if let Some(c) = chat { u += &format!("&chat={}", enc(c)); }
     u
 }
 
@@ -51,15 +52,16 @@ fn folder() -> Option<PathBuf> {
     std::iter::once(exe).chain(dev).find(|p| p.join("index.html").is_file())
 }
 
-/// Opens the window, or brings it forward (and hands it `ask`) when it is already open.
-pub fn open(core: &CoreInfo, ask: Option<&str>) -> Result<(), String> {
+/// Opens the window, or brings it forward when it is already open. `ask` is sent as a message; `chat` is shown.
+pub fn open(core: &CoreInfo, ask: &str, chat: Option<&str>) -> Result<(), String> {
     if let Some((hwnd, ctl)) = CHAT.with(|c| c.borrow().as_ref().map(|c| (c.hwnd, c.controller.clone()))) {
         unsafe {
             let _ = ShowWindow(hwnd, SW_RESTORE);
             let _ = SetForegroundWindow(hwnd);
-            if let (Some(ctl), Some(a)) = (ctl, ask.filter(|a| !a.trim().is_empty())) {
-                // chat.js listens for this and sends it as a message
-                if let Ok(wv) = ctl.CoreWebView2() { let _ = wv.PostWebMessageAsString(&HSTRING::from(a)); }
+            // chat.js listens for these: text to send, {chat} to show
+            if let Some(Ok(wv)) = ctl.map(|c| c.CoreWebView2()) {
+                if let Some(c) = chat { let _ = wv.PostWebMessageAsJson(&HSTRING::from(serde_json::json!({ "chat": c }).to_string())); }
+                if !ask.trim().is_empty() { let _ = wv.PostWebMessageAsString(&HSTRING::from(ask)); }
             }
         }
         return Ok(());
@@ -67,7 +69,7 @@ pub fn open(core: &CoreInfo, ask: Option<&str>) -> Result<(), String> {
     let dir = folder().ok_or("chat files missing")?;
     let hwnd = create_window().map_err(|e| e.to_string())?;
     CHAT.with(|c| *c.borrow_mut() = Some(Chat { hwnd, controller: None }));
-    let url = url(core, ask);
+    let url = url(core, ask, chat);
     let data = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Kaito").join("WebView2");
     let started = unsafe {
         CreateCoreWebView2EnvironmentWithOptions(
@@ -185,9 +187,10 @@ mod tests {
     #[test]
     fn url_carries_port_token_and_encoded_ask() {
         let c = CoreInfo { port: 51234, token: "ab_-9".into(), pid: 1 };
-        assert_eq!(url(&c, None), "https://kaito-chat.example/index.html#port=51234&token=ab_-9");
-        assert_eq!(url(&c, Some("fix #2 & <ship> ü")), "https://kaito-chat.example/index.html#port=51234&token=ab_-9&ask=fix%20%232%20%26%20%3Cship%3E%20%C3%BC");
-        assert_eq!(url(&c, Some("  ")), url(&c, None));
+        assert_eq!(url(&c, "", None), "https://kaito-chat.example/index.html#port=51234&token=ab_-9");
+        assert_eq!(url(&c, "", Some("c1")), "https://kaito-chat.example/index.html#port=51234&token=ab_-9&chat=c1");
+        assert_eq!(url(&c, "fix #2 & <ship> ü", None), "https://kaito-chat.example/index.html#port=51234&token=ab_-9&ask=fix%20%232%20%26%20%3Cship%3E%20%C3%BC");
+        assert_eq!(url(&c, "  ", None), url(&c, "", None));
     }
 
     /// Opens the real window against a running core (KAITO_CHAT_LIVE = its core.json), reads the page back, closes it.
@@ -205,12 +208,12 @@ mod tests {
         };
         unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
         let core = crate::core_client::read_core_json(std::path::Path::new(&std::env::var("KAITO_CHAT_LIVE").unwrap())).expect("core.json");
-        open(&core, std::env::var("KAITO_CHAT_ASK").ok().as_deref()).unwrap();
+        open(&core, &std::env::var("KAITO_CHAT_ASK").unwrap_or_default(), std::env::var("KAITO_CHAT_ID").ok().as_deref()).unwrap();
         pump(12_000);
         let ctl = CHAT.with(|c| c.borrow().as_ref().and_then(|c| c.controller.clone())).expect("webview up");
         let out = std::rc::Rc::new(RefCell::new(None::<String>));
         let o = out.clone();
-        let js = "JSON.stringify({status: document.getElementById('status').hidden ? '' : document.getElementById('status').textContent, projects: [...document.querySelectorAll('#project option')].map(o => o.textContent), mode: document.getElementById('mode').textContent, log: document.getElementById('log').innerText.slice(0, 300), send: !document.getElementById('send').disabled})";
+        let js = "JSON.stringify({status: document.getElementById('status').hidden ? '' : document.getElementById('status').textContent, projects: [...document.querySelectorAll('#project option')].map(o => o.textContent), mode: document.getElementById('mode').textContent, log: document.getElementById('log').innerText.slice(-300), send: !document.getElementById('send').disabled})";
         unsafe {
             ctl.CoreWebView2().unwrap().ExecuteScript(&HSTRING::from(js), &webview2_com::ExecuteScriptCompletedHandler::create(Box::new(move |_, r| { *o.borrow_mut() = Some(r); Ok(()) }))).unwrap();
         }

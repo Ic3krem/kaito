@@ -7,6 +7,7 @@ use crate::calendar::{self as cal, CalEvent};
 use crate::lyrics::{self, Lyrics, Query};
 use crate::signals::{MediaCmd, MediaSession, NowPlaying, Signal};
 use super::text_input::TextInput;
+use super::thread::Thread;
 use crate::ink::{Edge, OPEN_SIDE, OPEN_WIDE};
 use crate::notch::{GameMode, RectF};
 use skia_safe::{Canvas, Paint, PaintStyle};
@@ -19,13 +20,16 @@ pub enum TopKind { None, Stats, Vol, Meet, Focus, Done, Dl, Chg, Low }
 pub struct TopLine { pub kind: TopKind, pub text: String, pub act: Option<String>, pub music: bool }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tab { Today, Calendar, Agents, Music, Approvals }
+pub enum Tab { Today, Calendar, Chat, Agents, Music }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputId { Ask, AddTask }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Hit { Tab(Tab), Gear, Chat, LyricsYes, LyricsNo, LyricsView, Pact, PPlay, PReset, TAdd, Task(usize), Join, MPrev, MPlay, MNext, Dev, Vol(RectF), Allow, Deny, Input(InputId), Send, Give(usize), Unpark(usize), Zone(Zone),
+pub enum Hit { Tab(Tab), Gear,
+    /// Chat tab: the messages, a new chat, the chat window.
+    Thread, NewChat, FullChat,
+    LyricsYes, LyricsNo, LyricsView, Pact, PPlay, PReset, TAdd, Task(usize), Join, MPrev, MPlay, MNext, Dev, Vol(RectF), Allow, Deny, Input(InputId), Send, Give(usize), Unpark(usize), Zone(Zone),
     /// Calendar tab: month arrows, a day (local day number), Day/Week, + Event, an event's Join (index into the events).
     CalPrev, CalNext, CalDay(i64), CalView, CalAdd, CalJoin(usize) }
 
@@ -51,11 +55,20 @@ const SHELF_ROW: f32 = 22.0 + 6.0;
 const CAL_PANE: f32 = 196.0;
 const CAL_GRID_W: f32 = 236.0;
 const CAL_LIST_SIDE: f32 = 132.0;
+/// Chat tab: it grows with the messages up to this height, then scrolls; a side edge is narrower, so taller.
+const CHAT_PANE: f32 = 236.0;
+const CHAT_SIDE: f32 = 320.0;
+/// Approval strip width that is not text: two 54 px buttons and the gaps.
+const APPROVAL_SIDE: f32 = 2.0 * 54.0 + 38.0;
 const DAY_MS: i64 = 86_400_000;
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WD: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const PLACE_AI: &str = "Tell Kaito what to do…   Ctrl+Alt+K";
+const PLACE_AI: &str = "Ask Kaito…   Ctrl+Alt+K";
 const PLACE_QUICK: &str = "Quick add: task, reminder or event…";
+
+/// What the chat window opens with: text to send, or the chat to show.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChatOpen { pub ask: String, pub chat: Option<String> }
 
 pub struct Island {
     pub s: State,
@@ -70,8 +83,12 @@ pub struct Island {
     pub live: Option<bool>,
     /// Requests for kaito-core (kind, data); the host sends and clears them.
     pub core_out: Vec<(String, serde_json::Value)>,
-    /// Open the chat window (with this text to send, or empty), drained by the host.
-    pub chat_out: Option<String>,
+    /// Open the chat window, drained by the host.
+    pub chat_out: Option<ChatOpen>,
+    pub thread: Thread,
+    /// The island is open; an answer that arrives while its tab is not on screen opens there next time.
+    open: bool,
+    unread: bool,
     /// kaito-agents' agents and projects lists and kaito-core's `{provider: bool}` key status, as replied (menu pages).
     pub ai_agents: serde_json::Value,
     pub projects: serde_json::Value,
@@ -117,7 +134,7 @@ impl Island {
     pub fn sample() -> Self {
         Island {
             s: State::sample(), tab: Tab::Today, ai: true, ask: TextInput::new(500), add: TextInput::new(500), add_open: false,
-            focus: None, clock: String::new(), live: None, core_out: Vec::new(), chat_out: None, ai_agents: serde_json::Value::Null, projects: serde_json::Value::Null, keys: serde_json::Value::Null, limits: Vec::new(), media_live: false, battery_live: false, np: None, sessions: Vec::new(), hot: None, cover: None, media_out: Vec::new(), lyrics_pref: None, lyrics_out: Vec::new(), pref_out: None, lyrics: None, lyrics_asked: String::new(), lyrics_view: false, sent_until: 0, cal: None, cal_view: None, cal_sel: None, cal_week_on: false, meet_skip: None, cal_err: false, runs: Vec::new(), ai_off_ask: None, fade: [0.0; 3], hits: RefCell::new(Vec::new()),
+            focus: None, clock: String::new(), live: None, core_out: Vec::new(), chat_out: None, thread: Thread::default(), open: false, unread: false, ai_agents: serde_json::Value::Null, projects: serde_json::Value::Null, keys: serde_json::Value::Null, limits: Vec::new(), media_live: false, battery_live: false, np: None, sessions: Vec::new(), hot: None, cover: None, media_out: Vec::new(), lyrics_pref: None, lyrics_out: Vec::new(), pref_out: None, lyrics: None, lyrics_asked: String::new(), lyrics_view: false, sent_until: 0, cal: None, cal_view: None, cal_sel: None, cal_week_on: false, meet_skip: None, cal_err: false, runs: Vec::new(), ai_off_ask: None, fade: [0.0; 3], hits: RefCell::new(Vec::new()),
         }
     }
 
@@ -132,26 +149,58 @@ impl Island {
             for a in &mut self.s.agents { a.busy = false; }
             self.runs.clear();
             self.ai_off_ask = None;
+            self.thread = Thread::default();
+            self.unread = false;
         }
-        if !on && matches!(self.tab, Tab::Agents | Tab::Approvals) { self.tab = Tab::Today; }
+        if !on && matches!(self.tab, Tab::Agents | Tab::Chat) { self.tab = Tab::Today; }
     }
 
     pub fn tabs(&self) -> Vec<Tab> {
-        let mut v = if self.agents() { vec![Tab::Today, Tab::Agents, Tab::Music, Tab::Approvals] } else { vec![Tab::Today, Tab::Music] };
+        let mut v = if self.agents() { vec![Tab::Today, Tab::Chat, Tab::Agents, Tab::Music] } else { vec![Tab::Today, Tab::Music] };
         if self.cal.is_some() { v.insert(1, Tab::Calendar); }
         v
     }
 
-    pub fn ask_placeholder(&self) -> &'static str { if self.agents() { PLACE_AI } else { PLACE_QUICK } }
+    pub fn ask_placeholder(&self) -> &'static str {
+        if !self.agents() { PLACE_QUICK } else if self.thread.running { "Kaito is working…" } else { PLACE_AI }
+    }
 
     /// Agents exist only once the AI layer runs them; until then Tell Kaito is Quick add.
     fn agents(&self) -> bool { self.ai && crate::AGENTS_READY }
 
     fn warn(&self) -> bool { !self.s.apps.is_empty() }
 
-    /// set('open') with approvals waiting shows the Approvals tab.
+    /// The island opened: something waiting for you, or an answer you have not seen, is on the Chat tab.
     pub fn on_open(&mut self) {
-        if self.warn() && self.ai { self.tab = Tab::Approvals; }
+        self.open = true;
+        if self.agents() && (self.warn() || self.unread) { self.show_chat(); }
+    }
+
+    pub fn on_close(&mut self) {
+        self.open = false;
+        self.focus = None;
+        self.add_open = false;
+    }
+
+    /// Ctrl+Alt+K: the box is ready, with the chat above it.
+    pub fn tell(&mut self) {
+        self.focus = Some(InputId::Ask);
+        if self.agents() { self.show_chat(); }
+    }
+
+    fn show_chat(&mut self) { self.tab = Tab::Chat; self.unread = false; }
+
+    fn chat_on_screen(&self) -> bool { self.open && self.tab == Tab::Chat }
+
+    /// A reply to a chat.* request (the host matches them by id).
+    pub fn chat_reply(&mut self, kind: &str, ok: bool, body: &serde_json::Value) {
+        if let Some(t) = self.thread.reply(kind, ok, body) { if self.ask.is_empty() { self.ask.insert(&t); } }
+    }
+
+    /// A chat.* event from kaito-agents.
+    pub fn chat_event(&mut self, name: &str, d: &serde_json::Value) {
+        // a chat used in the window becomes the notch's chat, unless you are typing to the one shown
+        if self.thread.event(name, d) && self.ask.is_empty() { self.core_out.push(("chat.latest".into(), serde_json::json!({}))); }
     }
 
     /// top(): the one line the pill shows, in the artifact's priority order.
@@ -180,6 +229,7 @@ impl Island {
             return TopLine { kind: TopKind::None, text, act: None, music: true };
         }
         match s.agents.iter().filter(|a| a.busy).count() {
+            0 if self.thread.running => line(TopKind::None, "Kaito is thinking…".into()),
             0 => line(TopKind::None, self.clock.clone()),
             1 if self.live == Some(true) => {
                 let a = s.agents.iter().find(|a| a.busy).unwrap();
@@ -218,7 +268,9 @@ impl Island {
     }
 
     fn pane_h(&self, side: bool) -> f32 {
-        (if side { self.side_pane_h() } else if self.tab == Tab::Calendar { CAL_PANE } else { PANE }) + if self.lyrics_asking() { LYR_ASK } else { 0.0 }
+        (if side { self.side_pane_h() } else {
+            match self.tab { Tab::Calendar => CAL_PANE, Tab::Chat => self.chat_h(OPEN_WIDE, CHAT_PANE), _ => PANE }
+        }) + if self.lyrics_asking() { LYR_ASK } else { 0.0 }
     }
 
     /// The Music tab asks once, while a real song is there.
@@ -254,7 +306,7 @@ impl Island {
             Tab::Calendar => CAL_PANE + 6.0 + CAL_LIST_SIDE,
             Tab::Agents => 94.0 + 6.0 + 94.0,
             Tab::Music => 8.0 + 74.5 + 10.0 + 74.8 + 8.0,
-            Tab::Approvals => if self.warn() { 104.0 } else { 60.0 },
+            Tab::Chat => self.chat_h(OPEN_SIDE, CHAT_SIDE),
         }
     }
 
@@ -324,7 +376,11 @@ impl Island {
     pub fn click(&mut self, h: Hit, x: f32, now: u64) -> Action {
         let s = &mut self.s;
         match h {
+            Hit::Tab(Tab::Chat) => { self.show_chat(); self.focus = Some(InputId::Ask); Action::Focus(InputId::Ask) }
             Hit::Tab(t) => { self.tab = t; Action::Relayout }
+            Hit::Thread => { self.focus = Some(InputId::Ask); Action::Focus(InputId::Ask) }
+            Hit::NewChat => { self.thread.start_new(); self.focus = Some(InputId::Ask); Action::Focus(InputId::Ask) }
+            Hit::FullChat => { self.chat_out = Some(ChatOpen { chat: self.thread.chat.clone().filter(|_| !self.thread.fresh), ..Default::default() }); Action::Relayout }
             Hit::Gear => Action::OpenMenu,
             Hit::CalPrev | Hit::CalNext => {
                 let (y, m) = self.cal_month();
@@ -395,19 +451,21 @@ impl Island {
             Hit::Allow | Hit::Deny if s.apps.first().is_some_and(|a| a.id.is_some()) => {
                 let a = s.apps.remove(0);
                 self.core_out.push(("approval.answer".into(), serde_json::json!({ "id": a.id, "allow": h == Hit::Allow })));
-                if self.s.apps.is_empty() { self.tab = Tab::Today; }
                 Action::Relayout
             }
             Hit::Allow | Hit::Deny => {
                 if !s.apps.is_empty() { s.apps.remove(0); }
                 if let Some(a) = s.agents.get_mut(1) { a.t = if h == Hit::Allow { "running tests" } else { "replanning" }.into(); }
-                if s.apps.is_empty() { self.tab = Tab::Today; }
                 Action::Relayout
             }
             Hit::Input(id) => { self.focus = Some(id); Action::Focus(id) }
-            Hit::Send => { self.submit(InputId::Ask, now); Action::Relayout }
+            Hit::Send => {
+                if !self.thread.running { self.submit(InputId::Ask, now); }
+                else if let Some(r) = self.thread.stop() { self.core_out.push(r); }
+                self.focus = Some(InputId::Ask); // keep typing
+                Action::Focus(InputId::Ask)
+            }
             Hit::Give(_) if !self.ai => { self.toast(TopKind::Low, "Turn on AI agents to give files to Kaito", 3000, None, now); Action::Relayout }
-            Hit::Chat => { self.chat_out = Some(String::new()); Action::Relayout }
             Hit::Give(i) => {
                 if i < s.shelf.len() {
                     let f = shelf_name(&s.shelf.remove(i)).to_string();
@@ -432,11 +490,15 @@ impl Island {
                 self.focus = None;
             }
             InputId::Ask => {
+                // offline, or an answer is still being written: keep the text
+                if self.live == Some(false) || self.agents() && self.thread.running { return; }
                 let v = self.ask.take();
                 if v.is_empty() { return; }
-                if !self.agents() && self.live == Some(false) { self.ask.insert(&v); return; }
                 if self.agents() && self.live == Some(true) {
-                    self.chat_out = Some(v); // the chat window sends it to the brain of the last-used project
+                    let r = self.thread.send(v);
+                    self.core_out.push(r);
+                    self.show_chat();
+                    return;
                 } else if self.agents() {
                     if let Some(a) = self.s.agents.first_mut() { a.t = format!("on it: {}", v.chars().take(26).collect::<String>()); a.busy = true; }
                 } else {
@@ -570,7 +632,6 @@ impl Island {
     /// approval.cleared: answered here, in the chat window, or denied by a cancel.
     pub fn clear_approval(&mut self, id: &str) {
         self.s.apps.retain(|a| a.id.as_deref() != Some(id));
-        if self.s.apps.is_empty() && self.tab == Tab::Approvals { self.tab = Tab::Today; }
     }
 
     /// An approval.list reply (on connect): the live queue becomes exactly that list.
@@ -607,7 +668,13 @@ impl Island {
     /// chat.done. True when it raised a toast that should wake the pill (your own Stop shows nothing).
     pub fn apply_done(&mut self, d: &serde_json::Value, now: u64) -> bool {
         if let Some(chat) = d["chatId"].as_str() { self.runs.retain(|c| c != chat); }
-        if d["ok"].as_bool() == Some(true) { return self.toast(TopKind::Done, "Kaito finished", 3000, None, now); }
+        let mine = d["chatId"].is_string() && d["chatId"].as_str() == self.thread.chat.as_deref();
+        if mine && self.chat_on_screen() { return false; } // you are looking at it
+        if d["ok"].as_bool() == Some(true) {
+            let answer = if mine { self.unread = true; self.thread.headline() } else { None };
+            let text = answer.map_or("Kaito finished".into(), |a| format!("Kaito: {a}"));
+            return self.toast(TopKind::Done, &text, 5000, None, now);
+        }
         let why = match d["error"].as_str().unwrap_or("error") {
             "cancelled" => return false,
             "needs_key" => "needs a key",
@@ -879,21 +946,26 @@ impl Island {
                 right -= 22.0 + 10.0;
             }
         }
-        let f = font(W::Semibold, 11.0);
+        let f = font(W::Semibold, if side { 10.5 } else { 11.0 });
         let tabs = self.tabs();
-        let label = |t: Tab| match t { Tab::Today => "Today", Tab::Calendar => "Calendar", Tab::Agents => "Agents", Tab::Music => "Music", Tab::Approvals => "Approvals" };
-        let (pad, gap) = if side { (7.0, 1.0) } else { (10.0, 2.0) };
-        let tw: Vec<f32> = tabs.iter().map(|t| width(label(*t), &f) + 2.0 * pad + if *t == Tab::Approvals && self.warn() { 19.0 } else { 0.0 }).collect();
+        let label = |t: Tab| match t { Tab::Today => "Today", Tab::Calendar => "Calendar", Tab::Agents => "Agents", Tab::Music => "Music", Tab::Chat => "Chat" };
+        let (pad, gap): (f32, f32) = if side { (7.0, 1.0) } else { (10.0, 2.0) };
+        // a side edge has no room for the count: the label turns amber (like the eyes)
+        let badge = self.warn() && !side;
+        // never push the gear out: tighter tabs when there are many
+        let left = b.x + 11.0 + 15.0 + if side { 6.0 } else { 10.0 };
+        let fixed = tabs.iter().map(|t| width(label(*t), &f)).sum::<f32>() + 13.0 + gap * tabs.len() as f32 + if badge { 19.0 } else { 0.0 };
+        let pad = pad.min((right - left - fixed) / (2.0 * (tabs.len() + 1) as f32)).max(1.0);
+        let tw: Vec<f32> = tabs.iter().map(|t| width(label(*t), &f) + 2.0 * pad + if *t == Tab::Chat && badge { 19.0 } else { 0.0 }).collect();
         let gear_w = 13.0 + 2.0 * pad;
         let total = tw.iter().sum::<f32>() + gear_w + gap * tabs.len() as f32;
-        let left = b.x + 11.0 + 15.0 + 10.0;
         let mut x = left + ((right - left - total) / 2.0).max(0.0);
         for (t, w) in tabs.iter().zip(&tw) {
             let r = RectF { x, y: cy - 11.0, w: *w, h: 22.0 };
             let on = *t == self.tab;
             if on { rrect(cv, r, 11.0, white(0.14)); }
-            text(cv, label(*t), x + pad, cy, &f, white(if on { 1.0 } else { 0.6 }), w - pad);
-            if *t == Tab::Approvals && self.warn() {
+            text(cv, label(*t), x + pad, cy, &f, if *t == Tab::Chat && self.warn() && side { rgba(0xffb020, 1.0) } else { white(if on { 1.0 } else { 0.6 }) }, w - pad);
+            if *t == Tab::Chat && badge {
                 let c = RectF { x: x + w - pad - 14.0, y: cy - 7.0, w: 14.0, h: 14.0 };
                 rrect(cv, c, 7.0, rgba(0xffb020, 1.0));
                 text_center(cv, &self.s.apps.len().to_string(), c, &font(W::Bold, 9.5), rgba(0x1d1300, 1.0));
@@ -911,7 +983,7 @@ impl Island {
             Tab::Calendar => self.pane_calendar(cv, more, side),
             Tab::Agents => self.pane_agents(cv, more, side),
             Tab::Music => self.pane_music(cv, more, side),
-            Tab::Approvals => self.pane_approvals(cv, more, side),
+            Tab::Chat => self.pane_chat(cv, more, now),
         } }
         // foot
         let mut y = more.y + more.h + 6.0;
@@ -945,7 +1017,8 @@ impl Island {
         self.push(input, Hit::Input(InputId::Ask));
         let send = RectF { x: input.x + input.w + 6.0, y, w: 26.0, h: 26.0 };
         rrect(cv, send, 13.0, white(1.0));
-        text_center(cv, "↑", send, &font(W::Bold, 13.0), rgba(0, 1.0));
+        if self.agents() && self.thread.running { rrect(cv, inset(send, 8.5, 8.5), 2.0, rgba(0, 1.0)); } // stop
+        else { text_center(cv, "↑", send, &font(W::Bold, 13.0), rgba(0, 1.0)); }
         self.push(send, Hit::Send);
     }
 
@@ -1237,7 +1310,7 @@ impl Island {
         self.card(cv, wc);
         let busy: Vec<_> = self.s.agents.iter().filter(|a| a.busy).collect();
         let mut y = self.lab(cv, wc, "Working", &if self.live == Some(true) { "Open chat ›".to_string() } else { format!("{} busy", busy.len()) });
-        if self.live == Some(true) { self.push(RectF { y: wc.y, h: 26.0, ..wc }, Hit::Chat); }
+        if self.live == Some(true) { self.push(RectF { y: wc.y, h: 26.0, ..wc }, Hit::Tab(Tab::Chat)); }
         for a in busy.iter().take(3) {
             let cy = y + 10.0;
             circle(cv, wc.x + 13.5, cy, 3.5, rgba(a.c, 1.0));
@@ -1398,35 +1471,73 @@ impl Island {
         text(cv, "Show lyrics? Kaito looks up the song title and artist on lrclib.net", r.x + 4.0, r.y + r.h / 2.0, &font(W::Regular, 11.0), white(0.6), yr.x - r.x - 12.0);
     }
 
-    fn pane_approvals(&self, cv: &Canvas, more: RectF, side: bool) {
-        let c = more;
+    /// Chat pane height on an island this wide: header 30, text, gap 6, approval; never past `max`.
+    fn chat_h(&self, island_w: f32, max: f32) -> f32 {
+        let w = island_w - 20.0;
+        (36.0 + self.thread.text_h(w - 18.0) + self.approval_h(w)).clamp(PANE, max)
+    }
+
+    /// Chat tab: the project and two buttons, the messages, and what an agent is waiting for you to allow.
+    fn pane_chat(&self, cv: &Canvas, c: RectF, now: u64) {
         self.card(cv, c);
-        let Some(app) = self.s.apps.first() else {
-            text_center(cv, "Nothing waiting for you", c, &font(W::Regular, 12.0), white(0.6));
-            return;
-        };
-        let bw = if side { 0.0 } else { 96.0 + 12.0 };
-        let aw = RectF { x: c.x, y: c.y, w: c.w - bw, h: c.h };
+        let t = &self.thread;
+        let cy = c.y + 15.0;
+        let pf = font(W::Semibold, 10.5);
+        let mut right = c.x + c.w - 8.0;
+        let buttons = [("Full chat ›", Hit::FullChat, self.live == Some(true)), ("New", Hit::NewChat, !t.msgs.is_empty())];
+        for (label, h, _) in buttons.into_iter().filter(|b| b.2) {
+            let w = width(label, &pf) + 16.0;
+            let b = RectF { x: right - w, y: cy - 10.0, w, h: 20.0 };
+            rrect(cv, b, 10.0, white(0.1));
+            text_center(cv, label, b, &pf, white(0.9));
+            self.push(b, h);
+            right -= w + 5.0;
+        }
+        let title = if t.fresh { "New chat" } else if t.project.is_empty() { "Kaito" } else { &t.project };
+        text(cv, title, c.x + 12.0, cy, &pf, white(0.5), right - c.x - 18.0);
+        let ask_h = self.approval_h(c.w);
+        if ask_h > 0.0 { self.approval_strip(cv, RectF { x: c.x + 6.0, y: c.y + c.h - ask_h, w: c.w - 12.0, h: ask_h - 6.0 }); }
+        let r = RectF { x: c.x + 12.0, y: c.y + 30.0, w: c.w - 18.0, h: c.h - 36.0 - ask_h };
+        self.push(r, Hit::Thread);
+        if !t.msgs.is_empty() { t.paint(cv, r, now); }
+        else if ask_h == 0.0 {
+            let mid = r.y + r.h / 2.0 - 6.0;
+            text_center(cv, "Ask a question or hand over a task", RectF { y: mid - 17.0, h: 16.0, ..r }, &font(W::Semibold, 12.5), white(0.9));
+            text_center(cv, if self.live == Some(false) { crate::core_client::OFFLINE_TEXT } else { "The answer shows up right here." }, RectF { y: mid + 1.0, h: 14.0, ..r }, &font(W::Regular, 11.0), white(0.5));
+        }
+    }
+
+    /// What the waiting agent wants to do, wrapped for a strip this wide: up to five lines, so you can read what you allow.
+    fn approval_lines(&self, strip_w: f32) -> Vec<String> {
+        let Some(app) = self.s.apps.first() else { return Vec::new() };
+        let (mf, tw) = (font(W::Mono, 11.0), strip_w - APPROVAL_SIDE);
+        let mut lines = super::thread::wrap(&app.cmd.replace(['\n', '\r'], " "), &mf, tw);
+        if lines.len() > 5 { lines.truncate(5); lines[4] = kit::fit(&format!("{}…", lines[4]), &mf, tw); }
+        lines
+    }
+
+    /// Room the approval takes at the bottom of a chat card this wide, with its gap (0 = nothing waits).
+    fn approval_h(&self, card_w: f32) -> f32 {
+        match self.approval_lines(card_w - 12.0).len() { 0 => 0.0, n => 32.0 + n as f32 * 14.0 }
+    }
+
+    /// "Coder wants to run …" with Allow and Deny.
+    fn approval_strip(&self, cv: &Canvas, r: RectF) {
+        let Some(app) = self.s.apps.first() else { return };
+        let (bw, mf, tw) = (54.0, font(W::Mono, 11.0), r.w - APPROVAL_SIDE);
+        let lines = self.approval_lines(r.w);
+        rrect(cv, r, 9.0, rgba(0x3a2a08, 1.0));
         let n = self.s.apps.len();
-        let y = self.lab(cv, aw, &format!("{} wants to {}", app.who, app.verb()), &if n > 1 { format!("1 of {n}") } else { String::new() });
-        let code = RectF { x: c.x + 10.0, y: y + 2.0, w: aw.w - 20.0, h: 26.0 };
-        rrect(cv, code, 6.0, rgba(0, 0.25));
-        text(cv, &app.cmd, code.x + 7.0, code.y + 13.0, &font(W::Mono, 11.5), white(0.85), code.w - 14.0);
-        let (allow, deny) = if side {
-            let y = c.y + c.h - 8.0 - 28.0;
-            let w = (c.w - 26.0) / 2.0;
-            (RectF { x: c.x + 10.0, y, w, h: 28.0 }, RectF { x: c.x + 16.0 + w, y, w, h: 28.0 })
-        } else {
-            let x = c.x + c.w - 10.0 - 96.0;
-            let y = c.y + (c.h - 62.0) / 2.0;
-            (RectF { x, y, w: 96.0, h: 28.0 }, RectF { x, y: y + 34.0, w: 96.0, h: 28.0 })
-        };
-        rrect(cv, allow, 8.0, rgba(0x2fb874, 1.0));
-        text_center(cv, "Allow", allow, &font(W::Semibold, 11.5), white(1.0));
-        rrect(cv, deny, 8.0, rgba(0xd6455a, 1.0));
-        text_center(cv, "Deny", deny, &font(W::Semibold, 11.5), white(1.0));
-        self.push(allow, Hit::Allow);
-        self.push(deny, Hit::Deny);
+        let more = if n > 1 { format!(" · 1 of {n}") } else { String::new() };
+        text(cv, &format!("{} wants to {}{more}", app.who, app.verb()), r.x + 10.0, r.y + 12.0, &font(W::Semibold, 11.0), rgba(0xffb020, 1.0), tw);
+        for (i, l) in lines.iter().enumerate() { text(cv, l, r.x + 10.0, r.y + 27.0 + i as f32 * 14.0, &mf, white(0.9), tw + 2.0); }
+        let y = r.y + (r.h - 26.0) / 2.0;
+        for (label, hit, color, x) in [("Deny", Hit::Deny, 0xd6455a, r.x + r.w - 8.0 - bw), ("Allow", Hit::Allow, 0x2fb874, r.x + r.w - 14.0 - 2.0 * bw)] {
+            let b = RectF { x, y, w: bw, h: 26.0 };
+            rrect(cv, b, 8.0, rgba(color, 1.0));
+            text_center(cv, label, b, &font(W::Semibold, 11.5), white(1.0));
+            self.push(b, hit);
+        }
     }
 }
 

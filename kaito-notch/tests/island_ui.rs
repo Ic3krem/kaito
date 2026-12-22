@@ -70,9 +70,9 @@ fn ai_off_hides_agent_tabs() {
 #[test]
 fn tell_kaito_with_ai_quick_add_without() {
     let mut i = island();
-    // AI on (v2: kaito-agents runs agents): Tell Kaito, Agents and Approvals tabs
-    assert_eq!(i.ask_placeholder(), "Tell Kaito what to do…   Ctrl+Alt+K");
-    assert_eq!(i.tabs(), vec![Tab::Today, Tab::Agents, Tab::Music, Tab::Approvals]);
+    // AI on: the box is the chat, with Chat (approvals too) and Agents tabs
+    assert_eq!(i.ask_placeholder(), "Ask Kaito…   Ctrl+Alt+K");
+    assert_eq!(i.tabs(), vec![Tab::Today, Tab::Chat, Tab::Agents, Tab::Music]);
     i.set_ai(false);
     assert_eq!(i.ask_placeholder(), "Quick add: task, reminder or event…");
 }
@@ -533,7 +533,7 @@ fn approval_request_shows_needs_you_with_agent_name() {
     assert_eq!(i.top_line(0).text, "Coder needs you");
     assert_eq!(i.s.apps[0].what(), "install npm install left-pad");
     i.on_open();
-    assert_eq!(i.tab, Tab::Approvals);
+    assert_eq!(i.tab, Tab::Chat);
 }
 
 #[test]
@@ -618,16 +618,183 @@ fn ai_off_with_runs_needs_confirm() {
     assert!(j.core_out.is_empty());
 }
 
+fn ask(i: &mut Island, t: &str) { i.ask.insert(t); i.submit(InputId::Ask, 0); }
+
 #[test]
-fn tell_kaito_and_chat_link_open_the_chat_window() {
-    use kaito_notch::ui::island::{Hit, InputId};
+fn message_is_sent_and_answered_in_the_notch() {
     let mut i = live_ai();
-    i.ask.insert("add a sum function");
+    i.on_open();
+    ask(&mut i, "add a sum function");
+    assert_eq!(i.core_out, [("chat.ask".to_string(), json!({"text": "add a sum function", "fresh": false}))]);
+    assert_eq!((i.tab, i.chat_out.clone(), i.ask.is_empty()), (Tab::Chat, None, true), "no window opens");
+    assert_eq!(i.top_line(0).text, "Kaito is thinking…");
+    ask(&mut i, "and then");
+    assert_eq!((i.core_out.len(), i.ask.text()), (1, "and then".into()), "kept while Kaito works");
+    i.chat_event("chat.user", &json!({"chatId":"c1","runId":"r1","text":"add a sum function"}));
+    assert_eq!(i.click(Hit::Send, 0.0, 0), Action::Focus(InputId::Ask));
+    assert_eq!(i.core_out[1], ("chat.cancel".to_string(), json!({"chatId":"c1"})), "the button is Stop while it works");
+    assert_eq!(i.ask.text(), "and then");
+}
+
+#[test]
+fn chat_pane_grows_with_the_text_then_scrolls() {
+    let mut i = live_ai();
+    i.tell();
+    let h = |i: &Island| i.measure(Edge::Top).1;
+    let empty = h(&i);
+    ask(&mut i, "q");
+    i.chat_event("chat.user", &json!({"chatId":"c1","runId":"r1","text":"q"}));
+    let mut last = h(&i);
+    assert_eq!(last, empty, "a short question needs no more room");
+    for _ in 0..30 {
+        i.chat_event("chat.delta", &json!({"chatId":"c1","runId":"r1","text":"line\n"}));
+        let now = h(&i);
+        assert!(now >= last);
+        last = now;
+    }
+    assert_eq!(last - empty, 236.0 - 104.0);
+}
+
+#[test]
+fn answer_reaches_the_pill_only_when_you_are_not_looking() {
+    let mut i = live_ai();
+    let d = json!({"chatId":"c1","runId":"r1","text":"q","ok":true});
+    let turn = |i: &mut Island| {
+        ask(i, "q");
+        i.chat_event("chat.user", &d);
+        i.chat_event("chat.assistant", &json!({"chatId":"c1","runId":"r1","text":"**Yes**, it is.\nMore."}));
+        i.chat_event("chat.done", &d);
+        i.apply_done(&d, 0)
+    };
+    i.on_open();
+    assert!(!turn(&mut i));
+    i.on_close();
+    assert!(turn(&mut i));
+    assert_eq!(i.top_line(0).text, "Kaito: Yes, it is.");
+    i.tab = Tab::Today;
+    i.on_open();
+    assert_eq!(i.tab, Tab::Chat, "opens on the unread answer");
+    i.on_close();
+    i.tab = Tab::Today;
+    i.on_open();
+    assert_eq!(i.tab, Tab::Today, "once");
+}
+
+#[test]
+fn offline_keeps_the_message() {
+    let mut i = live_ai();
+    i.live = Some(false);
+    ask(&mut i, "hello");
+    assert_eq!((i.ask.text(), i.core_out.len()), ("hello".into(), 0));
+    i.live = Some(true);
     i.submit(InputId::Ask, 0);
-    assert_eq!(i.chat_out.take().as_deref(), Some("add a sum function"));
-    assert!(i.core_out.is_empty());
-    i.click(Hit::Chat, 0.0, 0);
-    assert_eq!(i.chat_out.take().as_deref(), Some(""));
+    i.chat_reply("chat.ask", false, &json!("ai_off"));
+    assert_eq!(i.ask.text(), "hello", "refused: back in the box");
+}
+
+#[test]
+fn new_chat_and_full_chat() {
+    let mut i = live_ai();
+    i.chat_reply("chat.latest", true, &json!({"chatId":"c1","project":"App","runId":null,"events":[{"kind":"user","text":"hi"}]}));
+    i.click(Hit::FullChat, 0.0, 0);
+    assert_eq!(i.chat_out.take().unwrap().chat.as_deref(), Some("c1"));
+    i.click(Hit::NewChat, 0.0, 0);
+    assert!(i.thread.msgs.is_empty());
+    ask(&mut i, "fresh start");
+    assert_eq!(i.core_out[0].1, json!({"text":"fresh start","fresh":true,"chatId":"c1"}));
+}
+
+/// Replays a recording of real kaito-agents traffic (KAITO_CHAT_LOG: [{request|reply|event, …}]) through the notch.
+#[test]
+#[ignore]
+fn recorded_agents_traffic_replays() {
+    let log: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(std::env::var("KAITO_CHAT_LOG").unwrap()).unwrap()).unwrap();
+    let mut i = live_ai();
+    i.on_open();
+    for m in log.as_array().unwrap() {
+        if m["request"] == "chat.ask" {
+            assert!(!i.thread.running, "the turn before ended");
+            if m["data"]["fresh"] == true { i.click(Hit::NewChat, 0.0, 0); }
+            ask(&mut i, m["data"]["text"].as_str().unwrap());
+        } else if m["request"] == "chat.cancel" {
+            i.click(Hit::Send, 0.0, 0);
+            assert_eq!(i.core_out.last().unwrap().0, "chat.cancel");
+        } else if let Some(kind) = m["reply"].as_str() {
+            if kind.starts_with("chat.") { i.chat_reply(kind, m["ok"] == true, &m["body"]); }
+        } else if let Some(name) = m["event"].as_str() {
+            match name {
+                "approval.request" => { i.apply_approval(&m["data"]); }
+                "approval.cleared" => i.clear_approval(m["data"]["id"].as_str().unwrap()),
+                "chat.step" => { i.apply_step(&m["data"]); i.chat_event(name, &m["data"]); }
+                _ => i.chat_event(name, &m["data"]),
+            }
+            if name == "chat.done" { for m in &i.thread.msgs { println!("{:?}: {}", m.who, m.text); } println!("--"); }
+        }
+    }
+    assert!(!i.thread.running);
+    println!("project {:?}", i.thread.project);
+}
+
+/// Paint every chat state at every edge: nothing panics, and Allow/Deny/Stop/New are where they are drawn.
+/// With KAITO_SHOTS set, also writes out/shots/chat-*.png.
+#[test]
+fn chat_states_paint_with_their_buttons() {
+    use kaito_notch::ink::State;
+    use kaito_notch::notch::{Notch, Screen};
+    let run = |i: &mut Island, name: &str, d: serde_json::Value| {
+        let mut d = d;
+        d["chatId"] = json!("c1");
+        d["runId"] = json!("r1");
+        i.chat_event(name, &d);
+    };
+    for (edge, en) in [(Edge::Top, "top"), (Edge::Left, "left"), (Edge::Bottom, "bottom"), (Edge::Right, "right")] {
+        for state in ["empty", "waiting", "working", "approval", "answered", "error"] {
+            let mut i = live_ai();
+            i.clock = "10:42 AM".into();
+            i.set_events(&json!([]), 0);
+            i.tell();
+            i.thread.project = "Kaito".into();
+            if state != "empty" { ask(&mut i, "Does the notch close by itself while it writes, and can you add a test for it?"); run(&mut i, "chat.user", json!({"text":"Does the notch close by itself while it writes, and can you add a test for it?"})); }
+            if ["working", "approval", "answered"].contains(&state) {
+                run(&mut i, "chat.step", json!({"stepId":"s1","agent":"Planner","status":"done","files":[]}));
+                run(&mut i, "chat.step", json!({"stepId":"s2","agent":"Coder","status":"running","task":"Add open_idle_waits_for_answer to notch_state.rs"}));
+                run(&mut i, "chat.delta", json!({"text":"It stays open while the box has focus. I'm adding a test for "}));
+            }
+            if state == "approval" { i.apply_approval(&json!({"id":"a1","chatId":"c1","agent":"Coder","cls":"command","detail":"cargo test --manifest-path kaito-notch/Cargo.toml --test notch_state open_idle_waits_for_answer -- --nocapture"})); }
+            if state == "answered" {
+                run(&mut i, "chat.step", json!({"stepId":"s2","agent":"Coder","status":"done","files":["tests/notch_state.rs"]}));
+                run(&mut i, "chat.assistant", json!({"text":"No. It stays open **while the box has focus**, and now there is a test:\n\n- `open_idle_waits_for_answer` keeps it open for a minute\n- it closes 15 s after you click away\n\nAll 31 tests in `notch_state.rs` pass. Want me to cover the side edges too? They use the same timer, so one more case would be enough."}));
+                run(&mut i, "chat.done", json!({"ok":true}));
+            }
+            if state == "error" { run(&mut i, "chat.error", json!({"error":"needs_signin"})); run(&mut i, "chat.done", json!({"ok":false})); }
+            let mut t = 1_000;
+            let mut n = Notch::new(Screen { w: 1280.0, h: 800.0, taskbar: 40.0 }, t);
+            if edge != Edge::Top { n.move_to(edge, t); for _ in 0..900 { t += 16; n.tick(t, 0.016); } }
+            n.set(State::Open, t);
+            let (w, h) = i.measure(n.edge());
+            n.set_content_size(w, h);
+            for _ in 0..900 { t += 16; if !n.tick(t, 0.016) { break; } }
+            i.animate(Show { pill: false, open: true, bump: false }, 1.0, true);
+            let g = n.island_geo();
+            let mut s = skia_safe::surfaces::raster_n32_premul((1280, 800)).unwrap();
+            s.canvas().clear(skia_safe::Color::from_rgb(0x2a, 0x23, 0x66));
+            n.paint_ink(s.canvas(), 0.0);
+            i.paint(s.canvas(), g, n.edge(), n.open_h(), n.pill_w(), EyePose::default(), t);
+            let mut found = std::collections::HashSet::new();
+            for y in (g.y as i32..(g.y + g.h) as i32).step_by(3) { for x in (g.x as i32..(g.x + g.w) as i32).step_by(3) {
+                if let Some(h) = i.hit(x as f32, y as f32) { found.insert(format!("{h:?}")); }
+            } }
+            for (want, on) in [("Send", true), ("Thread", true), ("FullChat", true), ("NewChat", state != "empty"), ("Allow", state == "approval"), ("Deny", state == "approval"), ("Gear", true)] {
+                assert_eq!(found.contains(want), on, "{want} in {state} on {en}: {found:?}");
+            }
+            if std::env::var_os("KAITO_SHOTS").is_some() {
+                let img = s.image_snapshot_with_bounds(skia_safe::IRect::from_xywh((g.x as i32 - 24).max(0), (g.y as i32 - 24).max(0), g.w as i32 + 48, g.h as i32 + 48)).unwrap();
+                let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../out/shots");
+                std::fs::create_dir_all(&out).unwrap();
+                std::fs::write(out.join(format!("chat-{en}-{state}.png")), img.encode(None, skia_safe::EncodedImageFormat::PNG, None).unwrap().as_bytes()).unwrap();
+            }
+        }
+    }
 }
 
 #[test]

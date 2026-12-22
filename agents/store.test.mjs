@@ -140,3 +140,51 @@ test('removed_project_slug_not_reused', () => {
   s.projects.remove(a.id);
   assert.equal(s.projects.save({ name: 'App', mode: 'approvals' }).slug, 'app-2');
 });
+
+// ---- the notch's chat
+const { createOrchestrator } = await import('./orchestrator.mjs');
+const { createApprovals } = await import('./approvals.mjs');
+function notch({ projects = 0 } = {}) {
+  const mind = openBrain(tmp()); mind.init();
+  const store = openStore(tmp(), mind);
+  for (let i = 0; i < projects; i++) store.projects.save({ name: `p${i}`, folder: tmp(), mode: 'readonly' });
+  const events = [];
+  const emit = (n, d) => events.push([n, d]);
+  const approvals = createApprovals(emit);
+  let release; const gate = new Promise(r => { release = r; });
+  const orchestrator = createOrchestrator({ store, approvals, emit, runtimeFor: () => ({ async run() { await gate; return { text: 'hello back' }; } }) });
+  const idle = async () => { release(); while (orchestrator.running().length) await new Promise(r => setTimeout(r, 5)); };
+  return { store, events, ctx: { store, approvals, orchestrator }, idle };
+}
+
+test('ask_without_a_project_makes_one_that_asks_first', async () => {
+  const s = notch();
+  assert.deepEqual(await handle('chat.latest', {}, s.ctx), { chatId: null, project: '', events: [], runId: null });
+  assert.equal(await code(handle('chat.ask', { text: '  ' }, s.ctx)), 'bad_request');
+  assert.equal(s.store.projects.list().length, 0, 'an empty message creates nothing');
+  const r = await handle('chat.ask', { text: 'hi' }, s.ctx);
+  const [p] = s.store.projects.list();
+  assert.deepEqual([r.project, p.mode, p.approve.length], ['General', 'approvals', 6]);
+  assert.deepEqual(s.events[0], ['chat.user', { chatId: r.chatId, runId: r.runId, text: 'hi' }]);
+  assert.equal((await handle('chat.latest', {}, s.ctx)).runId, r.runId, 'a run going on is reported');
+  await s.idle();
+  const l = await handle('chat.latest', {}, s.ctx);
+  assert.deepEqual([l.chatId, l.runId, l.events.map(e => [e.kind, e.text])], [r.chatId, null, [['user', 'hi'], ['assistant', 'hello back']]]);
+});
+
+test('ask_follows_the_last_used_chat_and_fresh_starts_another', async () => {
+  const s = notch({ projects: 2 });
+  const [p0, p1] = s.store.projects.list();
+  const a = s.store.chats.create(p0.id), b = s.store.chats.create(p1.id);
+  const at = (id, sec) => fs.utimesSync(path.join(s.store.dir, 'chats', `${id}.jsonl`), sec, sec);
+  at(a, 2000); at(b, 1000);
+  assert.equal(s.store.chats.latest().id, a, 'last used, not last created');
+  const r1 = await handle('chat.ask', { text: 'one' }, s.ctx);
+  assert.equal(r1.chatId, a);
+  const r2 = await handle('chat.ask', { text: 'two', chatId: b, fresh: true }, s.ctx);
+  assert.ok(![a, b].includes(r2.chatId));
+  assert.equal(s.store.chats.meta(r2.chatId).projectId, p1.id, 'same project as the chat it came from');
+  await s.idle();
+  fs.rmSync(p0.folder, { recursive: true }); fs.rmSync(p1.folder, { recursive: true });
+  assert.equal(s.store.chats.latest(), null, 'chats of missing folders are skipped');
+});
