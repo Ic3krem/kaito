@@ -14,10 +14,11 @@ export component SettingsPage inherits Rectangle {
     in property <string> version;
     callback set-ai(bool);
     in property <bool> startup;
+    in property <string> github;
     in property <int> press;
     in property <int> edge;
     in property <int> game;
-    // (key, value): startup on|off, longPress/edge/game = index, ics = the link
+    // (key, value): startup on|off, longPress/edge/game = index, ics = the link, github = owner/name or empty
     callback setting(string, string);
 
     VerticalLayout {
@@ -29,7 +30,7 @@ export component SettingsPage inherits Rectangle {
         Group { text: "Notch"; }
         SetRow { label: "Edge"; note: "Dragging the notch to another edge changes this too."; ComboBox { model: ["Top", "Bottom", "Left", "Right"]; current-index: root.edge; width: 140px; selected => { root.setting("edge", self.current-index); } } }
         SetRow { label: "When a full-screen app or game runs"; ComboBox { model: ["Hide Kaito", "Show CPU, GPU, RAM"]; current-index: root.game; width: 200px; selected => { root.setting("game", self.current-index); } } }
-        SetRow { label: "Tabs on the notch"; Sub { text: "Today, Music"; } }
+        SetRow { label: "Tabs on the notch"; Sub { text: "Today, Music, and what you connect"; } }
         Group { text: "Integrations"; }
         SetRow { label: "Microsoft 365 calendar"; Sub { text: "Coming later"; } }
         SetRow { label: "Google Calendar"; Sub { text: "Coming later"; } }
@@ -40,6 +41,15 @@ export component SettingsPage inherits Rectangle {
                 spacing: 6px;
                 ics := Field { placeholder: "https://…"; width: 220px; accepted(t) => { root.setting("ics", t); self.text = ""; } }
                 Btn { text: "Add"; small: true; clicked => { root.setting("ics", ics.text); ics.text = ""; } }
+            }
+        }
+        SetRow {
+            label: "GitHub repository";
+            note: "Releases, downloads, PRs and issues on the notch. Public repositories; empty turns it off.";
+            HorizontalLayout {
+                spacing: 6px;
+                gh := Field { placeholder: "owner/name"; text: root.github; width: 220px; accepted(t) => { root.setting("github", t); } }
+                Btn { text: "Save"; small: true; clicked => { root.setting("github", gh.text); } }
             }
         }
         Group { text: "AI"; }

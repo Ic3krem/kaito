@@ -20,7 +20,7 @@ pub enum TopKind { None, Stats, Vol, Meet, Focus, Done, Dl, Chg, Low }
 pub struct TopLine { pub kind: TopKind, pub text: String, pub act: Option<String>, pub music: bool }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tab { Today, Calendar, Chat, Agents, Music }
+pub enum Tab { Today, Calendar, Chat, Agents, Github, Music }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputId { Ask, AddTask }
@@ -29,6 +29,8 @@ pub enum InputId { Ask, AddTask }
 pub enum Hit { Tab(Tab), Gear,
     /// Chat tab: the messages, a new chat, the chat window.
     Thread, NewChat, FullChat,
+    /// GitHub tab: the repository, its latest release, an activity row (index into the items).
+    GitRepo, GitRelease, GitItem(usize),
     LyricsYes, LyricsNo, LyricsView, Pact, PPlay, PReset, TAdd, Task(usize), Join, MPrev, MPlay, MNext, Dev, Vol(RectF), Allow, Deny, Input(InputId), Send, Give(usize), Unpark(usize), Zone(Zone),
     /// Calendar tab: month arrows, a day (local day number), Day/Week, + Event, an event's Join (index into the events).
     CalPrev, CalNext, CalDay(i64), CalView, CalAdd, CalJoin(usize) }
@@ -48,6 +50,8 @@ const HEAD: f32 = 36.0;
 const PANE: f32 = 104.0;
 /// Padding 6 + field 26 + padding 10, plus 13: the artifact has no doctype, so quirks mode gives its form a 1em margin.
 const FOOT: f32 = 6.0 + 26.0 + 13.0 + 10.0;
+/// GitHub tab: the latest release on top, then five rows of activity.
+const GIT_PANE: f32 = 34.0 + 6.0 + 26.0 + 5.0 * 20.0 + 6.0;
 /// The one-time "Show lyrics?" strip under the Music card.
 const LYR_ASK: f32 = 30.0;
 const SHELF_ROW: f32 = 22.0 + 6.0;
@@ -89,6 +93,9 @@ pub struct Island {
     /// The island is open; an answer that arrives while its tab is not on screen opens there next time.
     open: bool,
     unread: bool,
+    /// The watched GitHub repository (menu, Settings), and whether it has news you have not looked at.
+    pub git: crate::github::Update,
+    git_new: bool,
     /// kaito-agents' agents and projects lists and kaito-core's `{provider: bool}` key status, as replied (menu pages).
     pub ai_agents: serde_json::Value,
     pub projects: serde_json::Value,
@@ -134,7 +141,7 @@ impl Island {
     pub fn sample() -> Self {
         Island {
             s: State::sample(), tab: Tab::Today, ai: true, ask: TextInput::new(500), add: TextInput::new(500), add_open: false,
-            focus: None, clock: String::new(), live: None, core_out: Vec::new(), chat_out: None, thread: Thread::default(), open: false, unread: false, ai_agents: serde_json::Value::Null, projects: serde_json::Value::Null, keys: serde_json::Value::Null, limits: Vec::new(), media_live: false, battery_live: false, np: None, sessions: Vec::new(), hot: None, cover: None, media_out: Vec::new(), lyrics_pref: None, lyrics_out: Vec::new(), pref_out: None, lyrics: None, lyrics_asked: String::new(), lyrics_view: false, sent_until: 0, cal: None, cal_view: None, cal_sel: None, cal_week_on: false, meet_skip: None, cal_err: false, runs: Vec::new(), ai_off_ask: None, fade: [0.0; 3], hits: RefCell::new(Vec::new()),
+            focus: None, clock: String::new(), live: None, core_out: Vec::new(), chat_out: None, thread: Thread::default(), open: false, unread: false, git: Default::default(), git_new: false, ai_agents: serde_json::Value::Null, projects: serde_json::Value::Null, keys: serde_json::Value::Null, limits: Vec::new(), media_live: false, battery_live: false, np: None, sessions: Vec::new(), hot: None, cover: None, media_out: Vec::new(), lyrics_pref: None, lyrics_out: Vec::new(), pref_out: None, lyrics: None, lyrics_asked: String::new(), lyrics_view: false, sent_until: 0, cal: None, cal_view: None, cal_sel: None, cal_week_on: false, meet_skip: None, cal_err: false, runs: Vec::new(), ai_off_ask: None, fade: [0.0; 3], hits: RefCell::new(Vec::new()),
         }
     }
 
@@ -158,6 +165,7 @@ impl Island {
     pub fn tabs(&self) -> Vec<Tab> {
         let mut v = if self.agents() { vec![Tab::Today, Tab::Chat, Tab::Agents, Tab::Music] } else { vec![Tab::Today, Tab::Music] };
         if self.cal.is_some() { v.insert(1, Tab::Calendar); }
+        if self.git.repo.is_some() { v.insert(v.len() - 1, Tab::Github); }
         v
     }
 
@@ -174,6 +182,8 @@ impl Island {
     pub fn on_open(&mut self) {
         self.open = true;
         if self.agents() && (self.warn() || self.unread) { self.show_chat(); }
+        else if self.git_new { self.tab = Tab::Github; }
+        if self.tab == Tab::Github { self.git_new = false; }
     }
 
     pub fn on_close(&mut self) {
@@ -269,7 +279,7 @@ impl Island {
 
     fn pane_h(&self, side: bool) -> f32 {
         (if side { self.side_pane_h() } else {
-            match self.tab { Tab::Calendar => CAL_PANE, Tab::Chat => self.chat_h(OPEN_WIDE, CHAT_PANE), _ => PANE }
+            match self.tab { Tab::Calendar => CAL_PANE, Tab::Chat => self.chat_h(OPEN_WIDE, CHAT_PANE), Tab::Github => GIT_PANE, _ => PANE }
         }) + if self.lyrics_asking() { LYR_ASK } else { 0.0 }
     }
 
@@ -307,6 +317,7 @@ impl Island {
             Tab::Agents => 94.0 + 6.0 + 94.0,
             Tab::Music => 8.0 + 74.5 + 10.0 + 74.8 + 8.0,
             Tab::Chat => self.chat_h(OPEN_SIDE, CHAT_SIDE),
+            Tab::Github => GIT_PANE,
         }
     }
 
@@ -377,7 +388,10 @@ impl Island {
         let s = &mut self.s;
         match h {
             Hit::Tab(Tab::Chat) => { self.show_chat(); self.focus = Some(InputId::Ask); Action::Focus(InputId::Ask) }
-            Hit::Tab(t) => { self.tab = t; Action::Relayout }
+            Hit::Tab(t) => { self.tab = t; if t == Tab::Github { self.git_new = false; } Action::Relayout }
+            Hit::GitRepo => self.git.repo.as_ref().map_or(Action::None, |r| Action::OpenUrl(format!("https://github.com/{r}"))),
+            Hit::GitRelease => self.git_url(&["latest", "url"]),
+            Hit::GitItem(i) => self.git_url(&["items", &i.to_string(), "url"]),
             Hit::Thread => { self.focus = Some(InputId::Ask); Action::Focus(InputId::Ask) }
             Hit::NewChat => { self.thread.start_new(); self.focus = Some(InputId::Ask); Action::Focus(InputId::Ask) }
             Hit::FullChat => { self.chat_out = Some(ChatOpen { chat: self.thread.chat.clone().filter(|_| !self.thread.fresh), ..Default::default() }); Action::Relayout }
@@ -543,6 +557,15 @@ impl Island {
             Signal::Lyrics(key, l) => {
                 if self.np.as_ref().is_some_and(|np| Query::of(np).key() == key) { self.lyrics = l.map(|l| (key, l)); }
                 false
+            }
+            Signal::Github(u) => {
+                let line = u.repo.as_deref().and_then(|r| crate::github::headline(r, &u.news));
+                self.git = u;
+                if self.git.repo.is_none() { self.git_new = false; if self.tab == Tab::Github { self.tab = Tab::Today; } }
+                let Some(line) = line else { return false };
+                if self.open && self.tab == Tab::Github { return false; } // you are looking at it
+                self.git_new = true;
+                self.toast(TopKind::Done, &line, 6000, None, now)
             }
             Signal::Battery(None) => { self.s.bat = None; self.battery_live = true; false }
             Signal::Battery(Some(p)) => {
@@ -948,7 +971,7 @@ impl Island {
         }
         let f = font(W::Semibold, if side { 10.5 } else { 11.0 });
         let tabs = self.tabs();
-        let label = |t: Tab| match t { Tab::Today => "Today", Tab::Calendar => "Calendar", Tab::Agents => "Agents", Tab::Music => "Music", Tab::Chat => "Chat" };
+        let label = |t: Tab| match t { Tab::Today => "Today", Tab::Calendar => "Calendar", Tab::Agents => "Agents", Tab::Music => "Music", Tab::Chat => "Chat", Tab::Github => if side { "Git" } else { "GitHub" } };
         let (pad, gap): (f32, f32) = if side { (7.0, 1.0) } else { (10.0, 2.0) };
         // a side edge has no room for the count: the label turns amber (like the eyes)
         let badge = self.warn() && !side;
@@ -984,6 +1007,7 @@ impl Island {
             Tab::Agents => self.pane_agents(cv, more, side),
             Tab::Music => self.pane_music(cv, more, side),
             Tab::Chat => self.pane_chat(cv, more, now),
+            Tab::Github => self.pane_github(cv, more),
         } }
         // foot
         let mut y = more.y + more.h + 6.0;
@@ -1341,6 +1365,61 @@ impl Island {
                 rrect(cv, bar, 2.0, white(0.12));
                 rrect(cv, RectF { w: bar.w * b.pct as f32 / 100.0, ..bar }, 2.0, rgba(if i == 0 { col } else { col2 }, 1.0));
             }
+            y += 20.0;
+        }
+    }
+
+    fn git_url(&self, path: &[&str]) -> Action {
+        let v = self.git.snap.as_ref().and_then(|s| s.pointer(&format!("/{}", path.join("/")))).and_then(|u| u.as_str());
+        v.filter(|u| !u.is_empty()).map_or(Action::None, |u| Action::OpenUrl(u.into()))
+    }
+
+    /// GitHub tab: the latest release always on top, then open pull requests and the newest activity. A row opens GitHub.
+    fn pane_github(&self, cv: &Canvas, more: RectF) {
+        let r = self.stack(more, &[34.0, more.h - 40.0]);
+        let now = cal::wall_ms();
+        let small = font(W::Regular, 11.0);
+        let plural = |n: &serde_json::Value, one: &str| { let n = n.as_u64().unwrap_or(0); format!("{n} {one}{}", if n == 1 { "" } else { "s" }) };
+        let (top, c) = (r[0], r[1]);
+        self.card(cv, top);
+        self.card(cv, c);
+        let Some(s) = &self.git.snap else {
+            text_center(cv, self.git.error.as_deref().unwrap_or("Reading GitHub…"), c, &font(W::Regular, 12.0), white(0.6));
+            text(cv, self.git.repo.as_deref().unwrap_or_default(), top.x + 10.0, top.y + 17.0, &font(W::Semibold, 12.0), white(1.0), top.w - 20.0);
+            self.push(top, Hit::GitRepo);
+            return;
+        };
+        let cy = top.y + 17.0;
+        let rel = &s["latest"];
+        if let Some(tag) = rel["tag"].as_str() {
+            circle(cv, top.x + 13.5, cy, 3.5, rgba(0x2fb874, 1.0));
+            let rw = text_right(cv, &format!("{} · {}", plural(&rel["downloads"], "download"), crate::github::age(&rel["at"], now)), top.x + top.w - 10.0, cy, &small, white(0.7));
+            let w = text(cv, tag, top.x + 24.0, cy, &font(W::Semibold, 13.0), white(1.0), top.w - 44.0 - rw);
+            text(cv, "latest release", top.x + 24.0 + w + 6.0, cy, &small, white(0.5), (top.w - 50.0 - rw - w).max(0.0));
+            self.push(top, Hit::GitRelease);
+        } else { text(cv, "No release yet", top.x + 10.0, cy, &font(W::Regular, 12.0), white(0.6), top.w - 20.0); }
+
+        let name = s["repo"].as_str().and_then(|r| r.rsplit('/').next()).unwrap_or_default();
+        let sums = match &self.git.error {
+            Some(e) => e.clone(),
+            None => [plural(&s["prs"], "PR"), plural(&s["issues"], "issue"), plural(&s["stars"], "star"), plural(&s["forks"], "fork")].join(" · "),
+        };
+        let mut y = self.lab(cv, c, &format!("{name} ›"), &sums);
+        self.push(RectF { h: 26.0, ..c }, Hit::GitRepo);
+        let items = s["items"].as_array().map(Vec::as_slice).unwrap_or_default();
+        if items.is_empty() { text_center(cv, "Nothing has happened here yet", RectF { y, h: c.y + c.h - y, ..c }, &font(W::Regular, 12.0), white(0.6)); }
+        // ponytail: five rows, no scrolling; the repository link has the rest
+        for (i, it) in items.iter().take(5).enumerate() {
+            let cy = y + 10.0;
+            let (kind, state) = (it["kind"].as_str().unwrap_or_default(), it["state"].as_str().unwrap_or_default());
+            let col = match (kind, state) { ("comment", _) => 0x7aa7ff, (_, "open") => 0x2fb874, (_, "merged") => 0xa77bdb, (_, "draft") => 0x8f8f8f, _ => 0xd6455a };
+            circle(cv, c.x + 13.5, cy, 3.5, rgba(col, 1.0));
+            let what = match kind { "comment" => it["who"].as_str().unwrap_or("Comment").to_string(), "pr" => format!("PR {state}"), _ => format!("Issue {state}") };
+            let rw = text_right(cv, &crate::github::age(&it["at"], now), c.x + c.w - 10.0, cy, &small, white(0.5));
+            let head = format!("#{} {}", it["n"], it["text"].as_str().unwrap_or_default());
+            let ww = text(cv, &what, c.x + 24.0, cy, &small, white(0.5), 84.0);
+            text(cv, &head, c.x + 24.0 + ww + 6.0, cy, &font(W::Regular, 12.0), white(1.0), (c.w - 48.0 - ww - rw).max(0.0));
+            self.push(RectF { x: c.x, y, w: c.w, h: 20.0 }, Hit::GitItem(i));
             y += 20.0;
         }
     }

@@ -113,6 +113,7 @@ export component MenuWindow inherits Window {
     in property <string> focus-big;
     in property <string> focus-note;
     in property <bool> s-startup;
+    in property <string> s-github;
     in property <int> s-press;
     in property <int> s-edge;
     in property <int> s-game;
@@ -308,6 +309,7 @@ export component MenuWindow inherits Window {
                                 version: root.version;
                                 set-ai(on) => { root.set-ai(on); }
                                 startup: root.s-startup;
+                                github: root.s-github;
                                 press: root.s-press;
                                 edge: root.s-edge;
                                 game: root.s-game;

@@ -78,6 +78,13 @@ Chats, agents and projects are files in `%APPDATA%\Kaito\ai`. Nothing is sent an
 | `tools/` | Launcher script and the icon generator | PowerShell, Python |
 
 Data stays on your PC in `%APPDATA%\Kaito` and `%LOCALAPPDATA%\Kaito`. Lyrics come from [LRCLIB](https://lrclib.net) only after you allow it.
+If you name a GitHub repository in Settings, Kaito asks api.github.com about it every 10 minutes, without an account.
+
+## Watch a GitHub repository (optional)
+
+Menu → Settings → *GitHub repository*: type `owner/name`. A **GitHub** tab on the notch keeps the latest release and its
+downloads on top, then open pull requests, issues and comments; click one to open it on GitHub. The pill tells you about
+new ones, merges, stars, forks and downloads. It only reads, and only public repositories.
 
 ## Build
 
