@@ -29,11 +29,19 @@ pub fn api_key_rows(keys: &Value, projects: &[ProjectRow], local: impl Fn(i64) -
     }).collect()
 }
 
-/// `api` = kaito-agents' `{active, port}`: the address a workflow calls, or why there is none.
-pub fn api_status(api: &Value) -> String {
+/// `api` = kaito-agents' `{active, port}`: the address a workflow calls; "" while the API is off.
+pub fn api_address(api: &Value) -> String {
     match (api["active"].as_bool(), api["port"].as_u64()) {
-        (Some(true), Some(port)) => format!("Active · http://127.0.0.1:{port}"),
-        _ => "Off: no port is held until a project has a key.".into(),
+        (Some(true), Some(port)) => format!("http://127.0.0.1:{port}"),
+        _ => String::new(),
+    }
+}
+
+/// The status line: the address, or why there is none.
+pub fn api_status(api: &Value) -> String {
+    match api_address(api) {
+        a if a.is_empty() => "Off. Kaito holds no port until a key exists.".into(),
+        a => format!("On · {a}"),
     }
 }
 
@@ -204,7 +212,9 @@ mod tests {
         assert_eq!((rows[0].name.as_str(), rows[0].project.as_str(), rows[0].created.as_str()), ("n8n", "App", "2026-12-26")); // 16:00 UTC is already the next day at +8
         assert_eq!(rows[1].project, "");
         assert!(!format!("{rows:?}").contains("kaito_secret"));
-        assert_eq!(api_status(&json!({"active":true,"port":51234})), "Active · http://127.0.0.1:51234");
+        assert_eq!(api_status(&json!({"active":true,"port":51234})), "On · http://127.0.0.1:51234");
+        assert_eq!(api_address(&json!({"active":true,"port":51234})), "http://127.0.0.1:51234");
+        assert_eq!(api_address(&json!({"active":false,"port":51234})), "");
         assert!(api_status(&json!({"active":false,"port":0})).starts_with("Off"));
         assert!(api_status(&Value::Null).starts_with("Off"));
     }

@@ -105,6 +105,9 @@ export component MenuWindow inherits Window {
     in property <string> api-status;
     callback create-api-key(string, string);
     callback revoke-api-key(string);
+    in property <string> api-address;
+    in property <[string]> project-names;
+    callback copy-api-address;
     in-out property <string> agent-error;
     in-out property <string> project-error;
     in property <[Conn]> conns;
@@ -426,7 +429,8 @@ export component MenuWindow inherits Window {
                                 remove-project(id) => { root.remove-project(id); }
                                 browse(f) => { return root.browse(f); }
                                 open-brain(slug, what) => { root.open-brain(slug, what); }
-                                api-keys: root.api-keys; api-status: root.api-status;
+                                api-keys: root.api-keys; api-status: root.api-status; api-address: root.api-address; project-names: root.project-names;
+                                copy-api-address => { root.copy-api-address(); }
                                 create-api-key(p, n) => { root.create-api-key(p, n); }
                                 revoke-api-key(id) => { root.revoke-api-key(id); }
                                 shows(r, f) => { return root.shows(r, f); }

@@ -278,6 +278,8 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
         brain: p.brain.as_str().into(), model: p.model.as_str().into() }).collect::<Vec<_>>())));
     win.set_api_keys(ModelRc::new(VecModel::from(v.api_keys.iter().map(|k| ApiKeyUi { id: k.id.as_str().into(), name: k.name.as_str().into(), project: k.project.as_str().into(), created: k.created.as_str().into() }).collect::<Vec<_>>())));
     win.set_api_status(v.api_status.as_str().into());
+    win.set_api_address(v.api_address.as_str().into());
+    win.set_project_names(ModelRc::new(VecModel::from(v.projects.iter().map(|p| slint::SharedString::from(p.name.as_str())).collect::<Vec<_>>())));
     win.set_keys(ModelRc::new(VecModel::from(v.keys.iter().map(|k| KeyRowUi { id: k.id.into(), label: k.label.into(), set: k.set, status: k.status.into() }).collect::<Vec<_>>())));
     win.set_approvals(ModelRc::new(VecModel::from(v.approvals.iter().map(|(w, c)| Approval { who: w.as_str().into(), what: c.as_str().into() }).collect::<Vec<_>>())));
     win.set_jobs(ModelRc::new(VecModel::from(v.jobs.iter().map(|(n, t, busy)| Job { name: n.as_str().into(), who: "".into(), status: t.as_str().into(), dot: (if t.contains("waiting") { "w" } else if *busy { "ok" } else { "" }).into() }).collect::<Vec<_>>())));
@@ -374,6 +376,13 @@ fn wire(win: &MenuWindow) {
     // workflow API keys: the reply to create carries the key once; the host copies it (host/mod.rs)
     win.on_create_api_key(move |project, name| { send("projects.keys.create", serde_json::json!({"projectId": project.as_str(), "name": name.as_str()})); send("projects.keys.list", serde_json::json!({})); });
     win.on_revoke_api_key(move |id| { send("projects.keys.revoke", serde_json::json!({"id": id.as_str()})); send("projects.keys.list", serde_json::json!({})); });
+    win.on_copy_api_address(|| {
+        let address = VIEW.with(|v| v.borrow().as_ref().map(|v| v.api_address.clone()).unwrap_or_default());
+        OPEN.with(|o| if let Some(m) = o.borrow().as_ref() {
+            // asked now: the handle kept at open is None when the window was not on screen yet
+            if let Some(h) = hwnd_of(&m.win) { crate::host::clipboard::set(h, &address); m.win.set_toast("Address copied".into()); }
+        });
+    });
     // the key goes straight to kaito-core (Credential Manager); nothing here keeps it
     win.on_save_key(move |p, v| send("keys.set", serde_json::json!({"provider": p.as_str(), "value": v.trim()})));
     win.on_remove_key(move |p| send("keys.remove", serde_json::json!({"provider": p.as_str()})));
