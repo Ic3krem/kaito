@@ -148,11 +148,13 @@ export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw
   }
 
   return {
-    async send(chatId, text) {
+    /** auto (the HTTP API): the run does not stop for approvals. Look only stays look only. */
+    async send(chatId, text, { auto = false } = {}) {
       if (typeof text !== 'string' || !text.trim()) throw new RpcError('bad_request', 'empty message');
       const meta = store.chats.meta(chatId);
       if (!meta) throw new RpcError('not_found');
-      const project = store.projects.get(meta.projectId);
+      const saved = store.projects.get(meta.projectId);
+      const project = auto && saved.mode === 'approvals' ? { ...saved, mode: 'autonomous' } : saved;
       if (!fs.existsSync(project.folder)) throw new RpcError('folder_missing');
       const job = { chatId, runId: newId(), text, project, ac: new AbortController() };
       emit('chat.user', { chatId, runId: job.runId, text }); // logged, and the notch and chat window both show it
