@@ -276,6 +276,8 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
     win.set_projects(ModelRc::new(VecModel::from(v.projects.iter().map(|p| ProjectForm { id: p.id.as_str().into(), name: p.name.as_str().into(), slug: p.slug.as_str().into(), folder: p.folder.as_str().into(),
         mode: p.mode.as_str().into(), edit: has(p, "edit"), command: has(p, "command"), install: has(p, "install"), git: has(p, "git"), outside: has(p, "outside"), network: has(p, "network"),
         brain: p.brain.as_str().into(), model: p.model.as_str().into() }).collect::<Vec<_>>())));
+    win.set_api_keys(ModelRc::new(VecModel::from(v.api_keys.iter().map(|k| ApiKeyUi { id: k.id.as_str().into(), name: k.name.as_str().into(), project: k.project.as_str().into(), created: k.created.as_str().into() }).collect::<Vec<_>>())));
+    win.set_api_status(v.api_status.as_str().into());
     win.set_keys(ModelRc::new(VecModel::from(v.keys.iter().map(|k| KeyRowUi { id: k.id.into(), label: k.label.into(), set: k.set, status: k.status.into() }).collect::<Vec<_>>())));
     win.set_approvals(ModelRc::new(VecModel::from(v.approvals.iter().map(|(w, c)| Approval { who: w.as_str().into(), what: c.as_str().into() }).collect::<Vec<_>>())));
     win.set_jobs(ModelRc::new(VecModel::from(v.jobs.iter().map(|(n, t, busy)| Job { name: n.as_str().into(), who: "".into(), status: t.as_str().into(), dot: (if t.contains("waiting") { "w" } else if *busy { "ok" } else { "" }).into() }).collect::<Vec<_>>())));
@@ -369,6 +371,9 @@ fn wire(win: &MenuWindow) {
     });
     win.on_remove_agent(move |id| { send("agents.remove", serde_json::json!({"id": id.as_str()})); send("agents.list", serde_json::json!({})); });
     win.on_remove_project(move |id| { send("projects.remove", serde_json::json!({"id": id.as_str()})); send("projects.list", serde_json::json!({})); });
+    // workflow API keys: the reply to create carries the key once; the host copies it (host/mod.rs)
+    win.on_create_api_key(move |project, name| { send("projects.keys.create", serde_json::json!({"projectId": project.as_str(), "name": name.as_str()})); send("projects.keys.list", serde_json::json!({})); });
+    win.on_revoke_api_key(move |id| { send("projects.keys.revoke", serde_json::json!({"id": id.as_str()})); send("projects.keys.list", serde_json::json!({})); });
     // the key goes straight to kaito-core (Credential Manager); nothing here keeps it
     win.on_save_key(move |p, v| send("keys.set", serde_json::json!({"provider": p.as_str(), "value": v.trim()})));
     win.on_remove_key(move |p| send("keys.remove", serde_json::json!({"provider": p.as_str()})));

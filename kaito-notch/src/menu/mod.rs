@@ -101,6 +101,9 @@ pub struct View {
     pub agents: Vec<AgentRow>,
     pub projects: Vec<ProjectRow>,
     pub keys: Vec<KeyRow>,
+    /// The workflow API (agents/api.mjs): its keys and where it listens.
+    pub api_keys: Vec<ai::ApiKeyRow>,
+    pub api_status: String,
 }
 
 /// The Media page and the Sound card. `sessions` has one chip per app Windows lists.
@@ -303,6 +306,7 @@ impl View {
             now_ms: wall,
             pomo: s.pomo.run.then_some((s.pomo.focus, s.pomo.left)),
             agents: ai::agent_rows(&isl.ai_agents), projects: ai::project_rows(&isl.projects), keys: ai::key_rows(&isl.keys),
+            api_keys: ai::api_key_rows(&isl.api_keys, &ai::project_rows(&isl.projects)), api_status: ai::api_status(&isl.api),
         }
     }
 }

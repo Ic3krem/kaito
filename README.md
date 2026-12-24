@@ -67,6 +67,32 @@ with **Open in Obsidian**.
 
 Chats, agents and projects are files in `%APPDATA%\Kaito\ai`. Nothing is sent anywhere except to the model you picked.
 
+## Use Kaito from a workflow (optional)
+
+A script, n8n or any small app on the same PC can ask a project's agents over HTTP and listen to the run.
+
+1. Menu > Agents > Projects: press **API key** on a project. The key is copied once (`kaito_…`); Kaito keeps only its hash.
+2. **Workflow API** on the same page shows the address, e.g. `http://127.0.0.1:51234`. It is also in `%APPDATA%\Kaito\api.json`.
+   Kaito holds no port while there is no key; with a key it takes a free port and takes the same one again when it can.
+
+```sh
+# ask and wait for the answer
+curl -s http://127.0.0.1:51234/v1/ask -H "Authorization: Bearer kaito_..." -d '{"text":"What does this project do?"}'
+# -> {"chatId":"…","runId":"…","ok":true,"text":"…"}        add "chatId" to continue the same chat
+
+# long work: return at once, then listen (Server-Sent Events: user, step, delta, assistant, error, done)
+curl -s http://127.0.0.1:51234/v1/ask -H "Authorization: Bearer kaito_..." -d '{"text":"Add tests","wait":false}'
+curl -N http://127.0.0.1:51234/v1/chats/<chatId>/events -H "Authorization: Bearer kaito_..."
+```
+
+In n8n: an HTTP Request node, POST to `/v1/ask`, header `Authorization: Bearer kaito_…`, JSON body, and a long timeout
+(or `"wait": false` and poll the events).
+
+- A key works for one project: it can ask and listen there, and nothing else (no settings, keys, agents or approvals).
+- **API runs do not stop to ask you.** An "Ask me first" project runs as "Go ahead" for API calls; "Look only" stays look only.
+  Anyone holding the key can make the agents edit files and run commands on this PC, so give keys only to your own workflows.
+- Local only (127.0.0.1), and only while AI is on. Web pages are refused. **Revoke** removes a key at once.
+
 ## Parts
 
 | Folder | What | Built with |

@@ -5,6 +5,7 @@ import { T, Heading, Sub, Btn, Card, Switch, Field } from "theme.slint";
 
 export struct AgentForm { id: string, name: string, slug: string, good-at: string, runtime: string, provider: string, model: string, auth: string, instructions: string, tools: string, mode: string }
 export struct ProjectForm { id: string, name: string, slug: string, folder: string, mode: string, edit: bool, command: bool, install: bool, git: bool, outside: bool, network: bool, brain: string, model: string }
+export struct ApiKeyUi { id: string, name: string, project: string, created: string }
 export struct KeyRowUi { id: string, label: string, set: bool, status: string }
 
 component Row inherits Rectangle {
@@ -250,6 +251,10 @@ export component TeamSection inherits VerticalLayout {
     pure callback shows(string, string) -> bool;
     pure callback note(string) -> string;
     callback open-brain(string, string); // (project slug, spec|notes|skills|logs)
+    in property <[ApiKeyUi]> api-keys;
+    in property <string> api-status;
+    callback create-api-key(string, string); // (project id, key name)
+    callback revoke-api-key(string);
     property <bool> agent-open;
     property <AgentForm> agent-start;
     property <bool> project-open;
@@ -288,9 +293,23 @@ export component TeamSection inherits VerticalLayout {
         }
         Sub { text: p.mode == "autonomous" ? "Go ahead" : p.mode == "readonly" ? "Look only" : "Ask me first"; color: p.mode == "autonomous" ? T.amber : T.mute; font-size: 12px; vertical-alignment: center; }
         // one editor at a time: its fields are filled when it opens
+        Btn { text: "API key"; small: true; label: "New API key for " + p.name; clicked => { root.create-api-key(p.id, p.name); } }
         if !root.project-open: Btn { text: "Edit"; small: true; label: "Edit " + p.name; clicked => { root.project-error = ""; root.project-start = p; root.project-open = true; } }
         Btn { text: root.confirm == p.id ? "Sure?" : "Remove"; small: true; label: "Remove " + p.name; clicked => { if root.confirm == p.id { root.remove-project(p.id); root.confirm = ""; } else { root.confirm = p.id; } } }
     }
+
+    Heading { text: "Workflow API"; font-size: 16px; height: 34px; vertical-alignment: bottom; }
+    Sub { text: root.api-status; font-size: 12px; }
+    for k in root.api-keys: Row {
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 4px;
+            Text { text: k.name; color: T.ink; font-size: 14px; font-weight: 600; }
+            Sub { text: (k.project == "" ? "Project removed" : "Project " + k.project) + " · made " + k.created; font-size: 12px; }
+        }
+        Btn { text: root.confirm == k.id ? "Sure?" : "Revoke"; small: true; label: "Revoke " + k.name; clicked => { if root.confirm == k.id { root.revoke-api-key(k.id); root.confirm = ""; } else { root.confirm = k.id; } } }
+    }
+    Sub { text: "A key lets a workflow on this PC ask one project's agents over HTTP. Those runs do not stop to ask you (Look only projects stay look only). \"API key\" on a project makes one and copies it."; font-size: 12px; wrap: word-wrap; height: 40px; }
 
     HorizontalLayout {
         Heading { text: "Team"; font-size: 16px; height: 34px; vertical-alignment: bottom; }

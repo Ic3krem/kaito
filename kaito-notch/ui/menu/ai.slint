@@ -2,8 +2,8 @@
 // Agents' "Waiting for you" is the island's approval queue, so Approve/Deny match the notch.
 import { ComboBox } from "std-widgets.slint";
 import { T, Heading, Sub, Btn, Card, Dot, Switch, Field } from "theme.slint";
-import { TeamSection, KeysCard, AgentForm, ProjectForm, KeyRowUi } from "team.slint";
-export { AgentForm, ProjectForm, KeyRowUi }
+import { TeamSection, KeysCard, AgentForm, ProjectForm, KeyRowUi, ApiKeyUi } from "team.slint";
+export { AgentForm, ProjectForm, KeyRowUi, ApiKeyUi }
 
 export struct Approval { who: string, what: string }
 export struct Job { name: string, who: string, status: string, dot: string }
@@ -118,6 +118,10 @@ export component AgentsPage inherits Rectangle {
     callback remove-project(string);
     callback browse(string) -> string;
     callback open-brain(string, string);
+    in property <[ApiKeyUi]> api-keys;
+    in property <string> api-status;
+    callback create-api-key(string, string);
+    callback revoke-api-key(string);
     pure callback shows(string, string) -> bool;
     pure callback note(string) -> string;
     VerticalLayout {
@@ -163,6 +167,9 @@ export component AgentsPage inherits Rectangle {
             remove-project(id) => { root.remove-project(id); }
             browse(f) => { return root.browse(f); }
             open-brain(slug, what) => { root.open-brain(slug, what); }
+            api-keys: root.api-keys; api-status: root.api-status;
+            create-api-key(p, n) => { root.create-api-key(p, n); }
+            revoke-api-key(id) => { root.revoke-api-key(id); }
             shows(r, f) => { return root.shows(r, f); }
             note(m) => { return root.note(m); }
         }

@@ -8,7 +8,7 @@ import { MediaPage, SessionChip } from "menu/media.slint";
 import { CalendarPage, WeekEvent } from "menu/calendar.slint";
 import { BrainPage, BrainNode } from "menu/brain.slint";
 import { ControlsPage, Disp, BtDev } from "menu/controls.slint";
-import { ConnectionsPage, AgentsPage, AutomationsPage, SchedulerPage, Approval, Job, Conn, ConnBar, AgentForm, ProjectForm, KeyRowUi } from "menu/ai.slint";
+import { ConnectionsPage, AgentsPage, AutomationsPage, SchedulerPage, Approval, Job, Conn, ConnBar, AgentForm, ProjectForm, KeyRowUi, ApiKeyUi } from "menu/ai.slint";
 
 export { TaskRow, TaskColumn, SessionChip, WeekEvent, Approval, Job }
 
@@ -101,6 +101,10 @@ export component MenuWindow inherits Window {
     in property <[AgentForm]> ai-agents;
     in property <[ProjectForm]> projects;
     in property <[KeyRowUi]> keys;
+    in property <[ApiKeyUi]> api-keys;
+    in property <string> api-status;
+    callback create-api-key(string, string);
+    callback revoke-api-key(string);
     in-out property <string> agent-error;
     in-out property <string> project-error;
     in property <[Conn]> conns;
@@ -422,6 +426,9 @@ export component MenuWindow inherits Window {
                                 remove-project(id) => { root.remove-project(id); }
                                 browse(f) => { return root.browse(f); }
                                 open-brain(slug, what) => { root.open-brain(slug, what); }
+                                api-keys: root.api-keys; api-status: root.api-status;
+                                create-api-key(p, n) => { root.create-api-key(p, n); }
+                                revoke-api-key(id) => { root.revoke-api-key(id); }
                                 shows(r, f) => { return root.shows(r, f); }
                                 note(m) => { return root.project-note(m); }
                             }

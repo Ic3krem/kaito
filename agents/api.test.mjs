@@ -35,15 +35,15 @@ test('no_port_until_a_key_exists_and_freed_after_the_last', async t => {
   t.after(() => s.api.stop());
   assert.deepEqual(await s.api.sync(), { active: false, port: 0 });
   const made = await handle('projects.keys.create', { projectId: s.project.id, name: 'n8n' }, s.ctx);
-  assert.match(made.key.key, /^kaito_[\w-]{32}$/);
+  assert.match(made.created.key, /^kaito_[\w-]{32}$/);
   assert.equal(made.api.active, true);
   const port = made.api.port;
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(s.dir, 'api.json'), 'utf8')), { port, active: true });
-  assert.ok(!fs.readFileSync(path.join(s.dir, 'ai', 'apikeys.json'), 'utf8').includes(made.key.key)); // only the hash is kept
+  assert.ok(!fs.readFileSync(path.join(s.dir, 'ai', 'apikeys.json'), 'utf8').includes(made.created.key)); // only the hash is kept
   const listed = await handle('projects.keys.list', {}, s.ctx);
-  assert.deepEqual(listed.keys.map(k => [k.name, k.projectId, k.hash, k.key]), [['n8n', s.project.id, undefined, undefined]]);
+  assert.deepEqual(listed.apiKeys.map(k => [k.name, k.projectId, k.hash, k.key]), [['n8n', s.project.id, undefined, undefined]]);
   assert.equal((await s.call('/v1/health')).status, 200);
-  assert.deepEqual(await handle('projects.keys.revoke', { id: made.key.id }, s.ctx), { api: { active: false, port: 0 } });
+  assert.deepEqual(await handle('projects.keys.revoke', { id: made.created.id }, s.ctx), { api: { active: false, port: 0 } });
   await assert.rejects(fetch(`http://127.0.0.1:${port}/v1/health`));
   // active again: the same port when it is still free
   assert.equal((await handle('projects.keys.create', { projectId: s.project.id, name: 'again' }, s.ctx)).api.port, port);
@@ -117,5 +117,5 @@ test('removing_a_project_drops_its_keys', async t => {
   t.after(() => s.api.stop());
   await handle('projects.keys.create', { projectId: s.project.id, name: 'k' }, s.ctx);
   await handle('projects.remove', { id: s.project.id }, s.ctx);
-  assert.deepEqual(await handle('projects.keys.list', {}, s.ctx), { keys: [], api: { active: false, port: 0 } });
+  assert.deepEqual(await handle('projects.keys.list', {}, s.ctx), { apiKeys: [], api: { active: false, port: 0 } });
 });

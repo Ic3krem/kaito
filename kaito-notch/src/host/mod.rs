@@ -172,7 +172,7 @@ impl App {
         if let Some(c) = &self.core {
             for (kind, data) in self.island.core_out.drain(..) {
                 let id = c.request(&kind, data);
-                if kind.ends_with(".save") || kind.ends_with(".remove") || kind == "keys.set" { self.menu_writes.insert(id); }
+                if kind.ends_with(".save") || kind.ends_with(".remove") || kind == "keys.set" || kind.starts_with("projects.keys.") { self.menu_writes.insert(id); }
                 else if kind.starts_with("chat.") { self.chat_reqs.insert(id, kind); }
             }
         }
@@ -494,7 +494,7 @@ impl App {
                     if *on {
                         self.island.core_out.push(("ai.limits".into(), serde_json::json!({})));
                         // ai_off replies while AI is off: harmless; agents.online repeats these once kaito-agents is up
-                        for kind in ["approval.list", "agents.list", "projects.list", "keys.status", "chat.latest"] { self.island.core_out.push((kind.into(), serde_json::json!({}))); }
+                        for kind in ["approval.list", "agents.list", "projects.list", "projects.keys.list", "keys.status", "chat.latest"] { self.island.core_out.push((kind.into(), serde_json::json!({}))); }
                     }
                 }
                 // first: a chat reply's fields must not be read as calendar events or lists
@@ -507,6 +507,13 @@ impl App {
                     if let Some(v) = body.get("agents") { self.island.ai_agents = v.clone(); }
                     if let Some(v) = body.get("projects") { self.island.projects = v.clone(); }
                     if let Some(v) = body.get("keys") { self.island.keys = v.clone(); }
+                    if let Some(v) = body.get("apiKeys") { self.island.api_keys = v.clone(); }
+                    if let Some(v) = body.get("api") { self.island.api = v.clone(); }
+                    // a new workflow API key: this reply is the only time it exists outside kaito-agents
+                    if let Some(k) = body.get("created").and_then(|c| c["key"].as_str()) {
+                        clipboard::set(self.hwnd(), k);
+                        crate::menu::ui::toast("API key copied. Paste it into your workflow now: Kaito does not show it again.");
+                    }
                     if let Some(items) = body.get("items") { self.island.set_tasks_from_core(items); }
                     if let Some(ev) = body.get("events") {
                         if self.island.set_events(ev, crate::calendar::wall_ms()) { let now = self.now(); self.notch.wake(now); }
@@ -533,7 +540,7 @@ impl App {
                 CoreMsg::Event { name, data } => match name.as_str() {
                     "agents.online" => {
                         self.island.thread.restarted();
-                        for kind in ["approval.list", "agents.list", "projects.list", "chat.latest"] { self.island.core_out.push((kind.into(), serde_json::json!({}))); }
+                        for kind in ["approval.list", "agents.list", "projects.list", "projects.keys.list", "chat.latest"] { self.island.core_out.push((kind.into(), serde_json::json!({}))); }
                     }
                     "keys.changed" => if let Some(k) = data.get("keys") { self.island.keys = k.clone(); },
                     "tasks.changed" => self.island.core_out.push(("tasks.list".into(), serde_json::json!({}))),
