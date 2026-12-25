@@ -71,7 +71,7 @@ Chats, agents and projects are files in `%APPDATA%\Kaito\ai`. Nothing is sent an
 
 A script, n8n or any small app on the same PC can ask a project's agents over HTTP and listen to the run.
 
-1. Menu > Agents > Workflow API: press **+ API key**, name it and pick the project. The key is copied once (`kaito_…`); Kaito keeps only its hash.
+1. Menu > Agents > API tab: press **+ API key**, name it and pick the project. The key is copied once (`kaito_…`); Kaito keeps only its hash.
 2. The same section shows the address, e.g. `http://127.0.0.1:51234` (**Copy address**). It is also in `%APPDATA%\Kaito\api.json`.
    Kaito holds no port while there is no key; with a key it takes a free port and takes the same one again when it can.
 

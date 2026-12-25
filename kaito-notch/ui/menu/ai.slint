@@ -151,7 +151,8 @@ export component AgentsPage inherits Rectangle {
             if i == 0: Btn { text: "Deny"; small: true; clicked => { root.decide(false); } }
             if i == 0: Btn { text: "Approve"; small: true; primary: true; clicked => { root.decide(true); } }
         }
-        Heading { text: "Jobs"; font-size: 16px; height: 34px; vertical-alignment: bottom; }
+        // no empty heading: right above the tabs it reads as their title
+        if root.jobs.length > 0: Heading { text: "Jobs"; font-size: 16px; height: 34px; vertical-alignment: bottom; }
         for j in root.jobs: ListRow {
             Dot { kind: j.dot; y: 10px; }
             VerticalLayout {
