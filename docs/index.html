@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kaito: a small notch for Windows</title>
+<meta name="description" content="Kaito is a free, open-source notch for Windows: music with lyrics, calendar, tasks, and a small team of AI agents.">
+<link rel="icon" href="kaito.png">
+<style>
+  :root { --bg:#0d0e10; --card:#1a1b1e; --line:#26272b; --ink:#f2f2f0; --mute:#9a9ba0; --on:#8fe8bf; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 Inter, "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 880px; margin: 0 auto; padding: 56px 20px 72px; }
+  h1, h2 { font-family: "Space Grotesk", "Segoe UI", system-ui, sans-serif; letter-spacing:-.02em; line-height:1.15; margin:0; }
+  h1 { font-size: clamp(34px, 6vw, 52px); }
+  h2 { font-size: 22px; margin: 56px 0 14px; }
+  p { margin: 0; }
+  a { color: var(--on); }
+  .mute { color: var(--mute); }
+  header { display:flex; align-items:center; gap:12px; margin-bottom:48px; }
+  header img { width:36px; height:36px; }
+  header b { font-size:18px; }
+  header a { margin-left:auto; text-decoration:none; }
+  .lead { font-size:19px; color:var(--mute); max-width:36em; margin-top:16px; }
+  .cta { display:flex; flex-wrap:wrap; align-items:center; gap:14px; margin-top:28px; }
+  .btn { background:var(--ink); color:#111; font-weight:600; text-decoration:none; padding:12px 22px; border-radius:10px; }
+  .btn:hover { background:#fff; }
+  .btn:focus-visible, a:focus-visible { outline:2px solid var(--on); outline-offset:3px; }
+  .shot { display:block; width:100%; max-width:608px; height:auto; margin:44px auto 0; border-radius:14px; border:1px solid var(--line); }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px; }
+  .stat b { display:block; font:600 34px/1.1 "Space Grotesk", "Segoe UI", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  .stat span { color:var(--mute); font-size:14px; }
+  table { width:100%; border-collapse:collapse; margin-top:16px; font-variant-numeric: tabular-nums; }
+  th, td { text-align:left; padding:10px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--mute); font-weight:500; font-size:14px; }
+  td:last-child, th:last-child { text-align:right; }
+  .bar { height:8px; border-radius:4px; background:var(--on); min-width:2px; }
+  td.w { width:45%; }
+  ul { margin:0; padding-left:20px; color:var(--mute); }
+  li { margin:6px 0; }
+  li b { color:var(--ink); font-weight:500; }
+  footer { margin-top:64px; color:var(--mute); font-size:14px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="kaito.png" alt="">
+    <b>Kaito</b>
+    <a href="https://github.com/Ic3krem/kaito">GitHub</a>
+  </header>
+
+  <h1>A small notch for Windows.</h1>
+  <p class="lead">Kaito sits on a screen edge as a black island and wakes up to show what is going on: music with synced lyrics, your next meeting, tasks, and a small team of AI agents that work in your folders.</p>
+  <div class="cta">
+    <a class="btn" id="dl" href="https://github.com/Ic3krem/kaito/releases/latest">Download for Windows</a>
+    <span class="mute" id="dl-note">Free and open source · Windows 10 and 11 (x64)</span>
+  </div>
+  <img class="shot" src="notch-chat.png" width="608" height="375" alt="The Kaito notch open on its Chat tab, showing an agent's answer">
+
+  <h2>Downloads</h2>
+  <div class="stats" aria-live="polite">
+    <div class="stat"><b id="total">–</b><span>installer downloads, all versions</span></div>
+    <div class="stat"><b id="latest">–</b><span id="latest-label">latest version</span></div>
+    <div class="stat"><b id="stars">–</b><span>GitHub stars</span></div>
+  </div>
+  <table>
+    <thead><tr><th>Version</th><th>Released</th><th class="w"><span class="mute">Share</span></th><th>Downloads</th></tr></thead>
+    <tbody id="rows"><tr><td colspan="4" class="mute">Loading the counts from GitHub…</td></tr></tbody>
+  </table>
+  <p class="mute" style="margin-top:10px;font-size:14px" id="asof">Counts come live from GitHub each time this page loads.</p>
+
+  <h2>What it does</h2>
+  <ul>
+    <li><b>Music:</b> what is playing, with synced lyrics.</li>
+    <li><b>Your day:</b> the next meeting, the month's calendar and your tasks.</li>
+    <li><b>System:</b> volume and output changes, battery, quick tiles, stats.</li>
+    <li><b>AI agents (optional):</b> press Ctrl+Alt+K, type, and a team of agents works in your project folder. They use your own Claude or Codex sign-in.</li>
+    <li><b>Workflow API (new in 2.2):</b> a workflow on your PC can ask a project's agents over HTTP with a key.</li>
+  </ul>
+
+  <footer>Apache-2.0 · <a href="https://github.com/Ic3krem/kaito">Source and docs on GitHub</a></footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const n = x => x.toLocaleString('en-US');
+const api = 'https://api.github.com/repos/Ic3krem/kaito';
+// count only what a person installs: the Setup.exe and the old zips, not source archives (GitHub does not count those)
+Promise.all([fetch(api + '/releases?per_page=100'), fetch(api)]).then(async ([r, repo]) => {
+  if (!r.ok) throw new Error(r.status);
+  const rels = (await r.json()).filter(x => !x.draft).map(x => ({
+    tag: x.tag_name, date: (x.published_at || '').slice(0, 10), url: x.html_url, pre: x.prerelease,
+    count: x.assets.reduce((s, a) => s + a.download_count, 0),
+    setup: (x.assets.find(a => /Setup\.exe$/i.test(a.name)) || x.assets[0] || {}).browser_download_url,
+  }));
+  const total = rels.reduce((s, x) => s + x.count, 0), max = Math.max(1, ...rels.map(x => x.count));
+  const top = rels.find(x => !x.pre) || rels[0];
+  $('total').textContent = n(total);
+  if (top) {
+    $('latest').textContent = n(top.count);
+    $('latest-label').textContent = 'downloads of ' + top.tag + ', the latest';
+    if (top.setup) { $('dl').href = top.setup; $('dl').textContent = 'Download Kaito ' + top.tag.replace(/^v/, ''); }
+  }
+  if (repo.ok) $('stars').textContent = n((await repo.json()).stargazers_count);
+  const rows = $('rows'); rows.textContent = '';
+  for (const x of rels) {
+    const tr = rows.insertRow();
+    const a = Object.assign(document.createElement('a'), { href: x.url, textContent: x.tag });
+    tr.insertCell().append(a);
+    tr.insertCell().textContent = x.date;
+    const bar = Object.assign(document.createElement('div'), { className: 'bar' }); bar.style.width = (100 * x.count / max) + '%';
+    const w = tr.insertCell(); w.className = 'w'; w.append(bar);
+    tr.insertCell().textContent = n(x.count);
+  }
+  $('asof').textContent = 'Counts come live from GitHub. Read ' + new Date().toLocaleString() + '.';
+}).catch(() => {
+  $('rows').innerHTML = '<tr><td colspan="4" class="mute">GitHub did not answer (it limits how often a visitor can ask). The counts are also on the <a href="https://github.com/Ic3krem/kaito/releases">releases page</a>.</td></tr>';
+});
+</script>
+</body>
+</html>
