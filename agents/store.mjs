@@ -27,10 +27,10 @@ const str = (v, name, required = true) => {
 };
 const isDir = p => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 
-function readJson(file, fallback) {
+export function readJson(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code === 'ENOENT') return fallback; throw e; }
 }
-function writeJson(file, value) { // temp + rename: a crash never leaves half a file
+export function writeJson(file, value) { // temp + rename: a crash never leaves half a file
   const tmp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(value, null, 1));
   fs.renameSync(tmp, file);

@@ -2,8 +2,8 @@
 // Agents' "Waiting for you" is the island's approval queue, so Approve/Deny match the notch.
 import { ComboBox } from "std-widgets.slint";
 import { T, Heading, Sub, Btn, Card, Dot, Switch, Field } from "theme.slint";
-import { TeamSection, KeysCard, AgentForm, ProjectForm, KeyRowUi } from "team.slint";
-export { AgentForm, ProjectForm, KeyRowUi }
+import { TeamSection, KeysCard, AgentForm, ProjectForm, KeyRowUi, ApiKeyUi } from "team.slint";
+export { AgentForm, ProjectForm, KeyRowUi, ApiKeyUi }
 
 export struct Approval { who: string, what: string }
 export struct Job { name: string, who: string, status: string, dot: string }
@@ -27,8 +27,8 @@ component Bar inherits VerticalLayout {
 }
 
 component ListRow inherits Rectangle {
-    min-height: 48px;
-    HorizontalLayout { spacing: 12px; padding-top: 10px; padding-bottom: 10px; @children }
+    min-height: max(48px, l.min-height); // see Row in team.slint
+    l := HorizontalLayout { spacing: 12px; padding-top: 10px; padding-bottom: 10px; @children }
     Rectangle { y: parent.height - 1px; height: 1px; background: T.line; }
 }
 
@@ -118,6 +118,13 @@ export component AgentsPage inherits Rectangle {
     callback remove-project(string);
     callback browse(string) -> string;
     callback open-brain(string, string);
+    in property <[ApiKeyUi]> api-keys;
+    in property <string> api-status;
+    callback create-api-key(string, string);
+    callback revoke-api-key(string);
+    in property <string> api-address;
+    in property <[string]> project-names;
+    callback copy-api-address;
     pure callback shows(string, string) -> bool;
     pure callback note(string) -> string;
     VerticalLayout {
@@ -144,7 +151,8 @@ export component AgentsPage inherits Rectangle {
             if i == 0: Btn { text: "Deny"; small: true; clicked => { root.decide(false); } }
             if i == 0: Btn { text: "Approve"; small: true; primary: true; clicked => { root.decide(true); } }
         }
-        Heading { text: "Jobs"; font-size: 16px; height: 34px; vertical-alignment: bottom; }
+        // no empty heading: right above the tabs it reads as their title
+        if root.jobs.length > 0: Heading { text: "Jobs"; font-size: 16px; height: 34px; vertical-alignment: bottom; }
         for j in root.jobs: ListRow {
             Dot { kind: j.dot; y: 10px; }
             VerticalLayout {
@@ -163,6 +171,10 @@ export component AgentsPage inherits Rectangle {
             remove-project(id) => { root.remove-project(id); }
             browse(f) => { return root.browse(f); }
             open-brain(slug, what) => { root.open-brain(slug, what); }
+            api-keys: root.api-keys; api-status: root.api-status; api-address: root.api-address; project-names: root.project-names;
+            copy-api-address => { root.copy-api-address(); }
+            create-api-key(p, n) => { root.create-api-key(p, n); }
+            revoke-api-key(id) => { root.revoke-api-key(id); }
             shows(r, f) => { return root.shows(r, f); }
             note(m) => { return root.note(m); }
         }

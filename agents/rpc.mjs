@@ -40,11 +40,15 @@ async function ask({ chatId, text, fresh }, { store, orchestrator }) {
   return { chatId: id, project: store.projects.get(projectId).name, ...await orchestrator.send(id, text) };
 }
 
-export async function handle(type, data = {}, { store, approvals, orchestrator }) {
+export async function handle(type, data = {}, { store, approvals, orchestrator, api }) {
   switch (type) {
     case 'projects.list': return { projects: store.projects.list() };
     case 'projects.save': return { project: store.projects.save(data) };
-    case 'projects.remove': store.projects.remove(data.id); return {};
+    case 'projects.remove': store.projects.remove(data.id); if (api) { api.keys.removeProject(data.id); await api.sync(); } return {};
+    // HTTP API keys (api.mjs): the key itself is returned once, by create
+    case 'projects.keys.list': return { apiKeys: api.keys.list(), api: api.status() };
+    case 'projects.keys.create': { const created = api.keys.create(data); return { created, api: await api.sync() }; }
+    case 'projects.keys.revoke': api.keys.revoke(data.id); return { api: await api.sync() };
     case 'agents.list': return { agents: store.agents.list() };
     case 'agents.save': return { agent: store.agents.save(data) };
     case 'agents.remove': store.agents.remove(data.id); return {};

@@ -15,6 +15,36 @@ pub struct ProjectRow { pub id: String, pub name: String, pub slug: String, pub 
 #[derive(Clone, Debug, PartialEq)]
 pub struct KeyRow { pub id: &'static str, pub label: &'static str, pub set: bool, pub status: &'static str }
 
+/// One workflow API key (agents/api.mjs): its name and project, never the key.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ApiKeyRow { pub id: String, pub name: String, pub project: String, pub created: String }
+
+/// `keys` = kaito-agents' `apiKeys`; a key whose project is gone shows no project name. `local` turns Unix ms into
+/// local wall-clock ms, so "made" is the owner's date.
+pub fn api_key_rows(keys: &Value, projects: &[ProjectRow], local: impl Fn(i64) -> i64) -> Vec<ApiKeyRow> {
+    keys.as_array().into_iter().flatten().map(|k| ApiKeyRow {
+        id: S(k, "id"), name: S(k, "name"),
+        project: projects.iter().find(|p| p.id == S(k, "projectId")).map(|p| p.name.clone()).unwrap_or_default(),
+        created: crate::calendar::ms_iso(local(k["created"].as_i64().unwrap_or(0))).chars().take(10).collect(),
+    }).collect()
+}
+
+/// `api` = kaito-agents' `{active, port}`: the address a workflow calls; "" while the API is off.
+pub fn api_address(api: &Value) -> String {
+    match (api["active"].as_bool(), api["port"].as_u64()) {
+        (Some(true), Some(port)) => format!("http://127.0.0.1:{port}"),
+        _ => String::new(),
+    }
+}
+
+/// The status line: the address, or why there is none.
+pub fn api_status(api: &Value) -> String {
+    match api_address(api) {
+        a if a.is_empty() => "Off. Kaito holds no port until a key exists.".into(),
+        a => format!("On · {a}"),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field { Provider, Model, Auth, Instructions, Tools, Mode }
 
@@ -173,6 +203,20 @@ mod tests {
         assert_eq!((p[0].brain.as_str(), p[0].approve.clone()), ("gemini", vec!["git".to_string()]));
         assert_eq!(project_json(&p[0])["brain"], json!({"runtime":"http","provider":"gemini","model":"m"}));
         assert_eq!(project_json(&ProjectRow { brain: "codex".into(), ..p[0].clone() })["brain"], json!({"runtime":"codex","model":"m"}));
+    }
+
+    #[test]
+    fn api_keys_show_project_and_address_never_a_key() {
+        let p = [ProjectRow { id: "p1".into(), name: "App".into(), ..Default::default() }];
+        let rows = api_key_rows(&json!([{"id":"k1","name":"n8n","projectId":"p1","created":1798214400000i64,"key":"kaito_secret"},{"id":"k2","name":"old","projectId":"gone","created":0}]), &p, |ms| ms + 8 * 3_600_000);
+        assert_eq!((rows[0].name.as_str(), rows[0].project.as_str(), rows[0].created.as_str()), ("n8n", "App", "2026-12-26")); // 16:00 UTC is already the next day at +8
+        assert_eq!(rows[1].project, "");
+        assert!(!format!("{rows:?}").contains("kaito_secret"));
+        assert_eq!(api_status(&json!({"active":true,"port":51234})), "On · http://127.0.0.1:51234");
+        assert_eq!(api_address(&json!({"active":true,"port":51234})), "http://127.0.0.1:51234");
+        assert_eq!(api_address(&json!({"active":false,"port":51234})), "");
+        assert!(api_status(&json!({"active":false,"port":0})).starts_with("Off"));
+        assert!(api_status(&Value::Null).starts_with("Off"));
     }
 
     #[test]

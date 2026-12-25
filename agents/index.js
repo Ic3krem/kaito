@@ -10,6 +10,7 @@ import { handle } from './rpc.mjs';
 import { createApprovals } from './approvals.mjs';
 import { createOrchestrator } from './orchestrator.mjs';
 import { makeRuntimeFor } from './runtimes/index.mjs';
+import { openApi } from './api.mjs';
 
 const KAITO = path.join(process.env.APPDATA || '', 'Kaito');
 const brain = openBrain(path.join(KAITO, 'brain')); // made here: this process only runs while AI is on
@@ -27,7 +28,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   }
 });
 // stdin closes when AI is turned off or core dies: deny what is pending so no runtime keeps waiting, then exit
-const quit = () => { for (const r of orchestrator.running()) orchestrator.cancel(r.chatId); approvals.denyAll(); setTimeout(() => process.exit(0), 200); };
+const quit = () => { api.stop(); for (const r of orchestrator.running()) orchestrator.cancel(r.chatId); approvals.denyAll(); setTimeout(() => process.exit(0), 200); };
 process.stdin.on('end', quit);
 process.stdin.on('close', quit);
 
@@ -40,12 +41,15 @@ const busy = new Set();
 function send(type, data) {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ v: 1, id: `a${++n}`, type, token, data }));
 }
-export const emit = (name, data) => send('relay.event', { name, data });
+let api = null; // the HTTP API for workflows; its listeners see every event
+export const emit = (name, data) => { send('relay.event', { name, data }); api?.publish(name, data); };
 const approvals = createApprovals(emit);
 const orchestrator = createOrchestrator({ store, runtimeFor: makeRuntimeFor(keys), approvals, emit, brain });
+api = openApi({ dir: KAITO, store, orchestrator });
+api.sync().catch(e => console.error(e));
 
 async function answer(m) {
-  try { send('relay.reply', { to: m.id, ok: true, body: await handle(m.type, m.data ?? {}, { store, keys, emit, approvals, orchestrator }) }); }
+  try { send('relay.reply', { to: m.id, ok: true, body: await handle(m.type, m.data ?? {}, { store, keys, emit, approvals, orchestrator, api }) }); }
   catch (e) { send('relay.reply', { to: m.id, ok: false, error: e.code ?? 'error' }); if (!e.code) console.error(e); }
 }
 
