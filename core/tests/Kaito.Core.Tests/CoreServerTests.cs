@@ -223,6 +223,14 @@ public sealed class CoreServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Relay_says_when_node_is_missing()
+    {
+        _server.NodeMissing = () => true;
+        await using var ui = await TestClient.Connect(_server);
+        Assert.Equal("node_missing", (await ui.Ask("chat.send")).GetProperty("error").GetString());
+    }
+
+    [Fact]
     public async Task Agents_disconnect_fails_pending_with_ai_off()
     {
         var agents = await Agents(_server);

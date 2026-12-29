@@ -146,6 +146,7 @@ pub fn refusal(code: &str) -> String {
     match code {
         "folder_missing" => "That folder does not exist.".into(),
         "ai_off" => "Switch AI on first.".into(),
+        "node_missing" => "Install Node.js 20 or newer from nodejs.org, then switch AI off and on.".into(),
         "not_found" => "It was removed meanwhile.".into(),
         "bad_request" => "Kaito could not save that: check the fields.".into(),
         c => format!("Kaito could not save that ({c})."),

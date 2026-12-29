@@ -30,6 +30,7 @@ public static class Program
         var i = Array.IndexOf(args, "--agents");
         var entry = i >= 0 && i + 1 < args.Length ? args[i + 1] : Path.Combine(AppContext.BaseDirectory, "agents", "index.js");
         var agents = new AgentsSupervisor(new ProcessLauncher(), "node", entry, keys);
+        server.NodeMissing = () => settings.AiEnabled && agents.LastError is not null;
         settings.AiChanged += on => _ = agents.ApplyAsync(settings.AiEnabled); // re-read: events may arrive out of order
         await agents.ApplyAsync(settings.AiEnabled);
 

@@ -59,6 +59,9 @@ public sealed class CoreServer : IAsyncDisposable
     }
 
     public string Token { get; }
+
+    /// <summary>True when kaito-agents could not start (Node.js missing), so requests say that and not "ai_off".</summary>
+    public Func<bool>? NodeMissing { get; set; }
     public IPEndPoint LocalEndpoint => (IPEndPoint)_listener.LocalEndpoint;
 
     public void Start()
@@ -393,7 +396,7 @@ public sealed class CoreServer : IAsyncDisposable
     byte[]? Relay(Client from, string? id, string type, JsonElement data)
     {
         if (from.IsAgents) return Error(id, "bad_request");
-        if (_agents is not { } agents) return Error(id, "ai_off");
+        if (_agents is not { } agents) return Error(id, NodeMissing?.Invoke() == true ? "node_missing" : "ai_off");
         var rid = "r" + Interlocked.Increment(ref _relaySeq);
         _pending[rid] = new Pending(from, id, agents);
         // agents may have dropped between the read above and the add: AgentsGone already ran, so answer here
