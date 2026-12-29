@@ -92,7 +92,7 @@ export component MediaPage inherits Rectangle {
                 }
             }
         }
-        if root.sessions.length > 0: Heading { text: "Playing on this PC"; font-size: 16px; }
+        if root.sessions.length > 0: Heading { text: "Playing on this " + T.pc; font-size: 16px; }
         if root.sessions.length > 0: HorizontalLayout {
             spacing: 8px;
             alignment: start;
@@ -121,6 +121,6 @@ export component MediaPage inherits Rectangle {
             set-volume(v) => { root.set-volume(v); }
             set-output(i) => { root.set-output(i); }
         }
-        Sub { text: "Windows shares what each app is playing, with play and skip for the one the notch follows. Queues, likes and lyrics stay inside the app."; font-size: 12px; wrap: word-wrap; }
+        Sub { text: (T.mac ? "macOS shares what one app is playing, the one your media keys control." : "Windows shares what each app is playing, with play and skip for the one the notch follows.") + " Queues, likes and lyrics stay inside the app."; font-size: 12px; wrap: word-wrap; }
     }
 }

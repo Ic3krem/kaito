@@ -13,7 +13,7 @@ slint::include_modules!();
 
 const POLL: Duration = Duration::from_millis(250);
 
-struct Open {
+struct Open { stale: bool, filled: Instant,
     win: MenuWindow,
     _poll: slint::Timer,
     front: sys::Front,
@@ -86,7 +86,7 @@ pub fn open(rect: RectF, origin: (i32, i32), scale: f32, view: &View) {
     let front = sys::Front::new(&win);
     let poll = slint::Timer::default();
     poll.start(slint::TimerMode::Repeated, POLL, check);
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { win, _poll: poll, front, last_input: Instant::now(), cursor: crate::host::cursor(), seen_front: false, stats: Default::default(), stats_at: None, tiles_at: None }));
+    OPEN.with(|o| *o.borrow_mut() = Some(Open { stale: false, filled: Instant::now(), win, _poll: poll, front, last_input: Instant::now(), cursor: crate::host::cursor(), seen_front: false, stats: Default::default(), stats_at: None, tiles_at: None }));
     eprintln!("menu: shown in {} ms", t0.elapsed().as_millis());
 }
 
@@ -108,8 +108,16 @@ pub fn close() {
 
 /// New island state for an open menu.
 pub fn refresh(view: &View) {
-    VIEW.with(|v| *v.borrow_mut() = Some(view.clone()));
-    OPEN.with(|o| if let Some(m) = o.borrow().as_ref() { fill(&m.win, view, PAGE.with(|p| p.get())); });
+    let same = VIEW.with(|v| v.borrow_mut().replace(view.clone())).is_some_and(|old| old.same(view));
+    // the notch calls this on every eye move: the same content waits for `check`, which fills at most once a second
+    OPEN.with(|o| if let Some(m) = o.borrow_mut().as_mut() { m.stale = true; if !same { m.fill(view); } });
+}
+
+impl Open {
+    fn fill(&mut self, view: &View) {
+        (self.stale, self.filled) = (false, Instant::now());
+        fill(&self.win, view, PAGE.with(|p| p.get()));
+    }
 }
 
 /// A menu window filled with `view` on `page`, not shown and not wired (look checks).
@@ -553,6 +561,9 @@ fn check() {
         if PAGE.with(|p| p.get()) == Page::Controls && m.tiles_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(5)) {
             m.tiles_at = Some(Instant::now());
             read_tiles();
+        }
+        if m.stale && m.filled.elapsed() >= Duration::from_secs(1) {
+            if let Some(v) = VIEW.with(|v| v.borrow().clone()) { m.fill(&v); }
         }
         if let Some(front) = m.front.has() {
             if front { m.seen_front = true; }

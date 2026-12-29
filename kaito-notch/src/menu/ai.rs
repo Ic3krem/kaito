@@ -135,7 +135,7 @@ pub fn key_rows(keys: &Value) -> Vec<KeyRow> {
 
 pub fn project_note(mode: &str) -> &'static str {
     match mode {
-        "autonomous" => "Go ahead — not confined: agents edit, run commands and install without asking, anywhere on this PC.",
+        "autonomous" => "Go ahead — not confined: agents edit, run commands and install without asking, anywhere on this computer.",
         "readonly" => "Look only: agents only read the project. They can still add what they learn to the brain.",
         _ => "Agents ask in the notch before the ticked kinds of action (Advanced).",
     }

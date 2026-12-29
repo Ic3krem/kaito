@@ -20,6 +20,9 @@ export global T {
     out property <color> field: #0f1012;
     out property <string> head: "Space Grotesk";
     out property <string> body: "Inter";
+    out property <bool> mac: Platform.os == OperatingSystemType.macos;
+    // for "on this PC"
+    out property <string> pc: mac ? "Mac" : "PC";
 }
 
 // .h1/.h2/.h3: Space Grotesk, tight

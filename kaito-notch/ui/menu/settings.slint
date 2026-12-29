@@ -28,12 +28,12 @@ export component SettingsPage inherits Rectangle {
         alignment: start;
         width: min(680px, root.width);
         Group { text: "General"; }
-        SetRow { label: "Start Kaito when Windows starts"; Switch { checked: root.startup; label: "Start at sign-in"; toggled(on) => { root.setting("startup", on ? "on" : "off"); } } }
+        SetRow { label: T.mac ? "Open Kaito at login" : "Start Kaito when Windows starts"; Switch { checked: root.startup; label: "Start at sign-in"; toggled(on) => { root.setting("startup", on ? "on" : "off"); } } }
         SetRow { label: "Open the menu with a long press"; ComboBox { model: ["0.5 s", "0.8 s", "Off"]; current-index: root.press; width: 140px; selected => { root.setting("longPress", self.current-index); } } }
         Group { text: "Notch"; }
         SetRow { label: "Edge"; note: "Dragging the notch to another edge changes this too."; ComboBox { model: ["Top", "Bottom", "Left", "Right"]; current-index: root.edge; width: 140px; selected => { root.setting("edge", self.current-index); } } }
         if root.camera: SetRow { label: "Keep Kaito's eyes beside the camera"; note: "Off hides them behind it until you point at the notch."; Switch { checked: root.eyes; label: "Eyes beside the camera"; toggled(on) => { root.setting("cameraEyes", on ? "on" : "off"); } } }
-        SetRow { label: "When a full-screen app or game runs"; ComboBox { model: ["Hide Kaito", "Show CPU, GPU, RAM"]; current-index: root.game; width: 200px; selected => { root.setting("game", self.current-index); } } }
+        SetRow { label: "When a full-screen app or game runs"; ComboBox { model: ["Hide Kaito", T.mac ? "Show CPU and RAM" : "Show CPU, GPU, RAM"]; current-index: root.game; width: 200px; selected => { root.setting("game", self.current-index); } } }
         SetRow { label: "Tabs on the notch"; Sub { text: "Today, Music, and what you connect"; } }
         Group { text: "Integrations"; }
         SetRow { label: "Microsoft 365 calendar"; Sub { text: "Coming later"; } }
@@ -63,7 +63,7 @@ export component SettingsPage inherits Rectangle {
             Switch { checked: root.ai; label: "AI agents"; toggled(on) => { root.set-ai(on); } }
         }
         Group { text: "Privacy"; }
-        SetRow { label: "Everything stays on this PC"; note: "Kaito has no cloud. Calendars and AI tools you connect talk to their own services."; Sub { text: "Always"; } }
+        SetRow { label: "Everything stays on this " + T.pc; note: "Kaito has no cloud. Calendars and AI tools you connect talk to their own services."; Sub { text: "Always"; } }
         Group { text: "About"; }
         SetRow { label: "Kaito " + root.version; Sub { text: "Made with Slint"; } }
         Sub { text: "Fonts: Inter and Space Grotesk, SIL Open Font License 1.1."; font-size: 12px; height: 32px; }

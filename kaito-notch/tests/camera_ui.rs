@@ -189,6 +189,24 @@ mod behaviour {
     }
 
     #[test]
+    fn a_new_song_shows_for_a_moment() {
+        let mut n = notch(true);
+        n.eyes = true;
+        run(&mut n, 0, 3_000);
+        n.set_around(640.0, false, 3_000);
+        assert_eq!(n.state(), State::Pill);
+        run(&mut n, 3_000, 60_000);
+        assert_eq!(n.state(), State::Bump, "still playing, eyes only");
+        n.set_around(640.0, false, 60_000);
+        assert_eq!(n.state(), State::Bump, "not again for the same thing");
+        n.set_around(640.0, true, 61_000);
+        n.calm = true;
+        n.set(State::Rest, 62_000);
+        n.set_around(640.0, false, 63_000);
+        assert_eq!(n.state(), State::Rest, "not over a full-screen app");
+    }
+
+    #[test]
     fn hover_shows_wings_and_one_click_opens() {
         let mut n = notch(true);
         run(&mut n, 0, 3_000);

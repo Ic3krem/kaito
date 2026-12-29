@@ -160,10 +160,13 @@ impl Notch {
 
     /// Around a camera: how wide the open island is, and whether there is nothing to tell.
     pub fn set_around(&mut self, open_w: f32, idle: bool, now: u64) {
-        let ended = idle && !self.idle;
+        let (ended, began) = (idle && !self.idle, !idle && self.idle);
         self.idle = idle;
         if open_w != self.open_w { self.open_w = open_w; self.retarget(); }
-        if ended && self.cam().is_some() && self.c.state == State::Pill { self.set(State::Bump, now); }
+        if self.cam().is_none() || self.drag.is_some() { return; }
+        if ended && self.c.state == State::Pill { self.set(State::Bump, now); }
+        // a song started: its title drops for a moment, then the eyes are back
+        if began { self.wake(now); }
     }
 
     pub fn set_mic_cam(&mut self, mic: bool, cam: bool) {

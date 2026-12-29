@@ -1,8 +1,8 @@
 // What went wrong and what to do about it. The notch shows the same words: kaito-notch/src/ui/thread.rs ERRORS (its test compares them).
 export const ERRORS = {
   needs_key: 'This model needs an API key: add it in the menu, AI connections.',
-  needs_signin: 'Sign in to this AI tool on your PC first, then try again.',
-  not_installed: 'The AI tool for this chat is not installed on this PC.',
+  needs_signin: 'Sign in to this AI tool on this computer first, then try again.',
+  not_installed: 'The AI tool for this chat is not installed on this computer.',
   unreachable: "Can't reach the model. Check your connection and try again.",
   folder_missing: "This project's folder is missing. Fix it in the menu, Agents.",
   claude_error: 'Claude stopped with an error.',

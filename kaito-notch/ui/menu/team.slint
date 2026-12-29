@@ -372,7 +372,7 @@ export component TeamSection inherits VerticalLayout {
             cancel => { root.key-open = false; }
             create(i, name) => { root.create-api-key(root.projects[i].id, name == "" ? root.projects[i].name : name); root.key-open = false; }
         }
-        if root.api-keys.length == 0 && !root.key-open: Sub { text: root.projects.length == 0 ? "Make a project first: a key lets a workflow on this PC ask that project's agents." : "No keys yet. A key lets a workflow on this PC ask one project's agents over HTTP."; font-size: 12px; height: 30px; }
+        if root.api-keys.length == 0 && !root.key-open: Sub { text: root.projects.length == 0 ? "Make a project first: a key lets a workflow on this " + T.pc + " ask that project's agents." : "No keys yet. A key lets a workflow on this " + T.pc + " ask one project's agents over HTTP."; font-size: 12px; height: 30px; }
         for k in root.api-keys: Row {
             VerticalLayout {
                 horizontal-stretch: 1;
@@ -436,6 +436,6 @@ export component KeysCard inherits Card {
             Btn { text: "Save"; small: true; label: "Save " + k.label; clicked => { if f.text != "" { root.save-key(k.id, f.text); f.text = ""; } } }
             if k.set: Btn { text: "Remove"; small: true; label: "Remove " + k.label; clicked => { root.remove-key(k.id); } }
         }
-        Sub { text: "Keys go to Windows Credential Manager and are handed only to kaito-agents. Kaito never shows them again."; font-size: 12px; wrap: word-wrap; height: 40px; }
+        Sub { text: "Keys go to " + (T.mac ? "the Mac's Keychain" : "Windows Credential Manager") + " and are handed only to kaito-agents. Kaito never shows them again."; font-size: 12px; wrap: word-wrap; height: 40px; }
     }
 }

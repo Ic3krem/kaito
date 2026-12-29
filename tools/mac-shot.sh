@@ -40,7 +40,7 @@ if [ -d "$here/../out/mediaremote" ]; then
   helper() { /usr/bin/perl "$here/../out/mediaremote/mediaremote-adapter.pl" "$here/../out/mediaremote/MediaRemoteAdapter.framework" "$@"; }
   echo "macOS says: $(helper get --no-artwork | cut -c1-300)"
   helper send 2 || true; sleep 2; shot 8b-paused; echo "player: $(tr '\n' ' ' <"$data/player.log")"
-  osascript -e 'set volume output volume 30' || true; sleep 0.7; shot 8c-volume; alive volume
+  osascript -e 'set volume output volume 70' -e 'delay 1' -e 'set volume output volume 30' || true; sleep 0.7; shot 8c-volume; alive volume
   pkill -f "$data/Player.app" || true; sleep 1
 fi
 d move "$mid" 6; sleep 1; d drag "$mid" 6 $((w - 10)) $((h / 2)); sleep 2; shot 9-dragged-right; alive drag

@@ -322,6 +322,11 @@ impl View {
     }
 }
 
+impl View {
+    /// Shows the same: all but the clock that ages are measured against.
+    pub fn same(&self, o: &View) -> bool { *self == View { now_ms: self.now_ms, ..o.clone() } }
+}
+
 /// "Thursday, December 10"
 pub fn long_date(local: i64) -> String {
     let iso = ms_iso(local);
@@ -455,6 +460,13 @@ mod tests {
         assert_eq!((by("e").day, by("e").top), (0, 0.0));
         assert_eq!(w.now, Some(5.0));
         assert_eq!(long_date(now), "Thursday, December 10");
+    }
+
+    #[test]
+    fn only_the_clock_moving_is_the_same_view() {
+        let a = View { now_ms: 1, ..Default::default() };
+        assert!(a.same(&View { now_ms: 66, ..Default::default() }));
+        assert!(!a.same(&View { now_ms: 1, due_today: 1, ..Default::default() }));
     }
 
     #[test]

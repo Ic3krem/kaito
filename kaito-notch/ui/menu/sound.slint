@@ -35,6 +35,6 @@ export component SoundCard inherits Card {
                 selected => { root.set-output(self.current-index); }
             }
         }
-        if root.live: Sub { text: "Change the output in Windows sound settings."; font-size: 12px; wrap: word-wrap; }
+        if root.live: Sub { text: T.mac ? "Change the output in System Settings, Sound." : "Change the output in Windows sound settings."; font-size: 12px; wrap: word-wrap; }
     }
 }

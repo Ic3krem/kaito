@@ -99,7 +99,7 @@ export component ConnectionsPage inherits Rectangle {
             }
         }
         KeysCard { keys: root.keys; save-key(p, v) => { root.save-key(p, v); } remove-key(p) => { root.remove-key(p); } }
-        Sub { text: "Kaito reads limits from each tool's own app on this PC (Claude Code, Codex, the Antigravity app) and never stores your tokens. A tool that cannot be read shows why, never 0%. Refreshed every 10 minutes and when you open this page."; font-size: 12px; wrap: word-wrap; }
+        Sub { text: "Kaito reads limits from each tool's own app on this " + (T.mac ? "Mac (Claude Code, Codex)" : "PC (Claude Code, Codex, the Antigravity app)") + " and never stores your tokens. A tool that cannot be read shows why, never 0%. Refreshed every 10 minutes and when you open this page."; font-size: 12px; wrap: word-wrap; }
     }
 }
 

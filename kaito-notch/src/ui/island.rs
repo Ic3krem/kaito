@@ -226,6 +226,7 @@ impl Island {
         let s = &self.s;
         let line = |kind, text: String| TopLine { kind, text, act: None, music: false };
         if s.game == Some(GameMode::Stats) {
+            if cfg!(target_os = "macos") { return line(TopKind::Stats, format!("CPU {:>2}% · RAM {:.1} GB", s.stats.0, s.stats.2)); }
             return line(TopKind::Stats, format!("CPU {:>2}% · GPU {:>2}% · RAM {:.1} GB", s.stats.0, s.stats.1, s.stats.2));
         }
         if let Some(t) = s.toast.as_ref().filter(|t| t.kind == TopKind::Vol) { return line(TopKind::Vol, t.text.clone()); }
