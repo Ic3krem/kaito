@@ -132,7 +132,9 @@ mod tests {
             let children: Vec<*const ITEMIDLIST> = full.iter().map(|p| ILFindLastID(*p) as *const _).collect();
             let data: IDataObject = SHCreateDataObject(Some(folder), Some(&children), None).unwrap();
             assert!(has_files(Some(&data)));
-            assert_eq!(paths(&data), files.to_vec());
+            // the shell answers with long names; %TEMP% may hold a short one (RUNNER~1)
+            let long = |v: &[std::path::PathBuf]| v.iter().map(|p| p.canonicalize().unwrap()).collect::<Vec<_>>();
+            assert_eq!(long(&paths(&data)), long(&files));
             let _ = data.as_raw();
             for p in full.into_iter().chain([folder]) { CoTaskMemFree(Some(p as _)); }
         }

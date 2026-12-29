@@ -25,4 +25,4 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cargo test --locked --manifest-path kaito-notch/Cargo.toml
+      - run: cargo test --locked --no-fail-fast --manifest-path kaito-notch/Cargo.toml
