@@ -48,13 +48,13 @@ grep -q '"edge": *"right"' "$data/Kaito/notch.json" || bad "dragging to the righ
 while [ $((SECONDS - start)) -lt 30 ]; do sleep 1; done
 alive "30 seconds"
 [ ! -e "$data/Kaito/crash.log" ] || { cat "$data/Kaito/crash.log"; bad "crash.log"; }
-# the chat window, when the backend is built (out/core-pub)
+# the chat window, when the backend is built (out/core-pub); typing goes to its model field: the message box is off while AI is
 if [ -x "$here/../out/core-pub/Kaito.Core" ]; then
   [ -n "$(core)" ] || bad "Kaito.Core did not start"
   ps -o rss= -p "$(core)" | awk '{printf "backend memory %d MB\n", $1/1024}'
   kill $pid; wait $pid 2>/dev/null || true
   "$app" --open-chat-at 2 >>"$out/kaito.log" 2>&1 & pid=$!
-  sleep 8; shot 10-chat; d click $((w * 2 / 5)) $((h * 87 / 100)); sleep 0.5; d type "héllo from the Mac"; sleep 0.5; shot 11-chat-typed; alive chat
+  sleep 8; shot 10-chat; d click $((w / 2 + 395)) $((90 + (h - 768) * 131 / 1000)); sleep 0.5; d type "héllo from the Mac"; sleep 0.5; shot 11-chat-typed; alive chat
 fi
 ps -o rss= -p $pid | awk '{printf "memory %d MB\n", $1/1024}'
 cat "$out/kaito.log"
