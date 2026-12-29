@@ -39,8 +39,8 @@ pub fn set(on: bool) -> Result<(), String> {
     Ok(())
 }
 
-/// Kaito.Core and agents/index.js: in the app's Resources, beside the binary, or in the repo above it.
-fn find(exe: &Path, name: &str, repo: &str) -> Option<PathBuf> {
+/// Kaito.Core, agents/index.js and the music helper: in the app's Resources, beside the binary, or in the repo above it.
+pub fn find(exe: &Path, name: &str, repo: &str) -> Option<PathBuf> {
     let d = exe.parent()?;
     [d.join("../Resources").join(name), d.join(name)].into_iter().chain(d.ancestors().map(|a| a.join(repo))).find(|p| p.is_file())
 }

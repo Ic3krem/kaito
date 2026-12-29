@@ -110,6 +110,8 @@ pub struct Island {
     pub limits: Vec<crate::limits::AiLimit>,
     /// Music/volume/battery come from Windows (signals) instead of the sample.
     pub media_live: bool,
+    /// `Signal::NoMedia` came.
+    pub media_off: bool,
     battery_live: bool,
     np: Option<NowPlaying>,
     /// Live media sessions for the menu's Media chips (empty = sample or none).
@@ -147,7 +149,7 @@ impl Island {
     pub fn sample() -> Self {
         Island {
             s: State::sample(), camera: None, tab: Tab::Today, ai: true, ask: TextInput::new(500), add: TextInput::new(500), add_open: false,
-            focus: None, clock: String::new(), live: None, core_out: Vec::new(), chat_out: None, thread: Thread::default(), open: false, unread: false, git: Default::default(), git_new: false, ai_agents: serde_json::Value::Null, projects: serde_json::Value::Null, keys: serde_json::Value::Null, api_keys: serde_json::Value::Null, api: serde_json::Value::Null, limits: Vec::new(), media_live: false, battery_live: false, np: None, sessions: Vec::new(), hot: None, cover: None, media_out: Vec::new(), lyrics_pref: None, lyrics_out: Vec::new(), pref_out: None, lyrics: None, lyrics_asked: String::new(), lyrics_view: false, sent_until: 0, cal: None, cal_view: None, cal_sel: None, cal_week_on: false, meet_skip: None, cal_err: false, runs: Vec::new(), ai_off_ask: None, fade: [0.0; 3], hits: RefCell::new(Vec::new()),
+            focus: None, clock: String::new(), live: None, core_out: Vec::new(), chat_out: None, thread: Thread::default(), open: false, unread: false, git: Default::default(), git_new: false, ai_agents: serde_json::Value::Null, projects: serde_json::Value::Null, keys: serde_json::Value::Null, api_keys: serde_json::Value::Null, api: serde_json::Value::Null, limits: Vec::new(), media_live: false, media_off: false, battery_live: false, np: None, sessions: Vec::new(), hot: None, cover: None, media_out: Vec::new(), lyrics_pref: None, lyrics_out: Vec::new(), pref_out: None, lyrics: None, lyrics_asked: String::new(), lyrics_view: false, sent_until: 0, cal: None, cal_view: None, cal_sel: None, cal_week_on: false, meet_skip: None, cal_err: false, runs: Vec::new(), ai_off_ask: None, fade: [0.0; 3], hits: RefCell::new(Vec::new()),
         }
     }
 
@@ -594,6 +596,7 @@ impl Island {
                 self.s.vol = level;
                 user_change && self.toast(TopKind::Vol, &if muted { "Muted".to_string() } else { format!("{level}%") }, 1800, None, now)
             }
+            Signal::NoMedia => { self.media_off = true; false }
             Signal::Sessions(s) => { self.sessions = s; false }
             Signal::Outputs(outs) => {
                 if outs.is_empty() { return false; }
@@ -1512,7 +1515,7 @@ impl Island {
         if ask { self.lyrics_ask(cv, RectF { y: c.y + c.h + 6.0, h: LYR_ASK - 6.0, ..c }); }
         self.card(cv, c);
         if self.media_live && self.np.is_none() {
-            text_center(cv, "Nothing playing", c, &font(W::Regular, 12.0), white(0.6));
+            text_center(cv, if self.media_off { "Music is not available on this macOS version" } else { "Nothing playing" }, c, &font(W::Regular, 12.0), white(0.6));
             return;
         }
         let tr = &self.s.tracks[self.s.mus.i];

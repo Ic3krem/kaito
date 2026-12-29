@@ -127,6 +127,8 @@ pub struct Media {
     pub output: usize,
     pub sessions: Vec<MediaSession>,
     pub live: bool,
+    /// Kaito cannot read what plays on this system version.
+    pub off: bool,
 }
 
 /// One timed event in the week grid: hours from the grid's first hour, and its slot among overlapping events.
@@ -300,6 +302,7 @@ impl View {
                 s.tracks.iter().enumerate().map(|(i, t)| MediaSession { app: t.app.clone(), title: t.t.clone(), playing: i == s.mus.i && s.mus.play, current: i == s.mus.i }).collect()
             },
             live: isl.media_live,
+            off: isl.media_off,
         };
         View {
             camera: isl.camera.is_some(),

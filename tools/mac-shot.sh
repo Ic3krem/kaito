@@ -11,7 +11,7 @@ read -r w h <<<"$(d size)"; mid=$((w / 2)); echo "screen ${w}x${h}, notch ${KAIT
 shot() { screencapture -x "$out/$1.png"; }
 d move "$mid" $((h / 2))
 "$app" >"$out/kaito.log" 2>&1 & pid=$!
-trap 'kill $pid 2>/dev/null || true' EXIT
+trap 'kill $pid 2>/dev/null || true; pkill -f "$data/Player.app" || true' EXIT
 start=$SECONDS
 bad() { echo "FAILED: $1"; sample $pid 1 -file "$out/stack.txt" >/dev/null 2>&1 || true; cat "$out/kaito.log"; exit 1; }
 alive() { kill -0 $pid 2>/dev/null || bad "Kaito stopped at: $1"; }
@@ -30,6 +30,18 @@ d click $((w / 3)) $((h - 200)); sleep 1.5; shot 7-outside; alive outside
 d right "$mid" 6; sleep 3; shot 8-menu; cpu "menu open"; alive menu
 grep -q "menu: shown" "$out/kaito.log" || bad "the menu did not open"
 d click $((w / 4)) $((h - 160)); sleep 1
+# music and volume, when the helper is built (tools/mac-media.sh)
+if [ -d "$here/../out/mediaremote" ]; then
+  p="$data/Player.app/Contents"; mkdir -p "$p/MacOS"
+  swiftc -O -o "$p/MacOS/player" "$here/mac-player.swift"
+  /usr/libexec/PlistBuddy -c 'Add :CFBundleIdentifier string test.kaito.player' -c 'Add :CFBundleExecutable string player' -c 'Add :CFBundleName string Player' "$p/Info.plist" >/dev/null
+  open --stdout "$data/player.log" "$data/Player.app"; sleep 4; shot 8a-song; alive song
+  helper() { /usr/bin/perl "$here/../out/mediaremote/mediaremote-adapter.pl" "$here/../out/mediaremote/MediaRemoteAdapter.framework" "$@"; }
+  echo "macOS says: $(helper get --no-artwork | cut -c1-300)"
+  helper send 2 || true; sleep 2; shot 8b-paused; echo "player: $(tr '\n' ' ' <"$data/player.log")"
+  osascript -e 'set volume output volume 30' || true; sleep 0.7; shot 8c-volume; alive volume
+  pkill -f "$data/Player.app" || true; sleep 1
+fi
 d move "$mid" 6; sleep 1; d drag "$mid" 6 $((w - 10)) $((h / 2)); sleep 2; shot 9-dragged-right; alive drag
 grep -q '"edge": *"right"' "$data/Kaito/notch.json" || bad "dragging to the right edge did nothing"
 while [ $((SECONDS - start)) -lt 30 ]; do sleep 1; done

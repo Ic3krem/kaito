@@ -84,6 +84,7 @@ export component MenuWindow inherits Window {
     in property <bool> can-add;
     // media + sound
     in property <string> m-title;
+    in property <bool> m-off;
     in property <string> m-artist;
     in property <string> m-app;
     in property <string> m-pos;
@@ -357,6 +358,7 @@ export component MenuWindow inherits Window {
                             }
                             if root.page == "media": MediaPage {
                                 title: root.m-title;
+                                off: root.m-off;
                                 artist: root.m-artist;
                                 app: root.m-app;
                                 pos: root.m-pos;

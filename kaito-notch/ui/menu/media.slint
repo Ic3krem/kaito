@@ -29,6 +29,7 @@ component RoundBtn inherits Rectangle {
 
 export component MediaPage inherits Rectangle {
     in property <string> title;
+    in property <bool> off;
     in property <string> artist;
     in property <string> app;
     in property <string> pos;
@@ -49,7 +50,7 @@ export component MediaPage inherits Rectangle {
     VerticalLayout {
         spacing: 14px;
         alignment: start;
-        if root.title == "": Sub { text: "Nothing playing. Start music or a video in any app and it shows here."; font-size: 14px; wrap: word-wrap; }
+        if root.title == "": Sub { text: root.off ? "Music is not available on this macOS version." : "Nothing playing. Start music or a video in any app and it shows here."; font-size: 14px; wrap: word-wrap; }
         if root.title != "": HorizontalLayout {
             spacing: 18px;
             // .art: gradient cover (ponytail: the real cover art stays on the notch for now)

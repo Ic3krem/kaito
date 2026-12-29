@@ -190,6 +190,8 @@ pub fn started() {
         observe(&local, NSWorkspaceDidWakeNotification);
     }
     hotkey::register();
+    extern "C" fn power(_: *mut std::ffi::c_void) { later(App::power_changed); }
+    crate::signals::battery::watch(power);
 }
 
 /// Screens changed, or the Mac woke up (a lid may have closed meanwhile).

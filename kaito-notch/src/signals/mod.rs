@@ -4,6 +4,8 @@
 pub mod battery;
 #[cfg_attr(target_os = "macos", path = "mac/thread.rs")]
 mod thread;
+#[cfg(any(test, target_os = "macos"))]
+mod nowplaying;
 
 pub use thread::{start, SignalsHandle};
 use std::time::Instant;
@@ -47,6 +49,8 @@ pub struct Power { pub percent: u8, pub charging: bool, pub on_ac: bool }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Signal {
     Media(Option<NowPlaying>),
+    /// The Mac's music helper no longer works on this macOS version.
+    NoMedia,
     /// `user_change`: not caused by our own slider (so the toast only shows for keys / other apps).
     Volume { level: u8, muted: bool, user_change: bool },
     Outputs(Vec<Output>),

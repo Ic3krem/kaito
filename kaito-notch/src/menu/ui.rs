@@ -226,6 +226,7 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
     win.set_can_add(!v.offline);
     let m = &v.media;
     let mmss = |s: u32| format!("{}:{:02}", s / 60, s % 60);
+    win.set_m_off(m.off);
     win.set_m_title(m.title.as_str().into());
     win.set_m_artist(m.artist.as_str().into());
     win.set_m_app(m.app.as_str().into());

@@ -23,7 +23,7 @@ fn menu_pages_render() {
     let now = iso_ms("2026-12-10T08:40:00Z").unwrap();
     let media = Media {
         title: "Night Drive".into(), artist: "Sample Artist".into(), app: "Spotify".into(), pos_s: 74, len_s: 212, playing: true, vol: 62,
-        outputs: vec!["Speakers".into(), "Headphones".into()], output: 0, live: false,
+        outputs: vec!["Speakers".into(), "Headphones".into()], output: 0, live: false, off: false,
         sessions: vec![MediaSession { app: "Spotify".into(), title: "Night Drive".into(), playing: true, current: true }, MediaSession { app: "Chrome".into(), title: "Talk video".into(), playing: false, current: false }],
     };
     let out = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../out/shots");
