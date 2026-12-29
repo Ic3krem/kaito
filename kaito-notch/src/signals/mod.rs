@@ -1,6 +1,8 @@
-//! Live Windows signals for the island: the current media session, master volume + outputs, battery.
+//! Live system signals for the island: the current media session, master volume + outputs, battery.
 //! Media and volume live on one MTA thread (`thread`), battery is read on demand (`battery::read`).
+#[cfg_attr(target_os = "macos", path = "mac/battery.rs")]
 pub mod battery;
+#[cfg_attr(target_os = "macos", path = "mac/thread.rs")]
 mod thread;
 
 pub use thread::{start, SignalsHandle};

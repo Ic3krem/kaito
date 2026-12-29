@@ -13,6 +13,7 @@ pub mod limits;
 pub mod lyrics;
 pub mod menu;
 pub mod notch;
+pub mod paths;
 pub mod settings_local;
 pub mod signals;
 pub mod system;

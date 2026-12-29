@@ -24,10 +24,7 @@ pub enum CoreMsg {
 }
 
 /// `%APPDATA%\Kaito\core.json`, the same variable kaito-core reads.
-pub fn default_core_json() -> PathBuf {
-    let base = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default();
-    base.join("Kaito").join("core.json")
-}
+pub fn default_core_json() -> PathBuf { crate::paths::data().join("core.json") }
 
 /// None when the core has not written the file, or it is unreadable (treated as offline).
 pub fn read_core_json(path: &Path) -> Option<CoreInfo> {

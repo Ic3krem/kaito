@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 pub fn path() -> PathBuf {
-    PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("Kaito").join("notch.json")
+    crate::paths::data().join("notch.json")
 }
 
 /// One key; None = never set (or no file).

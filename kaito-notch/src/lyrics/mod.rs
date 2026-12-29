@@ -100,7 +100,7 @@ pub fn lookup_with(q: &Query, cache_dir: &Path, get: &mut Get) -> Result<Option<
 
 /// %LOCALAPPDATA%\Kaito\lyrics
 pub fn cache_dir() -> PathBuf {
-    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Kaito").join("lyrics")
+    crate::paths::cache().join("lyrics")
 }
 
 pub struct LyricsHandle { tx: mpsc::Sender<Query> }

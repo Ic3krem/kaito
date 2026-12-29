@@ -1,7 +1,6 @@
 //! Files dragged from Explorer onto the island (OLE IDropTarget). Only file paths are read (CF_HDROP);
 //! the files themselves are never opened, copied or moved.
-use super::{with, App};
-use crate::ink::State;
+use crate::host::{with, App};
 use std::path::PathBuf;
 use windows::{
     core::{implement, Ref, Result},
@@ -55,54 +54,30 @@ fn stage(a: &App, pt: &POINTL) -> (f32, f32) {
     ((pt.x - a.display.origin.0) as f32 / a.display.scale, (pt.y - a.display.origin.1) as f32 / a.display.scale)
 }
 
-fn refresh(a: &mut App) { a.relayout(); a.schedule(); a.redraw(); }
-
 fn set_effect(e: *mut DROPEFFECT, v: DROPEFFECT) { if !e.is_null() { unsafe { *e = v; } } }
 
 impl IDropTarget_Impl for Target_Impl {
     fn DragEnter(&self, data: Ref<IDataObject>, _: MODIFIERKEYS_FLAGS, _: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
         if !has_files(data.as_ref()) { set_effect(effect, DROPEFFECT_NONE); return Ok(()); }
-        let ok = with(|a| {
-            let now = a.now();
-            if !a.island.drag_enter() { return false; }
-            if a.notch.state() != State::Open { a.notch.set(State::Open, now); a.island.on_open(); }
-            refresh(a);
-            true
-        }).unwrap_or(false);
+        let ok = with(App::drag_enter).unwrap_or(false);
         set_effect(effect, if ok { DROPEFFECT_COPY } else { DROPEFFECT_NONE });
         Ok(())
     }
 
     fn DragOver(&self, _: MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
-        let z = with(|a| {
-            let before = a.island.hot;
-            let (x, y) = stage(a, pt);
-            let z = a.island.drag_over(x, y);
-            if z != before { a.redraw(); }
-            a.island.s.dropping.then_some(z).flatten()
-        }).flatten();
-        set_effect(effect, if z.is_some() { DROPEFFECT_COPY } else { DROPEFFECT_NONE });
+        let ok = with(|a| { let (x, y) = stage(a, pt); a.drag_over(x, y) }).unwrap_or(false);
+        set_effect(effect, if ok { DROPEFFECT_COPY } else { DROPEFFECT_NONE });
         Ok(())
     }
 
     fn DragLeave(&self) -> Result<()> {
-        with(|a| { a.island.drag_leave(); refresh(a); });
+        with(App::drag_leave);
         Ok(())
     }
 
     fn Drop(&self, data: Ref<IDataObject>, _: MODIFIERKEYS_FLAGS, pt: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
         let files = data.as_ref().map(paths).unwrap_or_default();
-        let dropped = with(|a| {
-            let now = a.now();
-            let (x, y) = stage(a, pt);
-            let z = a.island.drag_over(x, y);
-            match z {
-                Some(z) if !files.is_empty() => a.island.drop_files(z, files, now),
-                _ => a.island.drag_leave(),
-            }
-            refresh(a);
-            z.is_some()
-        }).unwrap_or(false);
+        let dropped = with(|a| { let (x, y) = stage(a, pt); a.drop_files(x, y, files) }).unwrap_or(false);
         set_effect(effect, if dropped { DROPEFFECT_COPY } else { DROPEFFECT_NONE });
         Ok(())
     }

@@ -1,4 +1,5 @@
 //! Monitor, work area, DPI and "Animation effects" for the island's monitor (primary for now).
+use crate::host::Display;
 use crate::notch::Screen;
 use windows::Win32::{
     Foundation::{POINT, RECT},
@@ -8,10 +9,6 @@ use windows::Win32::{
         WindowsAndMessaging::{SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS},
     },
 };
-
-/// The stage in DIP plus where it sits in physical pixels.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Display { pub screen: Screen, pub origin: (i32, i32), pub scale: f32 }
 
 pub fn primary() -> Display {
     unsafe {

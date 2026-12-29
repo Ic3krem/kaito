@@ -1,6 +1,6 @@
 # Kaito for Mac: design
 
-Status: reviewed against the code, waiting for the owner's approval. Nothing is built yet.
+Status: reviewed against the code, approved by the owner on 2026-12-30.
 Branch: `mac` (local), on top of `ui-fixes`.
 
 ## Intent

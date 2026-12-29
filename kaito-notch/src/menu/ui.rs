@@ -2,17 +2,12 @@
 //! Closes on Esc, ✕, a press outside (a mouse hook while open, or another window taking the foreground) and 60 s without input.
 use super::{event_span, idle_expired, resolve, visible_pages, Page, View, COLUMNS, LENGTHS};
 use crate::notch::RectF;
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::{cell::RefCell, rc::Rc, time::{Duration, Instant}};
-use windows::Win32::{
-    Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM},
-    UI::WindowsAndMessaging::{
-        CallNextHookEx, GetAncestor, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowThreadProcessId, SetWindowLongPtrW,
-        SetWindowsHookExW, UnhookWindowsHookEx, WindowFromPoint, GA_ROOT, GWL_EXSTYLE, HHOOK, MSLLHOOKSTRUCT, WH_MOUSE_LL,
-        WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_RBUTTONDOWN, WS_EX_TOOLWINDOW,
-    },
-};
+#[cfg(windows)]
+use super::win as sys;
+#[cfg(target_os = "macos")]
+use super::mac as sys;
 
 slint::include_modules!();
 
@@ -21,14 +16,13 @@ const POLL: Duration = Duration::from_millis(250);
 struct Open {
     win: MenuWindow,
     _poll: slint::Timer,
-    hwnd: Option<HWND>,
+    front: sys::Front,
     last_input: Instant,
     cursor: (i32, i32),
     seen_front: bool,
     stats: crate::system::Sampler,
     stats_at: Option<Instant>,
     tiles_at: Option<Instant>,
-    mouse_hook: Option<HHOOK>,
 }
 
 thread_local! {
@@ -89,17 +83,10 @@ pub fn open(rect: RectF, origin: (i32, i32), scale: f32, view: &View) {
     if win.show().is_err() { eprintln!("menu: show failed"); return; }
     // ponytail: the skia-software renderer has no rendering notifier; the first loop pass after show (which paints) stands in
     slint::Timer::single_shot(Duration::ZERO, move || eprintln!("menu: first loop pass {} ms", t0.elapsed().as_millis()));
-    let hwnd = hwnd_of(&win);
-    if let Some(h) = hwnd {
-        // no taskbar button: the menu belongs to the notch
-        unsafe { SetWindowLongPtrW(h, GWL_EXSTYLE, GetWindowLongPtrW(h, GWL_EXSTYLE) | WS_EX_TOOLWINDOW.0 as isize); }
-    }
+    let front = sys::Front::new(&win);
     let poll = slint::Timer::default();
     poll.start(slint::TimerMode::Repeated, POLL, check);
-    // Windows often won't give the menu the foreground when the notch opens it, so the foreground check alone misses
-    // outside presses: a low-level mouse hook (this thread's message loop) sees every press while the menu is open.
-    let mouse_hook = unsafe { SetWindowsHookExW(WH_MOUSE_LL, Some(outside_press), None, 0) }.ok();
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { win, _poll: poll, hwnd, last_input: Instant::now(), cursor: cursor(), seen_front: false, stats: Default::default(), stats_at: None, tiles_at: None, mouse_hook }));
+    OPEN.with(|o| *o.borrow_mut() = Some(Open { win, _poll: poll, front, last_input: Instant::now(), cursor: crate::host::cursor(), seen_front: false, stats: Default::default(), stats_at: None, tiles_at: None }));
     eprintln!("menu: shown in {} ms", t0.elapsed().as_millis());
 }
 
@@ -112,8 +99,8 @@ pub fn set_page(id: &str) {
 
 /// Hide now, drop on the next loop turn (a callback of the window may still be running).
 pub fn close() {
-    let Some(m) = OPEN.with(|o| o.borrow_mut().take()) else { return };
-    if let Some(h) = m.mouse_hook { unsafe { let _ = UnhookWindowsHookEx(h); } }
+    let Some(mut m) = OPEN.with(|o| o.borrow_mut().take()) else { return };
+    m.front.release();
     let _ = m.win.hide();
     slint::Timer::single_shot(Duration::ZERO, move || drop(m));
     if let Some(h) = hooks() { (h.closed)(); }
@@ -379,8 +366,8 @@ fn wire(win: &MenuWindow) {
     win.on_copy_api_address(|| {
         let address = VIEW.with(|v| v.borrow().as_ref().map(|v| v.api_address.clone()).unwrap_or_default());
         OPEN.with(|o| if let Some(m) = o.borrow().as_ref() {
-            // asked now: the handle kept at open is None when the window was not on screen yet
-            if let Some(h) = hwnd_of(&m.win) { crate::host::clipboard::set(h, &address); m.win.set_toast("Address copied".into()); }
+            crate::host::clipboard::set(&address);
+            m.win.set_toast("Address copied".into());
         });
     });
     // the key goes straight to kaito-core (Credential Manager); nothing here keeps it
@@ -419,17 +406,17 @@ fn wire(win: &MenuWindow) {
     let weak = win.as_weak();
     win.on_power(move |id| {
         touched();
-        let Some(a) = crate::system::power::Action::from_id(&id) else { return };
+        let Some(a) = crate::system::Action::from_id(&id) else { return };
         if let Err(e) = crate::system::power::run(a) { if let Some(w) = weak.upgrade() { w.set_toast(e.into()); } }
-        else if a != crate::system::power::Action::Lock { close_soon(); }
+        else if a != crate::system::Action::Lock { close_soon(); }
     });
     win.on_tile(|id, on| {
         touched();
         use crate::system::tiles;
-        use windows::Devices::Radios::RadioKind;
+        use crate::system::Radio;
         match id.as_str() {
-            "wifi" => change(move || tiles::set_radio(Some(RadioKind::WiFi), on)),
-            "bt" => change(move || tiles::set_radio(Some(RadioKind::Bluetooth), on)),
+            "wifi" => change(move || tiles::set_radio(Some(Radio::Wifi), on)),
+            "bt" => change(move || tiles::set_radio(Some(Radio::Bluetooth), on)),
             "air" => change(move || tiles::set_radio(None, !on)), // airplane on = every radio off
             "mic" => change(move || tiles::set_mic_muted(on)),
             "awake" => {
@@ -481,7 +468,7 @@ fn wire(win: &MenuWindow) {
 
 // ---------- quick tiles: WinRT/WMI/DDC calls block, so they run on a worker and land back on the UI loop ----------
 thread_local! {
-    static TILES: RefCell<Option<crate::system::tiles::Tiles>> = const { RefCell::new(None) };
+    static TILES: RefCell<Option<crate::system::Tiles>> = const { RefCell::new(None) };
     static AWAKE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 static TILES_BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -498,7 +485,7 @@ fn read_tiles() {
     });
 }
 
-fn apply_tiles(win: &MenuWindow, t: &crate::system::tiles::Tiles) {
+fn apply_tiles(win: &MenuWindow, t: &crate::system::Tiles) {
     let st = |v: Option<bool>| v.map_or(-1, i32::from);
     win.set_t_wifi(st(t.wifi));
     win.set_t_wifi_text(if t.wifi_name.is_empty() { "Not connected".into() } else { t.wifi_name.as_str().into() });
@@ -529,39 +516,17 @@ fn change(f: impl FnOnce() -> Result<(), String> + Send + 'static) {
 /// A line on the open menu's toast (a refused save).
 pub fn toast(text: &str) { OPEN.with(|o| if let Some(m) = o.borrow().as_ref() { m.win.set_toast(text.into()); }); }
 
-/// Windows' folder picker over the menu; the current text when cancelled.
+/// The system's folder picker over the menu; the current text when cancelled.
 fn pick_folder(current: &str) -> String {
-    use windows::Win32::{System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER}, UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_PICKFOLDERS, SIGDN_FILESYSPATH}};
-    let owner = OPEN.with(|o| o.borrow().as_ref().and_then(|m| m.hwnd));
     PICKING.with(|p| p.set(true));
-    let picked = unsafe {
-        CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok().and_then(|d| {
-            d.SetOptions(d.GetOptions().ok()? | FOS_PICKFOLDERS).ok()?;
-            d.Show(owner).ok()?;
-            let p = d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-            let s = p.to_string().ok();
-            CoTaskMemFree(Some(p.0 as _));
-            s
-        })
-    };
+    let pick = OPEN.with(|o| o.borrow().as_ref().map(|m| m.front.picker()));
+    let picked = pick.and_then(|p| p());
     PICKING.with(|p| p.set(false));
     touched();
     picked.unwrap_or_else(|| current.to_string())
 }
 
-fn close_soon() { slint::Timer::single_shot(Duration::ZERO, close); }
-
-/// A press on a window of another process closes the menu. Kaito's own windows (notch, menu, chat, folder picker) don't.
-unsafe extern "system" fn outside_press(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
-    if code >= 0 && matches!(w.0 as u32, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) {
-        let pt = unsafe { (*(l.0 as *const MSLLHOOKSTRUCT)).pt };
-        let root = unsafe { GetAncestor(WindowFromPoint(pt), GA_ROOT) };
-        let mut pid = 0;
-        unsafe { GetWindowThreadProcessId(root, Some(&mut pid)) };
-        if pid != std::process::id() { close_soon(); }
-    }
-    unsafe { CallNextHookEx(None, code, w, l) }
-}
+pub(super) fn close_soon() { slint::Timer::single_shot(Duration::ZERO, close); }
 
 fn touched() { OPEN.with(|o| if let Some(m) = o.borrow_mut().as_mut() { m.last_input = Instant::now(); }); }
 
@@ -570,7 +535,7 @@ fn check() {
     let close_now = OPEN.with(|o| {
         let mut o = o.borrow_mut();
         let Some(m) = o.as_mut() else { return false };
-        let c = cursor();
+        let c = crate::host::cursor();
         if c != m.cursor { m.cursor = c; m.last_input = Instant::now(); }
         // live system stats, once a second, only while the Controls page shows them
         if PAGE.with(|p| p.get()) == Page::Controls && m.stats_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
@@ -586,28 +551,14 @@ fn check() {
             m.tiles_at = Some(Instant::now());
             read_tiles();
         }
-        if let Some(h) = m.hwnd {
-            let front = unsafe { GetForegroundWindow() } == h;
+        if let Some(front) = m.front.has() {
             if front { m.seen_front = true; }
-            // ponytail: if Windows never gives us the foreground (focus-stealing rules), only Esc/✕/idle close it.
+            // ponytail: if the system never gives us the foreground (focus-stealing rules), only Esc/✕/idle close it.
             if m.seen_front && !front && !PICKING.with(|p| p.get()) { return true; }
         }
         idle_expired(0, m.last_input.elapsed().as_millis() as u64)
     });
     if close_now { close(); }
-}
-
-fn cursor() -> (i32, i32) {
-    let mut p = POINT::default();
-    unsafe { let _ = GetCursorPos(&mut p); }
-    (p.x, p.y)
-}
-
-fn hwnd_of(win: &MenuWindow) -> Option<HWND> {
-    match win.window().window_handle().window_handle().ok()?.as_raw() {
-        RawWindowHandle::Win32(h) => Some(HWND(h.hwnd.get() as *mut _)),
-        _ => None,
-    }
 }
 
 fn title(p: Page) -> &'static str {

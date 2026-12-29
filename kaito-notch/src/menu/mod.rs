@@ -1,7 +1,11 @@
 //! The full menu window (Slint): which pages show, where it opens, when it closes. The window itself is in `ui`.
 pub mod ai;
 pub mod brain;
+#[cfg(target_os = "macos")]
+mod mac;
 pub mod ui;
+#[cfg(windows)]
+mod win;
 
 pub use ai::{agent_form_fields, validate_agent, AgentRow, Field, KeyRow, ProjectRow};
 

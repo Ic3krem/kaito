@@ -123,6 +123,7 @@ pub fn wall_ms() -> i64 {
 }
 
 /// Unix ms as local wall-clock ms, with the DST rule of that date (not today's offset).
+#[cfg(windows)]
 pub fn local_ms(ms: i64) -> i64 {
     use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
     use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
@@ -136,6 +137,7 @@ pub fn local_ms(ms: i64) -> i64 {
 }
 
 /// Local wall-clock ms (as `local_ms` gives) back to Unix ms, with the DST rule of that date.
+#[cfg(windows)]
 pub fn utc_ms(local: i64) -> i64 {
     use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
     use windows::Win32::System::Time::{SystemTimeToFileTime, TzSpecificLocalTimeToSystemTime};
@@ -148,6 +150,25 @@ pub fn utc_ms(local: i64) -> i64 {
     }
     let ticks = ((ft.dwHighDateTime as u64) << 32 | ft.dwLowDateTime as u64) as i64;
     ticks / 10_000 - 11_644_473_600_000 + local.rem_euclid(1000)
+}
+
+/// Unix ms as local wall-clock ms, with the DST rule of that date (not today's offset).
+#[cfg(not(windows))]
+pub fn local_ms(ms: i64) -> i64 {
+    let secs = ms.div_euclid(1000) as libc::time_t;
+    let mut t: libc::tm = unsafe { std::mem::zeroed() };
+    if unsafe { libc::localtime_r(&secs, &mut t) }.is_null() { return ms; }
+    civil_ms(t.tm_year as i64 + 1900, t.tm_mon as i64 + 1, t.tm_mday as i64, t.tm_hour as i64, t.tm_min as i64, t.tm_sec as i64) + ms.rem_euclid(1000)
+}
+
+/// Local wall-clock ms (as `local_ms` gives) back to Unix ms, with the DST rule of that date.
+#[cfg(not(windows))]
+pub fn utc_ms(local: i64) -> i64 {
+    let s = ms_iso(local);
+    let n = |a: usize, b: usize| s[a..b].parse::<i32>().unwrap_or(0);
+    let mut t: libc::tm = unsafe { std::mem::zeroed() };
+    (t.tm_year, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec, t.tm_isdst) = (n(0, 4) - 1900, n(5, 7) - 1, n(8, 10), n(11, 13), n(14, 16), n(17, 19), -1);
+    match unsafe { libc::mktime(&mut t) } { -1 => local, secs => secs as i64 * 1000 + local.rem_euclid(1000) }
 }
 
 /// Unix ms to ISO for calendar.range requests.

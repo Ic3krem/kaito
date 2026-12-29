@@ -1,6 +1,7 @@
 //! Plain-text clipboard (CF_UNICODETEXT) for the island's text fields.
+use super::hwnd;
 use windows::Win32::{
-    Foundation::{HANDLE, HGLOBAL, HWND},
+    Foundation::{HANDLE, HGLOBAL},
     System::{
         DataExchange::{CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData},
         Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE},
@@ -8,9 +9,9 @@ use windows::Win32::{
     },
 };
 
-pub fn get(owner: HWND) -> String {
+pub fn get() -> String {
     unsafe {
-        if OpenClipboard(Some(owner)).is_err() { return String::new(); }
+        if OpenClipboard(Some(hwnd())).is_err() { return String::new(); }
         let mut out = String::new();
         if let Ok(h) = GetClipboardData(CF_UNICODETEXT.0 as u32) {
             let g = HGLOBAL(h.0);
@@ -27,10 +28,10 @@ pub fn get(owner: HWND) -> String {
     }
 }
 
-pub fn set(owner: HWND, s: &str) {
+pub fn set(s: &str) {
     let w: Vec<u16> = s.encode_utf16().chain([0]).collect();
     unsafe {
-        if OpenClipboard(Some(owner)).is_err() { return; }
+        if OpenClipboard(Some(hwnd())).is_err() { return; }
         let _ = EmptyClipboard();
         if let Ok(g) = GlobalAlloc(GMEM_MOVEABLE, w.len() * 2) {
             let p = GlobalLock(g) as *mut u16;

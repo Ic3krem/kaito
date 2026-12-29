@@ -11,18 +11,24 @@ thread_local! {
 #[derive(Clone, Copy)]
 pub enum W { Regular, Semibold, Bold, Mono }
 
-/// Segoe UI (Windows 10 and 11); Consolas for code.
+/// Text, code and symbol families of each system.
+#[cfg(not(target_os = "macos"))]
+const FAMILIES: [&str; 3] = ["Segoe UI", "Consolas", "Segoe UI Symbol"];
+#[cfg(target_os = "macos")]
+const FAMILIES: [&str; 3] = [".AppleSystemUIFont", "Menlo", "Apple Symbols"];
+
+/// The system's own text face.
 pub fn font(w: W, size: f32) -> Font {
     FACES.with(|f| {
         let faces = f.get_or_init(|| {
             let mgr = FontMgr::new();
             let get = |fam: &str, st: FontStyle| mgr.match_family_style(fam, st).or_else(|| mgr.legacy_make_typeface(None, st)).expect("a system font");
             [
-                get("Segoe UI", FontStyle::normal()),
+                get(FAMILIES[0], FontStyle::normal()),
                 // DirectWrite has no "Segoe UI Semibold" family: 600 is a weight of "Segoe UI".
-                get("Segoe UI", FontStyle::new(Weight::SEMI_BOLD, Width::NORMAL, Slant::Upright)),
-                get("Segoe UI", FontStyle::bold()),
-                get("Consolas", FontStyle::normal()),
+                get(FAMILIES[0], FontStyle::new(Weight::SEMI_BOLD, Width::NORMAL, Slant::Upright)),
+                get(FAMILIES[0], FontStyle::bold()),
+                get(FAMILIES[1], FontStyle::normal()),
             ]
         });
         let tf = match w { W::Regular => &faces[0], W::Semibold => &faces[1], W::Bold => &faces[2], W::Mono => &faces[3] };
@@ -44,7 +50,7 @@ fn runs(s: &str, f: &Font) -> Vec<(String, Font)> {
             // Segoe UI Symbol first, as Chrome picks it for ⏮ ⏭ ▶ (the system match returns colour emoji).
             FALLBACK.with(|c| c.borrow_mut().entry(ch).or_insert_with(|| {
                 let mgr = FontMgr::new();
-                mgr.match_family_style("Segoe UI Symbol", tf.font_style()).filter(|t| t.unichar_to_glyph(ch as i32) != 0)
+                mgr.match_family_style(FAMILIES[2], tf.font_style()).filter(|t| t.unichar_to_glyph(ch as i32) != 0)
                     .or_else(|| mgr.match_family_style_character("", tf.font_style(), &[], ch as i32))
             }).clone()).unwrap_or_else(|| tf.clone())
         };
