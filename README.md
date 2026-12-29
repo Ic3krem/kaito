@@ -51,7 +51,8 @@ mode decides what they may do.
 - **Look only**: agents read and answer, and change nothing in the project. They can still add what they learn to
   the brain.
 - **Ask me first**: before the kinds of action you tick (edit files, commands, installs, git, outside the folder,
-  network) the notch and the chat ask; Deny stops that action.
+  network) the notch and the chat ask; Deny stops that action. With any box ticked, Kaito asks before every shell
+  command that can change something, because a command line can hide any of these.
   Codex agents stay inside the project folder unless you tick *outside the folder* together with *edit files* and
   *commands*, so that each step that could leave it asks you first.
 - **Go ahead — not confined**: agents edit, run commands and install without asking, and nothing keeps them inside
@@ -90,6 +91,7 @@ In n8n: an HTTP Request node, POST to `/v1/ask`, header `Authorization: Bearer k
 
 - A key works for one project: it can ask and listen there, and nothing else (no settings, keys, agents or approvals).
 - **API runs do not stop to ask you.** An "Ask me first" project runs as "Go ahead" for API calls; "Look only" stays look only.
+  An agent that is itself set to "Ask me first" has its risky steps refused, since nobody is there to answer.
   Anyone holding the key can make the agents edit files and run commands on this PC, so give keys only to your own workflows.
 - Local only (127.0.0.1), and only while AI is on. Web pages are refused. **Revoke** removes a key at once.
 

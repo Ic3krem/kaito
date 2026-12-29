@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { RpcError } from '../store.mjs';
-import { classify, READ_TOOLS } from './classify.mjs';
+import { classify, READ_TOOLS, SHELLS } from './classify.mjs';
+import { withHistory } from './runtime.mjs';
 
 export { classify };
 
@@ -31,7 +32,7 @@ function userInstructions(home) {
 
 export function createClaudeRuntime({ sdk, claudePath, apiKey, home } = {}) {
   return {
-    async run({ cwd, prompt, instructions, model, mode, approve = [], tools = [], agentTools = [], resumeId, signal, onEvent, ask }) {
+    async run({ cwd, prompt, history = [], instructions, model, mode, approve = [], tools = [], agentTools = [], resumeId, signal, onEvent, ask }) {
       const api = sdk ?? await import('@anthropic-ai/claude-agent-sdk');
       const env = { ...process.env };
       if (apiKey) env.ANTHROPIC_API_KEY = apiKey; else delete env.ANTHROPIC_API_KEY;
@@ -67,7 +68,7 @@ export function createClaudeRuntime({ sdk, claudePath, apiKey, home } = {}) {
         options.permissionMode = 'default';
         options.canUseTool = async (name, input) => {
           const cls = classify(name, input, cwd);
-          if (!cls || !approve.includes(cls)) return { behavior: 'allow', updatedInput: input };
+          if (!(SHELLS.includes(name) ? approve.length : approve.includes(cls))) return { behavior: 'allow', updatedInput: input };
           const detail = input?.command ?? input?.file_path ?? input?.url ?? name;
           return await ask?.({ cls, detail: String(detail) })
             ? { behavior: 'allow', updatedInput: input }
@@ -84,7 +85,7 @@ export function createClaudeRuntime({ sdk, claudePath, apiKey, home } = {}) {
 
       let sessionId = resumeId ?? null, final = null;
       try {
-        for await (const m of api.query({ prompt, options })) {
+        for await (const m of api.query({ prompt: resumeId ? prompt : withHistory(history, prompt), options })) {
           if (m.session_id) sessionId = m.session_id;
           if (m.type === 'stream_event' && !m.parent_tool_use_id && m.event?.type === 'content_block_delta' && m.event.delta?.type === 'text_delta')
             onEvent({ kind: 'delta', text: m.event.delta.text });

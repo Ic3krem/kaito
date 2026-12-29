@@ -74,9 +74,9 @@ test('approval_request_calls_ask_and_replies', async () => {
   } }));
   await createCodexRuntime({ spawn, exe: 'codex' }).run({ ...base, mode: 'approvals', approve: ['install', 'edit'],
     ask: async r => { asked.push(r); return r.cls === 'edit'; } });
-  assert.deepEqual(asked.map(a => [a.cls, a.detail]), [['install', 'npm install left-pad'], ['edit', 'file changes']]);
+  assert.deepEqual(asked.map(a => [a.cls, a.detail]), [['install', 'npm install left-pad'], ['command', 'npm test'], ['edit', 'file changes']]);
   const ans = Object.fromEntries(srvRef.answers.map(a => [a.id, a.result.decision]));
-  assert.deepEqual(ans, { 90: 'decline', 91: 'accept', 92: 'accept' });
+  assert.deepEqual(ans, { 90: 'decline', 91: 'decline', 92: 'accept' });
   assert.equal(sentOf(spawn, CODEX.threadStart).params.approvalPolicy, 'untrusted'); // ticked kinds must reach Kaito
 });
 
@@ -162,5 +162,18 @@ test('outside_with_every_edit_and_command_asked_drops_the_sandbox', async () => 
   };
   assert.deepEqual(await sandboxFor(['outside', 'edit', 'command']), ['danger-full-access', 'untrusted']);
   assert.deepEqual(await sandboxFor(['outside', 'command']), ['workspace-write', 'untrusted']); // an unasked edit could leave the folder
-  assert.deepEqual(await sandboxFor(['outside']), ['workspace-write', 'on-request']);
+  assert.deepEqual(await sandboxFor(['outside']), ['workspace-write', 'untrusted']);
+});
+
+test('network_only_still_asks_before_commands', async () => {
+  let srvRef; const asked = [];
+  const spawn = fakeSpawn(server({ turn: (m, srv) => {
+    srvRef = srv;
+    srv.request(90, CODEX.commandApproval, { threadId: 't1', turnId: 'u1', itemId: 'c1', command: 'curl https://x.example', startedAtMs: 1 });
+    setTimeout(() => done(srv), 20);
+  } }));
+  await createCodexRuntime({ spawn, exe: 'codex' }).run({ ...base, mode: 'approvals', approve: ['network'], ask: async r => { asked.push(r.detail); return false; } });
+  assert.equal(sentOf(spawn, CODEX.threadStart).params.approvalPolicy, 'untrusted');
+  assert.deepEqual(asked, ['curl https://x.example']);
+  assert.equal(srvRef.answers[0].result.decision, 'decline');
 });

@@ -5,6 +5,7 @@ import { RpcError } from '../store.mjs';
 import { which } from '../limits.mjs';
 import { openCodexRpc } from './codex-rpc.mjs';
 import { commandClass } from './classify.mjs';
+import { withHistory } from './runtime.mjs';
 
 export const CODEX = {
   initialize: 'initialize',
@@ -52,7 +53,7 @@ export function createCodexRuntime({ spawn, exe = which('codex'), apiKey } = {})
           if (method === CODEX.commandApproval) {
             const cmd = String(p.command ?? '');
             const cls = p.networkApprovalContext ? 'network' : commandClass(cmd);
-            return { decision: await askFor(cls, cmd || p.reason || 'command') ? 'accept' : 'decline' };
+            return { decision: !approve.length || await ask?.({ cls, detail: cmd || p.reason || 'command' }) ? 'accept' : 'decline' };
           }
           if (method === CODEX.fileApproval) {
             const cls = p.grantRoot && outside(p.grantRoot, cwd) ? 'outside' : 'edit';
@@ -80,8 +81,8 @@ export function createCodexRuntime({ spawn, exe = which('codex'), apiKey } = {})
           // dropping it, and only when every edit and command already comes to the user first.
           sandbox: effMode === 'approvals' && ['outside', 'edit', 'command'].every(c => approve.includes(c)) ? 'danger-full-access' : SANDBOX[effMode],
           // on-request asks only to leave the sandbox; untrusted asks before every edit and non-read-only command,
-          // and askFor waves through the kinds the user did not tick
-          approvalPolicy: effMode !== 'approvals' ? 'never' : ['edit', 'command', 'install', 'git'].some(c => approve.includes(c)) ? 'untrusted' : 'on-request',
+          // and Kaito waves through edits the user did not tick
+          approvalPolicy: effMode !== 'approvals' ? 'never' : approve.length ? 'untrusted' : 'on-request',
           ...(effMode === 'approvals' ? { config: { 'sandbox_workspace_write.network_access': true } } : {}),
           ...(instructions ? { developerInstructions: instructions } : {}),
           ...(model ? { model } : {}),
@@ -92,9 +93,7 @@ export function createCodexRuntime({ spawn, exe = which('codex'), apiKey } = {})
           : await rpc.call(CODEX.threadStart, { ...thread, ...(brain ? { dynamicTools: tools.map(x => ({ type: 'function', name: x.name, description: x.description, inputSchema: x.schema })) } : {}) });
         threadId = t.thread.id;
         // a fresh brain thread has no memory of the chat: send the history with the prompt
-        const input = !resume && history.length
-          ? `Conversation so far:\n${history.map(h => `${h.role === 'user' ? 'User' : 'Assistant'}: ${h.content}`).join('\n')}\n\n${prompt}`
-          : prompt;
+        const input = resume ? prompt : withHistory(history, prompt);
         const started = await rpc.call(CODEX.turnStart, { threadId, input: [{ type: 'text', text: input }] });
         turnId = started.turn.id;
         if (signal?.aborted) onAbort();

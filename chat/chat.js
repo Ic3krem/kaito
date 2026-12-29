@@ -94,15 +94,29 @@ async function openProject(id) {
 async function openChat() {
   const r = await call('chat.open', { chatId });
   readonly = r.readonly;
-  const brain = r.events.filter(e => e.kind === 'brain').at(-1)?.brain ?? r.project?.brain ?? { runtime: 'claude' };
+  const brain = r.brain ?? r.project?.brain ?? { runtime: 'claude' };
   $('brain').value = Object.keys(BRAINS).find(k => BRAINS[k].runtime === brain.runtime && (BRAINS[k].provider ?? '') === (brain.provider ?? (brain.runtime === 'http' ? 'openai' : ''))) ?? 'claude';
   $('model').value = brain.model ?? '';
-  $('log').innerHTML = r.events.map(renderMessage).join('');
+  $('log').innerHTML = earlier(r.from) + r.events.map(renderMessage).join('');
   live.el = null;
   const { running: runs } = await call('chat.running');
   setRunning(runs.some(x => x.chatId === chatId));
   status(readonly ? ERRORS[r.reason] + ' This chat is read-only.' : null);
   scroll(true);
+}
+
+// a long chat arrives in parts: this button at the top loads the one before
+const earlier = from => from ? `<button id="earlier" data-before="${Number(from)}">Show earlier messages</button>` : '';
+async function showEarlier(b) {
+  b.disabled = true;
+  const id = chatId, l = $('log');
+  try {
+    const r = await call('chat.open', { chatId: id, before: Number(b.dataset.before) });
+    if (id !== chatId) return; // another chat was opened meanwhile
+    const below = l.scrollHeight - l.scrollTop;
+    b.outerHTML = earlier(r.from) + r.events.map(renderMessage).join('');
+    l.scrollTop = l.scrollHeight - below; // keep the message being read in place
+  } catch (e) { b.disabled = false; status(why(e)); }
 }
 
 function setRunning(on) {
@@ -193,6 +207,7 @@ $('model').onchange = setBrain;
 $('send').onclick = send;
 $('stop').onclick = () => call('chat.cancel', { chatId }).catch(e => status(why(e)));
 $('log').onclick = e => {
+  if (e.target.id === 'earlier') return void showEarlier(e.target);
   const b = e.target.closest('[data-allow]'), ap = e.target.closest('[data-ap]');
   if (b && ap) call('approval.answer', { id: ap.dataset.ap, allow: b.dataset.allow === '1' }).then(() => ap.remove(), err => status(why(err)));
 };

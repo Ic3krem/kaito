@@ -61,9 +61,21 @@ test('approvals_mode_skips_unticked_class', async () => {
   const sdk = fakeSdk([result('ok')]);
   let asked = 0;
   await createClaudeRuntime({ sdk }).run({ ...base, mode: 'approvals', approve: ['install'], ask: async () => { asked++; return true; } });
-  const r = await opts(sdk).canUseTool('Bash', { command: 'ls' }, { signal: new AbortController().signal });
-  assert.equal(r.behavior, 'allow'); assert.deepEqual(r.updatedInput, { command: 'ls' });
+  const input = { file_path: path.join(cwd, 'a.js') };
+  const r = await opts(sdk).canUseTool('Edit', input, { signal: new AbortController().signal });
+  assert.equal(r.behavior, 'allow'); assert.deepEqual(r.updatedInput, input);
   assert.equal(asked, 0);
+});
+
+test('any_tick_asks_before_every_shell_command', async () => {
+  for (const command of ['git -C repo push', 'git clean -fdx', 'npm install && git push --force', 'echo x > ../../out.txt']) {
+    const sdk = fakeSdk([result('ok')]);
+    await createClaudeRuntime({ sdk }).run({ ...base, mode: 'approvals', approve: ['git'], ask: async () => false });
+    for (const tool of ['Bash', 'PowerShell']) assert.equal((await opts(sdk).canUseTool(tool, { command }, {})).behavior, 'deny', command);
+  }
+  const none = fakeSdk([result('ok')]);
+  await createClaudeRuntime({ sdk: none }).run({ ...base, mode: 'approvals', approve: [], ask: async () => false });
+  assert.equal((await opts(none).canUseTool('Bash', { command: 'git push' }, {})).behavior, 'allow');
 });
 
 test('readonly_denies_edit', async () => {
@@ -150,4 +162,14 @@ test('adds_the_users_global_claude_md_before_agent_instructions', async () => {
     assert.equal(opts(sdk2).systemPrompt.append, '# Follow the shared protocol\n\nBe a coder.');
     assert.deepEqual(opts(sdk2).settingSources, []); // text only: no user hooks or allow-rules
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
+test('a_run_without_a_session_gets_the_chat_so_far', async () => {
+  const history = [{ role: 'user', content: 'give me a code' }, { role: 'assistant', content: 'ZEBRA42' }];
+  const sdk = fakeSdk([result('ok')]);
+  await createClaudeRuntime({ sdk }).run({ ...base, mode: 'readonly', history });
+  assert.match(sdk.calls[0].prompt, /User: give me a code\nAssistant: ZEBRA42\n\ngo$/);
+  const resumed = fakeSdk([result('ok')]);
+  await createClaudeRuntime({ sdk: resumed }).run({ ...base, mode: 'readonly', history, resumeId: 's-0' });
+  assert.equal(resumed.calls[0].prompt, 'go'); // the session has it already
 });

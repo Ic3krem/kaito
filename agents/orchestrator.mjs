@@ -6,6 +6,8 @@ import { execFile } from 'node:child_process';
 import { RpcError, RUNTIMES, CAP, cut } from './store.mjs';
 
 const RANK = { autonomous: 0, approvals: 1, readonly: 2 };
+const HISTORY = 200e3; // characters of earlier chat a brain gets; older messages drop out so a long chat still fits the model
+const MAX_FILES = 500; // changed files listed per step
 const BACK_TO_BRAIN = 8 * 1024; // agent output the brain sees; the step card keeps up to CAP
 const newId = () => crypto.randomBytes(6).toString('hex');
 
@@ -53,11 +55,12 @@ export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw
   }
 
   async function execute(job) {
-    const { chatId, runId, text, project, ac } = job;
+    const { chatId, runId, text, project, ac, auto } = job;
     const agents = store.agents.list();
     const log = store.chats.read(chatId);
     const history = log.filter(e => (e.kind === 'user' || e.kind === 'assistant') && e.runId !== runId)
       .map(e => ({ role: e.kind, content: e.text }));
+    for (let size = 0, i = history.length; i-- > 0;) if ((size += history[i].content.length) > HISTORY) { history.splice(0, i + 1); break; }
     const resume = Object.fromEntries(log.filter(e => e.kind === 'resume').map(e => [e.agentId, e.resumeId]));
     const mentions = [...text.matchAll(/@([a-z0-9_]+)/gi)].map(m => agents.find(a => a.slug === m[1].toLowerCase())).filter(Boolean);
     const prompt = text + mentions.map(a => `\n\nUse ${a.name} for this.`).join('');
@@ -68,20 +71,22 @@ export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw
       const mode = stricter(project.mode, agent.mode);
       emit('chat.step', { ...step, status: 'running', task }, { log: false });
       let out = '';
+      const refused = []; // an API run has nobody to ask: an ask-first agent's risky steps are refused, not left waiting
       try {
         const rt = runtimeFor(agent);
         const r = await rt.run({
           cwd: project.folder, prompt: task, history: [], instructions: agent.instructions, model: agent.model, mode,
           approve: project.approve, agentTools: agent.tools, resumeId: resume[agent.id] ?? null, signal: ac.signal,
-          ask: req => approvals.ask({ chatId, agent: agent.name, ...req }),
+          ask: req => auto ? (refused.push(req.detail), Promise.resolve(false)) : approvals.ask({ chatId, agent: agent.name, ...req }),
           onEvent: e => {
             if (e.kind === 'delta') { out = cut(out + e.text); emit('chat.step', { ...step, status: 'running', delta: e.text }, { log: false }); }
             else if (e.kind === 'tool') emit('chat.step', { ...step, status: 'running', tool: e.name }, { log: false });
           },
         });
         if (r.resumeId) { resume[agent.id] = r.resumeId; store.chats.append(chatId, { kind: 'resume', agentId: agent.id, resumeId: r.resumeId }); }
-        const changed = r.files ?? await files(project.folder);
-        const result = cut(r.text || out);
+        const changed = (r.files ?? await files(project.folder)).slice(0, MAX_FILES);
+        const note = refused.length ? `\n\nKaito refused: ${refused.join('; ').slice(0, 2000)}. ${agent.name} asks first, and an API run has nobody to ask.` : '';
+        const result = cut((r.text || out) + note);
         emit('chat.step', { ...step, status: 'done', task, text: result, files: changed });
         return `${agent.name} finished.${changed.length ? `\nFiles changed: ${changed.join(', ')}` : ''}\n\n${result.slice(-BACK_TO_BRAIN)}`;
       } catch (e) {
@@ -156,8 +161,8 @@ export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw
       const saved = store.projects.get(meta.projectId);
       const project = auto && saved.mode === 'approvals' ? { ...saved, mode: 'autonomous' } : saved;
       if (!fs.existsSync(project.folder)) throw new RpcError('folder_missing');
-      const job = { chatId, runId: newId(), text, project, ac: new AbortController() };
-      emit('chat.user', { chatId, runId: job.runId, text }); // logged, and the notch and chat window both show it
+      const job = { chatId, runId: newId(), text, project, auto, ac: new AbortController() };
+      emit('chat.user', { chatId, runId: job.runId, text: cut(text) }); // logged, and the notch and chat window both show it
       const q = queues.get(project.id) ?? { active: null, waiting: [] };
       queues.set(project.id, q);
       const queued = !!q.active || q.waiting.length > 0;

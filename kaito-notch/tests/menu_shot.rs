@@ -64,6 +64,7 @@ fn menu_pages_render() {
                 {"id":"p1","name":"Kaito","slug":"kaito","folder":"C:\\code\\kaito","mode":"approvals","approve":["install","git"],"brain":{"runtime":"claude"}},
                 {"id":"p2","name":"Scratch","folder":"C:\\code\\scratch","mode":"autonomous","approve":[],"brain":{"runtime":"codex"}}])),
             keys: kaito_notch::menu::ai::key_rows(&serde_json::json!({"anthropic": true, "openai": false})),
+            api_keys: vec![], api_status: String::new(), api_address: String::new(),
         };
         let win = preview(&view, page).unwrap();
         // the Agents page scrolls: render it tall to see it all

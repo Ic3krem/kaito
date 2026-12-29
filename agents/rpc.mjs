@@ -17,6 +17,16 @@ function tail(events) {
   }));
 }
 
+// A core message holds 1 MB (CoreServer.MaxMessage), so a long chat goes out in parts, newest first.
+const PART = 700 * 1024;
+
+/** The newest events before index `end` that fit one message (at least one), and where they start. */
+function part(events, end = events.length) {
+  let from = end;
+  for (let size = 0; from > 0; from--) if ((size += Buffer.byteLength(JSON.stringify(events[from - 1]))) > PART && from < end) break;
+  return { events: events.slice(from, end), from };
+}
+
 function latest({ store, orchestrator }) {
   const chat = store.chats.latest();
   if (!chat) return { chatId: null, project: '', events: [], runId: null };
@@ -59,7 +69,9 @@ export async function handle(type, data = {}, { store, approvals, orchestrator, 
       if (!chat) throw new RpcError('not_found');
       const project = store.projects.list().find(p => p.id === chat.projectId);
       const reason = !project ? 'project_missing' : !folderOk(project.folder) ? 'folder_missing' : null;
-      return { chat, project: project ?? null, events: store.chats.read(data.chatId), readonly: !!reason, ...(reason ? { reason } : {}) };
+      const all = store.chats.read(data.chatId);
+      const before = Number.isInteger(data.before) ? Math.min(Math.max(data.before, 0), all.length) : all.length;
+      return { chat, project: project ?? null, ...part(all, before), brain: all.findLast(e => e.kind === 'brain')?.brain ?? null, readonly: !!reason, ...(reason ? { reason } : {}) };
     }
     case 'chat.latest': return latest({ store, orchestrator });
     case 'chat.ask': return await ask(data, { store, orchestrator });
