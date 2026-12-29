@@ -1,0 +1,822 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kaito: a small notch for Windows</title>
+<meta name="description" content="Kaito is a free, open-source notch for Windows: music with lyrics, your next meeting, tasks, system stats and a small team of AI agents.">
+<link rel="icon" href="kaito.png">
+<style>
+  :root { --bg:#cfe4f8; --card:#fff; --ink:#0b0b0c; --mute:#4a5059; --isle:#0d0e10; --isle2:#1d1e22; --dim:#9a9ba0; --on:#8fe8bf; --acc:#19a974;
+    --shadow:0 1px 2px rgba(15,17,22,.06), 0 18px 40px -18px rgba(15,17,22,.28); }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.55 Inter, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing:antialiased; overflow-x:hidden; }
+  h1, h2, h3, p { margin:0; }
+  /* the sky: two strips of cloud that repeat sideways, drifting, and rising a little as you scroll */
+  .sky { position:fixed; inset:0; z-index:-1; overflow:hidden; pointer-events:none; background:linear-gradient(#a6cef4, #cfe4f8 55%, #e9f3fc); }
+  .sky i { position:absolute; left:0; width:calc(100% + var(--w)); height:var(--h); background:0 0/var(--w) var(--h) repeat-x; animation:drift var(--t) linear infinite; will-change:transform; }
+  .sky .far { --w:1536px; --h:320px; --t:260s; --up:-9vh; top:5vh; opacity:.85; background-image:url(img/clouds-far.webp); }
+  .sky .near { --w:2150px; --h:627px; --t:190s; --up:-24vh; bottom:-13vh; background-image:url(img/clouds-near.webp); }
+  @media (max-width:820px) { .sky .far { --w:1080px; --h:225px; } .sky .near { --w:1300px; --h:379px; } }
+  @keyframes drift { to { transform:translateX(calc(-1 * var(--w))); } }
+  @keyframes rise { to { translate:0 var(--up); } }
+  @supports (animation-timeline:scroll()) { .sky i { animation:drift var(--t) linear infinite, rise 1s linear both; animation-timeline:auto, scroll(root); } }
+  a { color:inherit; }
+  :focus-visible { outline:2px solid var(--ink); outline-offset:3px; border-radius:8px; }
+  .wrap { max-width:1120px; margin:0 auto; padding:0 24px; }
+  .mute { color:var(--mute); }
+
+  /* nav: one floating pill */
+  nav.top { position:fixed; top:18px; left:50%; transform:translateX(-50%); z-index:10; display:flex; align-items:center; gap:4px;
+    background:rgba(255,255,255,.86); backdrop-filter:blur(14px); border:1px solid #fff; border-radius:999px; padding:6px 6px 6px 14px; box-shadow:var(--shadow); white-space:nowrap; }
+  nav.top img { width:28px; height:28px; display:block; margin-right:6px; }
+  nav.top a { text-decoration:none; font-size:15px; color:#4a4d53; padding:8px 12px; border-radius:999px; }
+  nav.top a:hover { color:var(--ink); }
+  .pill { background:var(--ink); color:#fff !important; font-weight:600; padding:10px 18px !important; border-radius:999px; text-decoration:none; display:inline-block; }
+  .pill:hover { background:#2a2b2f; }
+  @media (max-width:600px) { nav.top a:not(.pill) { display:none; } nav.top { padding-left:10px; } }
+  .pill.big { font-size:18px; padding:15px 28px !important; }
+
+  /* hero: headline, then the intro video */
+  .hero { position:relative; min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:32px; text-align:center; padding:104px 24px 40px; }
+  .hero h1 { font-size:clamp(40px, min(6vw, 9.5vh), 92px); line-height:1; letter-spacing:-.045em; font-weight:700; }
+  .hero .sub { font-size:clamp(17px, 1.5vw, 21px); color:var(--mute); margin-top:14px; }
+  .hero .cta { margin-top:20px; display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:12px 18px; }
+  .film { position:relative; z-index:2; display:block; width:min(100%, 1040px, max(300px, (100vh - 400px) * 16 / 9)); aspect-ratio:16/9; object-fit:cover; border-radius:22px; background:#000; box-shadow:0 0 0 6px #fff, 0 40px 70px -30px rgba(15,17,22,.5); }
+  .hero .cta small { color:var(--mute); font-size:14px; }
+  .core { position:relative; z-index:2; will-change:transform, opacity; }
+
+  /* widgets: Kaito's own black cards */
+  .w { background:var(--isle); color:#f2f2f0; border-radius:22px; padding:16px 18px; text-align:left; font-size:14px; line-height:1.35; box-shadow:0 30px 50px -24px rgba(15,17,22,.55); }
+  .w .k { font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--on); font-weight:600; }
+  .w .big { font-size:28px; font-weight:700; letter-spacing:-.02em; }
+  .w .dim { color:var(--dim); }
+  .w .row { display:flex; align-items:center; gap:10px; }
+  .w .btn { background:var(--on); color:#0d0e10; font-weight:700; border-radius:999px; padding:6px 14px; font-size:13px; margin-left:auto; }
+  .w .bar { height:5px; border-radius:3px; background:var(--isle2); overflow:hidden; margin-top:10px; }
+  .w .bar b { display:block; height:100%; background:var(--on); border-radius:3px; }
+  .w .dot { width:8px; height:8px; border-radius:50%; background:var(--on); flex:none; }
+  .w .box { width:14px; height:14px; border-radius:4px; border:1.5px solid #55575e; flex:none; }
+  .w .box.done { background:var(--on); border-color:var(--on); }
+  .w code, pre { font:13px/1.6 Consolas, "Cascadia Mono", monospace; }
+
+  /* statements: words light up as you scroll */
+  section { padding:110px 0; }
+  .statement { font-size:clamp(28px, 4.4vw, 58px); line-height:1.08; letter-spacing:-.035em; font-weight:700; max-width:17em; }
+  .statement .soft { color:#56657a; }
+  .statement i { font-style:normal; transition:color .25s; }
+  .statement i.off { color:rgba(38,66,102,.26); }
+  .statement i.now { color:var(--acc); }
+
+  /* feature rows: text beside a stage with the notch dropping open */
+  .feat { display:grid; grid-template-columns:1fr 1.25fr; gap:48px; align-items:center; margin-top:72px; }
+  .feat .txt { will-change:opacity, filter; }
+  .feat:nth-of-type(even) { grid-template-columns:1.25fr 1fr; }
+  .feat:nth-of-type(even) .txt { order:2; }
+  .feat h3 { font-size:clamp(24px, 2.6vw, 34px); letter-spacing:-.03em; line-height:1.12; }
+  .feat p { color:var(--mute); margin-top:12px; max-width:26em; }
+  .tag { display:inline-block; font-size:12px; font-weight:700; letter-spacing:.08em; background:var(--on); color:#0d0e10; border-radius:999px; padding:3px 10px; margin-bottom:12px; }
+  .stage { position:relative; height:310px; border-radius:30px; border:6px solid #fff; box-shadow:var(--shadow); overflow:hidden; background:linear-gradient(140deg, var(--a, #e3e6f5), var(--b, #c9d2ec));
+    --rx:0deg; --ry:0deg; --hx:0deg; --hy:0deg; --lift:0px; --sc:1;
+    transform:perspective(1100px) translateY(var(--lift)) rotateX(calc(var(--rx) + var(--hx))) rotateY(calc(var(--ry) + var(--hy))) scale(var(--sc)); transition:transform .25s ease-out, box-shadow .3s; will-change:transform, filter; }
+  .stage:hover { box-shadow:0 1px 2px rgba(15,17,22,.06), 0 40px 60px -26px rgba(15,17,22,.42); }
+  .stage::after { content:""; position:absolute; inset:0; pointer-events:none; opacity:0; transition:opacity .3s; background:radial-gradient(420px circle at var(--gx, 50%) var(--gy, 50%), rgba(255,255,255,.55), transparent 60%); }
+  .stage:hover::after { opacity:1; }
+  .stage { height:340px; }
+  .shot { position:absolute; left:50%; display:block; height:auto; opacity:0; transition:opacity .5s ease-out, translate .5s cubic-bezier(.2,.7,.2,1); }
+  .shot.cut { top:0; width:min(82%, 520px); translate:-50% -18px; }
+  .shot.win { top:30px; width:92%; translate:-50% 18px; border-radius:12px; box-shadow:0 24px 40px -20px rgba(15,17,22,.5); }
+  .feat.in .shot { opacity:1; translate:-50% 0; }
+  .eyes { display:inline-flex; gap:5px; background:var(--isle); border-radius:9px; padding:7px 8px; }
+  .eyes i { display:block; width:5px; height:12px; border-radius:3px; background:#fff; animation:blink 5s infinite; }
+  @keyframes blink { 0%, 46%, 50%, 100% { transform:scaleY(1); } 48% { transform:scaleY(.1); } }
+  @media (max-width:820px) { .feat, .feat:nth-of-type(even) { grid-template-columns:1fr; gap:22px; } .feat:nth-of-type(even) .txt { order:0; } }
+
+  /* live demo: a pinned screen whose island follows the scroll, then your hands */
+  .demo { position:relative; height:520vh; padding:0; }
+  .pin { position:sticky; top:0; height:100vh; display:flex; flex-direction:column; align-items:center; gap:14px; padding:88px 24px 18px; overflow:hidden; }
+  .steps { position:relative; height:118px; width:100%; text-align:center; flex:none; }
+  .mon-screen .steps { position:absolute; left:0; bottom:64px; height:104px; padding:0 40px; transition:bottom .5s; } .mon-screen[data-edge=bottom] .steps { bottom:calc(100% - 130px); } .mon-screen .step p { color:rgba(11,11,12,.74); margin-top:6px; } .mon-screen .step h2 { font-size:clamp(28px, 3.4vw, 48px); }
+  @media (max-width:1240px) and (max-height:760px) { .mon-screen .steps { height:44px; bottom:52px; } .mon-screen[data-edge=bottom] .steps { bottom:calc(100% - 60px); } .mon-screen .step h2 { font-size:28px; } .mon-screen .step p { display:none; } }
+  .step { position:absolute; inset:0; opacity:0; filter:blur(14px); translate:0 16px; transition:opacity .5s, filter .5s, translate .5s; pointer-events:none; }
+  .step.on { opacity:1; filter:none; translate:0 0; }
+  .step.past { translate:0 -16px; }
+  .step h2 { font-size:clamp(28px, 4vw, 52px); letter-spacing:-.035em; line-height:1.05; }
+  .step p { color:var(--mute); margin:10px auto 0; max-width:30em; }
+  .rig { display:flex; flex-direction:column; align-items:center; gap:14px; width:100%; max-width:1720px; min-height:0; flex:1; }
+  .mon { flex:1; width:100%; max-height:900px; display:flex; flex-direction:column; min-height:0; }
+  .mon-screen { position:relative; flex:1; border-radius:14px; border:10px solid #111214; overflow:hidden; box-shadow:0 40px 70px -34px rgba(15,17,22,.6);
+    background:radial-gradient(60% 70% at 20% 100%, #f6b59a 0, transparent 60%), radial-gradient(70% 80% at 85% 90%, #b9a4ee 0, transparent 62%), linear-gradient(170deg, #8fb7f2, #cfc3f5 55%, #f3cdb9); }
+  .taskbar { position:absolute; left:0; right:0; bottom:0; height:40px; background:rgba(255,255,255,.5); backdrop-filter:blur(8px); display:flex; justify-content:center; align-items:center; gap:14px; }
+  .taskbar i { width:22px; height:22px; border-radius:5px; background:rgba(20,22,30,.5); }
+  /* the notch: drawn at the app's real size */
+  .isle { position:absolute; left:0; top:0; z-index:2; pointer-events:none; user-select:none; font:12px/1.35 "Segoe UI", system-ui, sans-serif; color:#fff; text-align:left; }
+  .isle svg.ink { position:absolute; inset:0; width:100%; height:100%; overflow:visible; } .isle svg.ink path { pointer-events:auto; cursor:grab; touch-action:none; }
+  .isle.drag, .isle.drag * { cursor:grabbing !important; }
+  .inside { position:absolute; inset:0; } .inside > * { position:absolute; left:0; top:0; transform-origin:0 0; }
+  .isle button, .isle input { font:inherit; color:inherit; border:0; background:none; padding:0; margin:0; }
+  .isle button { cursor:pointer; } .isle :focus-visible { outline:1.5px solid var(--on); outline-offset:1px; }
+  .isle .peek { position:absolute; left:0; top:0; pointer-events:auto; cursor:grab; touch-action:none; border-radius:10px; } .isle[data-state=open] .peek { visibility:hidden; }
+  .isle .eyes { display:flex; gap:5px; width:15px; padding:0; background:none; border-radius:0; flex:none; align-items:center; } .isle .eyes i { width:5px; height:10px; border-radius:2.5px; } .isle.warn .eyes i { background:#ffb020; }
+  .bump { width:15px; height:10px; } .bump i { position:absolute; width:5px; height:10px; border-radius:2.5px; background:#fff; } .bump i + i { left:10px; } .bump i { transform:scaleY(var(--h, 1)); } .isle.warn .bump i { background:#ffb020; }
+  .pillbar { display:flex; align-items:center; gap:10px; height:36px; padding:0 11px; font-size:12.5px; white-space:nowrap; } .pillbar .t { overflow:hidden; text-overflow:ellipsis; } .pillbar .t.song { width:320px; }
+  .pillbar .eq { display:flex; align-items:flex-end; gap:2px; height:12px; } .pillbar .eq i { width:2px; height:12px; border-radius:1px; background:#5fd4a8; transform-origin:bottom; animation:eq 1s infinite; } .pillbar .eq i:nth-child(2) { animation-delay:-.7s; } .pillbar .eq i:nth-child(3) { animation-delay:-.4s; }
+  @keyframes eq { 0%, 100% { transform:scaleY(.25); } 50% { transform:none; } }
+  .pillbar .dot { width:10px; height:10px; margin:0 2px; border-radius:50%; background:#ff7a59; } .isle .count { display:inline-grid; place-items:center; min-width:18px; height:18px; border-radius:9px; background:#ffb020; color:#1d1300; font-size:10.5px; font-weight:700; }
+  .isle .badge { position:absolute; left:0; top:0; width:18px; height:18px; border-radius:50%; background:#ff453a; box-shadow:0 0 0 2px #000; display:grid; place-items:center; font-size:10.5px; font-weight:700; } .isle .badge[hidden] { display:none; }
+  .app { width:560px; pointer-events:auto; } .app.slim { width:290px; } .app[inert] { pointer-events:none; }
+  .app .bar { display:flex; align-items:center; gap:10px; height:36px; padding:0 11px; touch-action:none; cursor:grab; }
+  .app .tabs { display:flex; flex:1; justify-content:center; align-items:center; gap:2px; min-width:0; }
+  .app .tabs button { height:22px; padding:0 10px; border-radius:11px; color:rgba(255,255,255,.6); font-size:11px; font-weight:600; white-space:nowrap; } .app .tabs button:hover { color:#fff; }
+  .app .tabs button[aria-pressed=true] { background:rgba(255,255,255,.14); color:#fff; } .app .tabs .count { min-width:14px; height:14px; font-size:9.5px; margin-left:5px; }
+  .app .gear { width:13px; height:13px; margin:0 10px; stroke:rgba(255,255,255,.6); stroke-width:1.1; fill:none; flex:none; }
+  .app .bat { display:flex; align-items:center; gap:4px; color:rgba(255,255,255,.6); font-size:11.5px; } .app .bat svg { width:22px; height:11px; } .app .clock { color:rgba(255,255,255,.6); white-space:nowrap; line-height:15.5px; }
+  .app.slim .bar { gap:6px; } .app.slim .bat, .app.slim .clock, .app.slim .hub, .app.slim .tabs .count { display:none; } .app.slim .tabs { gap:1px; } .app.slim .tabs button { padding:0 4px; font-size:10.5px; } .app.slim .gear { margin:0 3px; } .isle.warn .app.slim .tabs [data-act="tab:chat"] { color:#ffb020; }
+  .app .pane { margin:0 10px; display:grid; gap:6px; } .app .card { position:relative; background:#141414; border-radius:12px; min-width:0; overflow:hidden; }
+  .app .dim { color:rgba(255,255,255,.5); } .app .lab { display:flex; justify-content:space-between; align-items:center; height:14px; margin:8px 10px 4px; font-size:10.5px; font-weight:600; color:rgba(255,255,255,.5); } .app .lab button { color:inherit; }
+  .app .cut { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .app .mid { display:grid; place-items:center; text-align:center; }
+  .app .chip { height:20px; padding:0 8px; border-radius:10px; background:rgba(255,255,255,.12); font-size:10.5px; font-weight:600; flex:none; white-space:nowrap; } .app .chip:hover { background:rgba(255,255,255,.2); }
+  .app .join { background:#3d6df2; padding:0 12px; } .app .join:hover { background:#4f7bf5; }
+  .app .round { width:22px; height:22px; border-radius:50%; background:rgba(255,255,255,.14); display:grid; place-items:center; flex:none; } .app .round svg { width:8px; height:8px; fill:currentColor; } .app .round.big { width:30px; height:30px; background:#fff; color:#000; } .app .round.big svg { width:10px; height:10px; }
+  .app form.ask { display:flex; gap:6px; margin:6px 10px 0; padding-bottom:23px; }
+  .app form.ask input { flex:1; min-width:0; height:26px; background:rgba(255,255,255,.08); border-radius:13px; padding:0 12px; font-size:12px; user-select:text; cursor:text; outline-offset:-1.5px; } .app input::placeholder { color:rgba(255,255,255,.55); opacity:1; } .app form.ask input:focus { background:rgba(255,255,255,.12); outline:none; }
+  .app form.ask button { width:26px; height:26px; border-radius:50%; background:#fff; color:#000; font-size:13px; font-weight:700; flex:none; display:grid; place-items:center; } .app form.ask button i { width:9px; height:9px; border-radius:2px; background:#000; }
+  /* Today */
+  .p-today { grid-template-columns:116px 1fr 1.4fr; height:104px; } .slim .p-today { grid-template-columns:none; grid-template-rows:42px 66px 94px; height:214px; }
+  .focus { display:flex; flex-direction:column; align-items:center; padding-top:8px; } .focus svg.ring { width:36px; height:36px; margin-top:2px; transform:rotate(-90deg); fill:none; stroke-width:3.5; } .focus b { font-size:15px; line-height:18px; font-weight:600; font-variant-numeric:tabular-nums; margin-top:5px; } .focus em { font:600 9.5px/11px "Segoe UI", sans-serif; color:#b69cff; }
+  .focus.on svg.ring { width:27px; height:27px; margin-top:0; } .focus.on b { margin-top:2px; } .focus .two { position:absolute; bottom:8px; display:flex; gap:4px; }
+  .slim .focus { flex-direction:row; padding:0 10px; gap:10px; } .slim .focus svg.ring { width:25px; height:25px; margin:0; } .slim .focus b { margin:0; } .slim .focus .two { position:static; margin-left:auto; }
+  .next p { margin:0 10px; font-size:11px; line-height:15px; } .next p b { font-size:13px; line-height:17px; font-weight:600; } .next .foot { position:absolute; left:10px; right:10px; bottom:8px; display:flex; justify-content:space-between; align-items:center; font-size:11px; } .slim .next .foot span { visibility:hidden; }
+  .tasks .plus { width:16px; height:16px; border-radius:50%; background:rgba(255,255,255,.14); color:#fff !important; font-size:11px; line-height:14px; } .tasks form { margin:0 10px 2px; } .tasks form input { width:100%; height:20px; border-radius:6px; background:rgba(255,255,255,.12); padding:0 6px; font-size:11.5px; user-select:text; outline:none; }
+  .app .check { display:flex; align-items:center; gap:7px; width:calc(100% - 20px); height:20px; margin:0 10px; text-align:left; } .app .check i { width:12px; height:12px; border-radius:50%; box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.45); flex:none; font:700 8px/12px "Segoe UI", sans-serif; text-align:center; color:#04140c; } .app .check[aria-checked=true] { color:rgba(255,255,255,.4); text-decoration:line-through; } .app .check[aria-checked=true] i { background:#3ee08f; box-shadow:none; }
+  /* Calendar */
+  .p-calendar { grid-template-columns:236px 1fr; height:196px; } .slim .p-calendar { grid-template-columns:none; grid-template-rows:196px 132px; height:334px; }
+  .app .top { display:flex; align-items:center; gap:6px; height:30px; padding:0 10px 0 12px; font-size:12.5px; } .app .top > b { flex:1; font-weight:600; color:rgba(255,255,255,.92); } .app .arrow { width:22px; height:20px; border-radius:6px; background:rgba(255,255,255,.06); font-size:14px; font-weight:600; line-height:16px; margin-right:-2px; }
+  .days { display:grid; grid-template-columns:repeat(7, 1fr); grid-template-rows:14px repeat(6, 24.3px); padding:0 6px; text-align:center; font-size:10.5px; } .days span { font-size:9.5px; line-height:12px; color:rgba(255,255,255,.4); }
+  .days button { position:relative; color:rgba(255,255,255,.9); display:grid; place-items:center; padding-bottom:2px !important; } .days button.out { color:rgba(255,255,255,.4); } .days button i { position:absolute; width:20px; height:20px; border-radius:50%; left:calc(50% - 10px); top:1px; } .days [aria-pressed=true] i { background:rgba(255,255,255,.16); } .days button:hover i { background:rgba(255,255,255,.1); } .days .today i { box-shadow:inset 0 0 0 1.5px #8fe8bf; } .days .has::after { content:""; position:absolute; width:3.2px; height:3.2px; border-radius:50%; background:#8fe8bf; bottom:2.5px; }
+  .agenda { padding-top:2px; font-size:11px; } .agenda > div, .agenda > button { display:flex; align-items:center; height:18px; width:100%; padding:0 10px 0 12px; text-align:left; } .agenda .dim { width:48px; flex:none; } .agenda .cut { flex:1; color:rgba(255,255,255,.9); } .agenda hr { border:0; height:1.5px; background:#ff5a52; margin:2.5px 8px; opacity:.9; } .agenda .chip { height:16px; background:#80d1ac; color:#0d1a14; font-size:9.5px; }
+  /* Chat */
+  .chatcard { display:flex; flex-direction:column; min-height:104px; max-height:236px; padding-bottom:6px; } .slim .chatcard { max-height:320px; } .chatcard .top { flex:none; padding:0 8px 0 12px; font-size:10.5px; } .chatcard .top > b { color:rgba(255,255,255,.5); }
+  .app .log { flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain; display:flex; flex-direction:column; gap:7px; padding:0 14px 0 12px; font-size:12.5px; line-height:17px; user-select:text; cursor:auto; touch-action:pan-y; scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.25) transparent; } .app .log > * { flex:none; color:rgba(255,255,255,.95); } .app .log .step1 { font-size:11.5px; color:rgba(255,255,255,.55); } .app .log .none { margin:auto; text-align:center; font-size:11px; } .app .log .none b { display:block; font-size:12.5px; font-weight:600; }
+  .app .me { align-self:flex-end; max-width:80%; background:#353535; border-radius:11px; padding:4px 10px; overflow-wrap:anywhere; }
+  .app .permit { flex:none; background:#3a2a08; border-radius:9px; margin:6px 6px 0; padding:4px 8px 5px 10px; display:flex; align-items:center; gap:6px; } .app .permit div { flex:1; min-width:0; } .app .permit b { color:#ffb020; font-size:11px; font-weight:600; } .app .permit code { display:block; font:11px/14px Consolas, monospace; color:rgba(255,255,255,.9); overflow-wrap:anywhere; } .app .permit button { width:54px; height:26px; border-radius:8px; font-size:11.5px; font-weight:600; background:#1f8f58; } .app .permit button + button { background:#d6455a; }
+  /* Agents, GitHub */
+  .p-agents { grid-template-columns:1.3fr 1fr; height:104px; } .slim .p-agents { grid-template-columns:none; grid-template-rows:94px 94px; height:194px; } .app .line { display:flex; align-items:center; gap:5px; height:20px; margin:0 10px; font-size:11px; } .app .line > b { font-size:12px; font-weight:400; } .app .line > i { width:7px; height:7px; border-radius:50%; flex:none; margin-right:2px; } .app .line > :last-child { margin-left:auto; flex:none; } .app .bars { flex:1; display:grid; gap:2px; margin:0 2px; } .app .bars i, .app .track { display:block; height:4px; border-radius:2px; background:rgba(255,255,255,.12); overflow:hidden; } .app .bars i u { display:block; height:100%; border-radius:2px; }
+  .p-github { grid-template-rows:34px 1fr; height:172px; } .p-github .line { height:34px; } .p-github .line b { font-size:13px; font-weight:600; } .p-github .mid { height:98px; font-size:12px; color:rgba(255,255,255,.6); } .p-github a { text-decoration:none; }
+  /* Music */
+  .p-music { height:104px; } .p-music .card { display:flex; align-items:center; padding:0 10px; } .slim .p-music { height:175px; } .slim .p-music .card { flex-wrap:wrap; align-content:space-between; padding:8px 10px; }
+  .p-music .art { width:80px; height:80px; border-radius:10px; flex:none; background:radial-gradient(circle, #1d1033 0 8.4%, transparent 9%), radial-gradient(circle, rgba(255,255,255,.12) 0 38.5%, transparent 39.5%), linear-gradient(135deg, #ff9a62, #c0468f 55%, #3b2a7a); } .slim .p-music .art { width:52px; height:52px; }
+  .p-music .mi { flex:1; min-width:0; margin:0 12px; height:75px; font-size:11px; line-height:15px; } .slim .p-music .mi { margin:0 0 0 10px; } .p-music .mi .row { display:flex; justify-content:space-between; align-items:center; gap:8px; height:15px; } .p-music .mi b { display:block; font-size:13px; font-weight:600; line-height:17px; margin:3px 0 2.5px; } .p-music .mi p { height:15px; margin-bottom:7px; } .p-music .lyrics { height:16px; font-size:10px; padding:0 7px; } .p-music .lyrics[aria-pressed=true] { background:#e6e6e6; color:#000; } .p-music .track { flex:1; } .p-music .track b { height:4px !important; margin:0 !important; border-radius:2px; background:#fff; }
+  .p-music .ctl { width:107px; display:grid; justify-items:center; gap:6px; } .slim .p-music .ctl { width:100%; } .p-music .ctl .keys { display:flex; align-items:center; gap:6px; } .p-music .ctl label { display:flex; align-items:center; justify-content:space-between; width:107px; height:15px; font-size:11px; color:rgba(255,255,255,.5); } .p-music .ctl .chip { height:18px; }
+  .p-music input[type=range] { -webkit-appearance:none; appearance:none; width:86px; height:14px; cursor:pointer; background:linear-gradient(90deg, #fff var(--v), rgba(255,255,255,.12) var(--v)) center/100% 4px no-repeat; border-radius:2px; } .p-music input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:14px; height:14px; border-radius:50%; background:#fff; } .p-music input[type=range]::-moz-range-thumb { width:14px; height:14px; border:0; border-radius:50%; background:#fff; }
+  .hint { flex:none; font-size:13px; color:var(--mute); text-align:center; }
+  @media (max-width:900px) {
+    .demo { height:auto; } .pin { position:static; height:auto; padding:0 24px; }
+    .mon { flex:none; max-height:none; } .mon-screen { aspect-ratio:16/11; flex:none; }
+    .steps { height:150px; }
+  }
+  @media (max-width:560px) { .mon-screen { aspect-ratio:auto; height:500px; } }
+
+  .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:18px; margin-top:44px; }
+  .stat { background:var(--card); border:1px solid #fff; border-radius:26px; padding:22px 24px; box-shadow:var(--shadow); }
+  .stat b { display:block; font-size:44px; line-height:1.1; letter-spacing:-.03em; font-variant-numeric:tabular-nums; }
+  .stat span { color:var(--mute); font-size:15px; }
+
+  #community { scroll-margin-top:110px; }
+  .joins { display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:18px; margin-top:44px; }
+  .join { background:var(--card); border:1px solid #fff; border-radius:26px; padding:24px; box-shadow:var(--shadow); text-decoration:none; }
+  .join b { display:block; font-size:22px; letter-spacing:-.02em; }
+  .join span { display:block; margin-top:6px; color:var(--mute); font-size:15px; }
+  .join:hover b { text-decoration:underline; text-underline-offset:4px; }
+  .news { list-style:none; margin:18px 0 0; padding:8px 24px; background:var(--isle); color:#f2f2f0; border-radius:26px; box-shadow:var(--shadow); }
+  .news li + li { border-top:1px solid var(--isle2); }
+  .news a { display:flex; align-items:baseline; gap:14px; padding:14px 0; text-decoration:none; font-size:15px; }
+  .news a:hover b { text-decoration:underline; }
+  .news b { font-weight:600; min-width:0; }
+  .news span { color:var(--dim); margin-left:auto; white-space:nowrap; font-size:14px; }
+  @media (max-width:600px) { .news a { display:block; } .news span { display:block; margin-top:2px; } }
+
+  footer { position:relative; z-index:3; padding:110px 0 48px; background:#fff; border-radius:44px 44px 0 0; box-shadow:0 -30px 60px -30px rgba(15,17,22,.25); }
+  #downloads { padding-bottom:150px; scroll-margin-top:110px; min-height:calc(100vh - 110px); will-change:filter; }
+  footer .tagline { font-size:clamp(40px, 7.4vw, 104px); line-height:.96; letter-spacing:-.045em; font-weight:700; }
+  footer .cols { display:flex; flex-wrap:wrap; gap:26px 72px; margin-top:64px; font-size:15px; }
+  footer .cols b { display:block; font-size:12px; letter-spacing:.12em; color:var(--mute); margin-bottom:10px; }
+  footer .cols a { display:block; text-decoration:none; padding:3px 0; }
+  footer .cols a:hover { text-decoration:underline; }
+  footer .fine { margin-top:56px; color:var(--mute); font-size:14px; display:flex; align-items:center; gap:10px; }
+
+  @media (prefers-reduced-motion:reduce) {
+    html { scroll-behavior:auto; }
+    .eyes i, .sky i { animation:none; }
+    .shot, .step, .stage { transition:none; } .pillbar .eq i { animation:none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="sky" aria-hidden="true"><i class="far"></i><i class="near"></i></div>
+
+<nav class="top" aria-label="Main">
+  <img src="kaito.png" alt="Kaito">
+  <a href="#features">Features</a>
+  <a href="#edges">Edges</a>
+  <a href="#community">Community</a>
+  <a href="#downloads">Downloads</a>
+  <a href="https://github.com/Ic3krem/kaito">GitHub</a>
+  <a class="pill dl" href="https://github.com/Ic3krem/kaito/releases/latest">Download</a>
+</nav>
+
+<header class="hero" id="top">
+  <div class="core" id="core">
+    <h1>A small notch for Windows.</h1>
+    <p class="sub">Music, meetings, tasks and your AI agents, one glance away.</p>
+    <div class="cta">
+      <a class="pill big dl" href="https://github.com/Ic3krem/kaito/releases/latest">Download for Windows</a>
+      <small>Free and open source · Windows 10 and 11 (x64)</small>
+    </div>
+  </div>
+  <video class="film" id="film" src="img/kaito-intro.mp4" poster="img/kaito-intro.jpg" autoplay muted loop playsinline controls aria-label="Kaito intro video, 41 seconds: music with lyrics, calendar, tasks, chat and moving the notch to any edge"></video>
+</header>
+
+<main>
+<section id="features">
+  <div class="wrap">
+    <p class="statement">Kaito is a black island on the edge of your screen. <span class="soft">It wakes when something happens, and sinks back when it is done.</span></p>
+
+    <div class="feat">
+      <div class="txt"><h3>Music, with the words</h3><p>See what is playing and follow synced lyrics. Volume and output changes show up as they happen.</p></div>
+      <div class="stage" style="--a:#e6e3f7;--b:#c9cdf0"><img class="shot win" src="img/menu-media.png" alt="Kaito's Media page: the song playing, playback buttons, volume and output"></div>
+    </div>
+    <div class="feat">
+      <div class="txt"><h3>Your day at a glance</h3><p>Your next meeting and the month's calendar sit in the notch, one tab away.</p></div>
+      <div class="stage" style="--a:#e4efe2;--b:#c8dccb"><img class="shot cut" src="img/notch-top-calendar.png" alt="The Kaito notch open on its Calendar tab"></div>
+    </div>
+    <div class="feat">
+      <div class="txt"><h3>One home page</h3><p>The next meeting, tasks due today, your focus timer and how much of your Claude limit is left.</p></div>
+      <div class="stage" style="--a:#f3efdf;--b:#e6dcc0"><img class="shot win" src="img/menu-home.png" alt="Kaito's Home page with next meeting, tasks, focus and Claude limits"></div>
+    </div>
+    <div class="feat">
+      <div class="txt"><h3>The system, quietly</h3><p>Quick tiles, sound, capture, timers and live system stats. About 20 MB of RAM and near-zero CPU when idle.</p></div>
+      <div class="stage" style="--a:#f4e6e0;--b:#ecd0cb"><img class="shot win" src="img/menu-controls.png" alt="Kaito's Controls page"></div>
+    </div>
+    <div class="feat">
+      <div class="txt"><h3>Ask your agents</h3><p>Press Ctrl+Alt+K and type. A small team of agents works in your project folder with your own Claude or Codex sign-in, asks before it acts, and keeps what it learns as notes you can read. Optional, and off by default.</p></div>
+      <div class="stage" style="--a:#e2ecf5;--b:#c6d8ec"><img class="shot cut" src="img/notch-top-approval.png" alt="The Kaito notch on its Chat tab, asking to allow or deny a command"></div>
+    </div>
+    <div class="feat">
+      <div class="txt"><span class="tag">NEW IN 2.2</span><h3>Workflow API</h3><p>A script on your PC can ask a project's agents over HTTP with a key, and listen to the answer. It answers on this PC only.</p></div>
+      <div class="stage" style="--a:#e1f3ea;--b:#bfe6d2"><img class="shot win" src="img/menu-api.png" alt="Kaito's Agents page on the API tab, with the address and two keys"></div>
+    </div>
+  </div>
+</section>
+
+<section id="edges" class="demo" aria-label="Live demo of Kaito on a screen">
+  <div class="pin">
+    <div class="steps" id="steps"></div>
+    <div class="rig">
+      <div class="mon">
+        <div class="mon-screen" id="screen">
+          <div class="taskbar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="isle" id="isle" data-edge="top" data-state="bump">
+            <svg class="ink" aria-hidden="true"><path id="inkPath"/><path id="dropPath"/></svg>
+            <div class="inside" id="inside"><div class="bump" id="bump" aria-hidden="true"><i></i><i></i></div><div class="pillbar" id="pill" aria-hidden="true"></div><div class="app" id="app"></div></div>
+            <button class="peek" id="peek" aria-label="Open Kaito. The arrow keys move it to another edge."></button><b class="badge" id="badge" aria-hidden="true" hidden>1</b>
+          </div>
+        </div>
+      </div>
+      <p class="hint">The data is made up and nothing runs.</p>
+    </div>
+  </div>
+</section>
+
+<section id="community" style="padding-top:0">
+  <div class="wrap">
+    <p class="statement">Kaito is built in the open. <span class="soft">Come and shape it.</span></p>
+    <div class="joins">
+      <a class="join" href="https://github.com/Ic3krem/kaito/issues/new?title=Idea%3A%20"><b>Suggest an idea</b><span>Tell us what the notch should do next.</span></a>
+      <a class="join" href="https://github.com/Ic3krem/kaito/issues/new?title=Problem%3A%20"><b>Report a problem</b><span>Say what happened and which version you use.</span></a>
+      <a class="join" href="https://github.com/Ic3krem/kaito"><b>Build with us</b><span>Read the code, change it, and send it back.</span></a>
+    </div>
+    <ul class="news" id="news" aria-label="Latest from the project" hidden></ul>
+  </div>
+</section>
+
+<section id="downloads" style="padding-top:0">
+  <div class="wrap">
+    <p class="statement">Downloads, <span class="soft">counted live from GitHub.</span></p>
+    <div class="stats" aria-live="polite">
+      <div class="stat"><b id="latest">–</b><span id="latest-label">downloads of the latest version</span></div>
+      <div class="stat"><b id="total">–</b><span>installer downloads so far</span></div>
+      <div class="stat"><b id="stars">–</b><span>GitHub stars</span></div>
+    </div>
+    <p class="mute" style="margin-top:14px;font-size:14px" id="asof">Counts are read from GitHub.</p>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p class="tagline">A small notch<br>for Windows.</p>
+    <p style="margin-top:34px"><a class="pill big dl" href="https://github.com/Ic3krem/kaito/releases/latest">Download for Windows</a></p>
+    <nav class="cols" aria-label="Footer">
+      <div><b>PRODUCT</b><a href="#features">Features</a><a href="#edges">Edges</a><a href="#community">Community</a><a href="#downloads">Downloads</a></div>
+      <div><b>PROJECT</b><a href="https://github.com/Ic3krem/kaito">Source on GitHub</a><a href="https://github.com/Ic3krem/kaito/releases/latest">Latest release</a><a href="https://github.com/Ic3krem/kaito/blob/main/LICENSE">Apache-2.0 license</a></div>
+      <div><b>HELP</b><a href="https://github.com/Ic3krem/kaito#readme">Guide</a><a href="https://github.com/Ic3krem/kaito/issues">Report a problem</a></div>
+    </nav>
+    <p class="fine"><span class="eyes" aria-hidden="true"><i></i><i></i></span> Kaito · free and open source</p>
+  </div>
+</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const n = x => x.toLocaleString('en-US');
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+if (calm) { $('film').autoplay = false; $('film').pause(); }
+
+// --- motion: statements that light up word by word, rows that open as they arrive
+const core = $('core');
+const GLYPHS = '⠿⠾⠷⠯⠟⠻⠽⠺⠵⠮';
+const statements = [...document.querySelectorAll('.statement')].map(p => {
+  p.setAttribute('aria-label', p.textContent.trim());
+  const words = [];
+  for (const node of [...p.childNodes]) {
+    const host = node.nodeType === 3 ? document.createDocumentFragment() : node;
+    const text = node.textContent; if (node.nodeType !== 3) node.textContent = '';
+    for (const part of text.split(/(\s+)/)) {
+      if (!part.trim()) { host.append(part); continue; }
+      const w = Object.assign(document.createElement('i'), { textContent: part }); w.setAttribute('aria-hidden', 'true');
+      w.dataset.t = part; words.push(w); host.append(w);
+    }
+    if (node.nodeType === 3) node.replaceWith(host);
+  }
+  return { p, words };
+});
+let queued = false;
+let frame = function () {
+  queued = false;
+  const sy = scrollY, vh = innerHeight;
+  if (!calm) {
+    core.style.opacity = Math.max(0, 1 - sy / 520); core.style.filter = sy > 4 ? `blur(${Math.min(12, sy / 45)}px)` : '';
+    core.style.transform = `translateY(${sy * .22}px) scale(${1 - Math.min(sy, 600) / 600 * .08})`;
+  }
+  for (const { p, words } of statements) {
+    const at = calm ? words.length : Math.min(1, Math.max(0, (vh * .88 - p.getBoundingClientRect().top) / (vh * .5))) * words.length;
+    words.forEach((w, i) => {
+      const state = i < Math.floor(at) ? '' : i === Math.floor(at) ? 'now' : 'off';
+      if (w.className === state && state !== 'now') return;
+      w.className = state;
+      w.textContent = state === 'now' ? [...w.dataset.t].map(() => GLYPHS[Math.random() * GLYPHS.length | 0]).join('') : w.dataset.t;
+    });
+  }
+};
+const ask = () => { if (!queued) { queued = true; requestAnimationFrame(frame); } };
+addEventListener('scroll', ask, { passive: true }); addEventListener('resize', ask);
+frame();
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+
+// feature rows: the stage flips in from an angle and sharpens as it is scrolled in; it tilts under the pointer
+const feats = [...document.querySelectorAll('.feat')].map((el, i) => ({ el, stage: el.querySelector('.stage'), txt: el.querySelector('.txt'), dir: i % 2 ? 1 : -1 }));
+function flip() {
+  const vh = innerHeight;
+  for (const f of feats) {
+    const p = calm ? 1 : clamp((vh * .98 - f.el.getBoundingClientRect().top) / (vh * .55)), q = 1 - p;
+    const st = f.stage.style;
+    st.setProperty('--rx', q * 16 + 'deg'); st.setProperty('--ry', f.dir * q * 24 + 'deg'); st.setProperty('--lift', q * 50 + 'px'); st.setProperty('--sc', .9 + .1 * p);
+    st.filter = q > .01 ? `blur(${q * 12}px)` : ''; st.opacity = .25 + .75 * p;
+    f.txt.style.filter = q > .01 ? `blur(${q * 8}px)` : ''; f.txt.style.opacity = p;
+    f.el.classList.toggle('in', p > .8);
+  }
+}
+for (const f of feats) {
+  f.stage.addEventListener('pointermove', e => {
+    if (calm) return; const r = f.stage.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    f.stage.style.setProperty('--hy', (x - .5) * 9 + 'deg'); f.stage.style.setProperty('--hx', (.5 - y) * 7 + 'deg');
+    f.stage.style.setProperty('--gx', x * 100 + '%'); f.stage.style.setProperty('--gy', y * 100 + '%');
+  });
+  f.stage.addEventListener('pointerleave', () => { f.stage.style.setProperty('--hx', '0deg'); f.stage.style.setProperty('--hy', '0deg'); });
+}
+
+// live demo: the notch on the little screen follows the scroll steps, then the visitor drives it
+const STEPS = [
+  { h: 'Starts at the top', p: 'A small bump on the top edge, like a notch that was always there.', edge: 'top', state: 'bump', show: 'empty' },
+  { h: 'Opens when you call it', p: 'Press Ctrl+Alt+K and type. The answer shows up right in the notch.', edge: 'top', state: 'open', show: 'empty' },
+  { h: 'Agents work while you watch', p: 'A planner and a coder take the job, and each step appears as it happens.', edge: 'top', state: 'open', show: 'working' },
+  { h: 'Asks before it acts', p: 'Before a command runs, the notch asks. Deny stops it.', edge: 'top', state: 'open', show: 'approval' },
+  { h: 'Lives on any edge', p: 'Drag it to the top, bottom, left or right. On a side it opens as a column.', edge: 'right', state: 'open', show: 'answered' },
+  { h: 'Now you try', p: 'Pull the notch off its edge and drop it on another.', edge: 'top', state: 'open', show: 'today' },
+];
+const demo = $('edges'), isle = $('isle'), app = $('app'), screenEl = $('screen'), stepsEl = $('steps'), peek = $('peek'), bump = $('bump'), pill = $('pill'), badge = $('badge'), inside = $('inside'), inkPath = $('inkPath'), dropPath = $('dropPath');
+STEPS.forEach(s => { const d = document.createElement('div'); d.className = 'step'; d.append(Object.assign(document.createElement('h2'), { textContent: s.h }), Object.assign(document.createElement('p'), { textContent: s.p })); stepsEl.append(d); });
+
+// The app's own motion, carried over from kaito-notch/src/notch.rs and src/ink: same springs, same outlines, same numbers.
+// Units are the app's; x and y are on the little screen, times in ms.
+const GLIDE = { k: 300, c: 35, ka: 300, ca: 35, belly: 0, flare: 0 }, SYRUP = { k: 150, c: 21, ka: 95, ca: 18, belly: .012, flare: .9 };
+const LAND = 48, REACH = 150, DETACH = 90;
+class Spring {
+  constructor(p = 0) { this.p = p; this.v = 0; this.t = p; }
+  step(k, c, dt, still) {
+    if (still) { this.p = this.t; this.v = 0; return; }
+    for (let i = 0, h = dt / 4; i < 4; i++) { this.v += (-k * (this.p - this.t) - c * this.v) * h; this.p += this.v * h; }
+    if (Math.abs(this.p - this.t) <= .15 && Math.abs(this.v) <= 1.5) { this.p = this.t; this.v = 0; }
+  }
+}
+class Notch {
+  constructor(w, h, taskbar, now, keep = { top: [16, 150], bottom: [16, 16], left: [16, 16], right: [44, 16] }) {
+    Object.assign(this, { w, h, taskbar, keep, edge: 'top', state: 'pill', hovering: false, pillW: 200, openH: 300, wide: 560, deep: 290, pull: 0, reach: 0, at: w / 2,
+      a: new Spring(56), o: new Spring(0), u: new Spring(w / 2), bx: new Spring(), by: new Spring(), b: { on: false, vis: false, fly: false, merge: false, r: 0, st: 'pill' },
+      mo: GLIDE, rk: 0, drag: null, last: now, hoverAt: 0, song: false, still: false });
+    this.set('pill', now);
+  }
+  get side() { return this.edge === 'left' || this.edge === 'right'; }
+  sizes() {
+    const s = this.side, open = s ? this.deep : this.wide;
+    switch (this.state) {
+      case 'bump': return this.hovering ? (s ? [48, 30] : [64, 24]) : s ? [44, 26] : [56, 20];
+      case 'rest': return s ? [72, 12] : this.edge === 'bottom' ? [90, 9] : [60, 15];
+      case 'float': return [34, this.reach];
+      case 'pill': return [this.pillW, 36];
+      case 'open': return [open, this.openH];
+      case 'pull': { const b = s ? [44, 26] : [56, 20]; return [b[0] + (open - b[0]) * Math.min(1, this.pull / 150), b[1] + Math.min(this.openH - b[1], this.pull)]; }
+    }
+  }
+  retarget() {
+    const s = this.side, [w, h] = this.sizes(), hh = this.h - (s ? this.taskbar : 0), len = s ? hh : this.w, [r0, r1] = this.keep[this.edge];
+    let [a, o] = !s || ['bump', 'rest', 'float'].includes(this.state) ? [w, h] : [h, w];
+    a = Math.min(a, len - r0 - r1 - 8); o = Math.min(o, (s ? this.w : hh - (this.edge === 'bottom' ? this.taskbar : 0)) - 16);
+    this.at = Math.max(r0 + a / 2 + 4, Math.min(len - r1 - a / 2 - 4, this.at));
+    this.a.t = a; this.o.t = o; this.u.t = this.at;
+  }
+  set(st, now) {
+    if (this.side && st === 'pill') st = 'bump';
+    this.mo = ['bump', 'rest'].includes(st) || ['bump', 'rest', 'pull'].includes(this.state) ? SYRUP : GLIDE;
+    this.state = st; this.last = now; this.retarget();
+  }
+  nearest(x, y) {
+    let best = ['top', y];
+    for (const q of [['bottom', this.h - this.taskbar - y], ['left', x], ['right', this.w - x]]) if (!(best[1] < q[1])) best = q;
+    return [...best, best[0] === 'left' || best[0] === 'right' ? y : x];
+  }
+  contact() { [this.bx.t, this.by.t] = { top: [this.at, 0], bottom: [this.at, this.h - this.taskbar], left: [0, this.at], right: [this.w, this.at] }[this.edge]; }
+  setEdge(e, u) {
+    if (e !== this.edge) { this.edge = e; this.o.p = this.o.v = 0; this.a.p = 24; this.a.v = 0; this.u.p = u; this.u.v = 0; }
+    this.at = u;
+  }
+  detach() {
+    const g = this.geo();
+    this.bx = new Spring(g.x + g.w / 2); this.by = new Spring(g.y + g.h / 2);
+    this.b = { on: true, vis: true, fly: false, merge: false, r: Math.min(24, Math.max(16, Math.sqrt(g.w * g.h) / 2.4)), st: this.state === 'open' ? 'open' : 'pill' };
+    this.pull = this.reach = 0; this.state = 'float'; this.mo = SYRUP; this.retarget();
+  }
+  aim(x, y) {
+    const [e, d, u] = this.nearest(x, y);
+    this.setEdge(e, u); this.reach = Math.max(0, (REACH - d) / REACH) * 16; this.retarget();
+    return d;
+  }
+  land(now) { this.b.on = this.b.fly = false; this.b.merge = true; this.contact(); this.set(this.b.st, now); }
+  moveTo(e) {   // the edge buttons: it flies there as a drop
+    if (this.state === 'float' ? !this.b.fly : e === this.edge) return;
+    if (this.state !== 'float') this.detach();
+    this.setEdge(e, (e === 'left' || e === 'right' ? this.h - this.taskbar : this.w) / 2); this.retarget();
+    this.b.on = false; this.b.fly = true; this.contact();
+  }
+  down(x, y, now) { this.drag = { x, y, moved: false, from: this.state }; this.last = now; }
+  move(x, y, now) {
+    this.last = now; const d = this.drag; if (!d) return;
+    if (!d.moved && Math.hypot(x - d.x, y - d.y) > 8) d.moved = true;
+    if (!d.moved) return;
+    if (this.b.on) {
+      this.bx.t = x; this.by.t = y;
+      if (this.aim(x, y) < LAND) { this.land(now); this.drag = { x, y, moved: true, from: 'slide' }; }
+      return;
+    }
+    const dist = { top: y, bottom: this.h - this.taskbar - y, left: x, right: this.w - x }[this.edge], pulling = d.from === 'bump' || d.from === 'rest', perp = this.side ? Math.abs(x - d.x) : Math.abs(y - d.y);
+    if (this.state !== 'float' && (this.nearest(x, y)[0] !== this.edge || !pulling && this.state !== 'open' && perp > DETACH)) { this.detach(); this.bx.t = x; this.by.t = y; this.aim(x, y); return; }
+    if (pulling) { this.pull = Math.max(0, dist - 4); this.state = 'pull'; this.retarget(); return; }
+    this.at = this.side ? y : x; this.retarget();
+  }
+  up(now) {
+    const d = this.drag; this.drag = null; if (!d) return;
+    if (this.b.on) { this.b.on = false; this.b.fly = true; this.aim(this.bx.t, this.by.t); this.contact(); return; }
+    if (!d.moved) { const next = { rest: 'bump', bump: this.side ? 'open' : 'pill', pill: 'open' }[this.state]; if (next) this.set(next, now); return; }
+    if (this.state === 'pull') { const far = this.pull > 60; this.pull = 0; this.set(far ? 'open' : 'bump', now); }
+  }
+  setSong(on, now) {   // while a song has lyrics the pill stays up to show them
+    if (on === this.song) return; this.song = on;
+    if (on && !this.drag && !this.side && (this.state === 'bump' || this.state === 'rest')) this.set('pill', now);
+  }
+  hover(inside, now) {
+    if (inside) { if (!this.hovering && !this.hoverAt) this.hoverAt = now + 180; return; }
+    this.hoverAt = 0; this.last = now;
+    if (this.hovering) { this.hovering = false; if (this.state === 'bump') this.retarget(); }
+  }
+  timer(now) {   // the app also closes an open notch after 15 s; here it waits for you
+    if (this.hoverAt && now >= this.hoverAt) { this.hoverAt = 0; this.hovering = true; if (this.state === 'rest') this.set('bump', now); else if (this.state === 'bump') this.retarget(); }
+    if (this.drag || this.hovering) return;
+    if (this.state === 'pill' && !this.song && now > this.last + 5000) this.set('bump', now);
+    else if (this.state === 'bump' && now > this.last + 10000) this.set('rest', now);
+  }
+  tick(now, dt) {
+    dt = Math.min(dt, .032); const m = this.mo, s = this.still, b = this.b;
+    this.o.step(m.k, m.c, dt, s); this.a.step(m.ka, m.ca, dt, s); this.u.step(m.k, m.c + 8, dt, s);
+    const rt = this.state === 'rest' ? 1 : 0;
+    this.rk = s ? rt : this.rk + (rt - this.rk) * Math.min(1, dt * (rt > this.rk ? 3 : 25));
+    if (Math.abs(this.rk - rt) <= .02) this.rk = rt;
+    if (!b.vis) return;
+    const [k, c] = b.on ? [520, 34] : [140, 17];
+    this.bx.step(k, c, dt, s); this.by.step(k, c, dt, s);
+    if (b.fly) {
+      const dd = Math.hypot(this.bx.p - this.bx.t, this.by.p - this.by.t);
+      this.reach = Math.max(0, (REACH - dd) / REACH) * 16; this.retarget();
+      if (dd < b.r + 6) this.land(now);
+    }
+    if (b.merge) { b.r -= b.r * Math.min(1, dt * 12); if (b.r < 1.2 || s) b.vis = b.merge = false; }
+  }
+  geo() {
+    const a = Math.max(10, this.a.p), o = Math.max(0, this.o.p), u = this.u.p;
+    return { top: { x: u - a / 2, y: 0, w: a, h: o }, bottom: { x: u - a / 2, y: this.h - this.taskbar - o, w: a, h: o }, left: { x: 0, y: u - a / 2, w: o, h: a }, right: { x: this.w - o, y: u - a / 2, w: o, h: a } }[this.edge];
+  }
+  shows() {   // content comes in once the shape has room for it
+    const a = this.a.p, o = this.o.p, st = this.state;
+    return [st !== 'bump' && o >= 32 && a >= this.pillW * .9, st === 'open' && a >= this.a.t * .9 && o >= this.o.t * .9, st === 'bump' && o <= 32];
+  }
+  ink(t) {   // the outline, drawn along a top edge and then turned to the edge it is on
+    const a = Math.max(10, this.a.p), o = Math.max(0, this.o.p), v = this.o.v, W = this.w, u = this.u.p, H = this.h - this.taskbar;
+    let f = Math.min(14, o * .45) * (1 + this.mo.flare * Math.min(1, Math.abs(v) / 900));
+    const r = Math.min(o > 50 ? 22 : 18, a / 2, Math.max(0, o - f)); if (o - r < f) f = Math.max(0, o - r);
+    const at = { top: (x, y) => [u - a / 2 + x, y], bottom: (x, y) => [u + a / 2 - x, H - y], left: (x, y) => [y, u + a / 2 - x], right: (x, y) => [W - y, u - a / 2 + x] }[this.edge];
+    const c = (k, ...p) => { let s = k; for (let i = 0; i < p.length; i += 2) { const q = at(p[i], p[i + 1]); s += q[0].toFixed(2) + ' ' + q[1].toFixed(2) + ' '; } return s; };
+    const mix = this.state === 'float' ? 1 : this.rk;
+    if (!mix) {
+      const b = Math.min(14, Math.max(-14, v * this.mo.belly));
+      return c('M', -f, -1) + c('L', -f, 0) + c('Q', 0, 0, 0, f) + c('L', 0, o - r) + c('Q', 0, o, r, o) + c('C', a * .35, o + b, a * .65, o + b, a - r, o) + c('Q', a, o, a, o - r) + c('L', a, f) + c('Q', a, 0, a + f, 0) + c('L', a + f, -1) + 'Z';
+    }
+    let d = c('M', -f, -1) + c('L', -f, 0);
+    for (let i = 0; i <= 40; i++) {
+      const s = i / 40, x = s * a, e = Math.min(x, a - x), sn = Math.max(0, Math.sin(Math.PI * s)), sin = Math.sin;
+      const pb = e >= r ? o : o - r + Math.sqrt(Math.max(0, r * r - (r - e) ** 2));
+      const pl = this.state === 'float' ? o * sn ** 1.8 * (1 + .03 * sin(t * 4 + s * 4))
+        : this.edge === 'top' ? o * 1.3 * sn ** 1.15 * (1 + .04 * sin(t * 1.1 + s * 4) + .025 * sin(t * .8))
+        : this.edge === 'bottom' ? o * .85 * sn ** .35 * (1 + .035 * sin(t * .9 + s * 7))
+        : o * sn ** .75 * (.5 + .75 * (this.edge === 'right' ? s : 1 - s)) * (1 + .045 * sin(t * 1.2 + s * 5) + .025 * sin(t * .6 - s * 9));
+      const y = pb * (1 - mix) + pl * mix;
+      d += i ? c('L', x, y) : c('Q', 0, 0, x, y);
+    }
+    return d + c('Q', a, 0, a + f, 0) + c('L', a + f, -1) + 'Z';
+  }
+  drop(t) {   // the drop that carries it between edges, stretched along its speed
+    if (!this.b.vis) return '';
+    const vx = this.bx.v, vy = this.by.v, e = 1 + .35 * Math.min(1, Math.hypot(vx, vy) / 1400), ph = Math.atan2(vy, vx), c = Math.cos(ph), s = Math.sin(ph); let d = '';
+    for (let i = 0; i < 48; i++) {
+      const th = i / 48 * Math.PI * 2, w = this.b.r * (1 + .035 * Math.sin(3 * th + t * 3.5) + .02 * Math.sin(5 * th - t * 2.3)), x = Math.cos(th) * w * e, y = Math.sin(th) * w / e;
+      d += (i ? 'L' : 'M') + (this.bx.p + x * c - y * s).toFixed(2) + ' ' + (this.by.p + x * s + y * c).toFixed(2) + ' ';
+    }
+    return d + 'Z';
+  }
+}
+// --- end of the motion
+
+const cur = { show: 'empty' };   // a tab, or one of the chat's stages
+const CHAT = ['empty', 'working', 'approval', 'answered', 'denied'];
+const SAMPLE = { q: 'Add a test for the side edges and run it', job: 'Add the test for the side edges', say: 'The test is written. I need your OK to run it.', cmd: 'cargo test side_edges', files: ' · 1 changed file', a: 'Done. The new test covers the left and right edges, and it passes.' };
+const mine = q => ({ q, job: 'On it', say: 'I need your OK to run the tests.', cmd: 'npm test', files: '', a: 'Done. This is a sample reply, and nothing ran. In the app, your own agents do the work and answer you here.' });
+const TRACKS = [
+  { t: 'Late Night Drive', a: 'Lo-fi Collective', len: 154, lines: ['Neon on the water', 'Windows rolled down low', 'Every light turns green for us', 'Nowhere left to go', 'Only the road and you'] },
+  { t: 'Paper Lanterns', a: 'Mira Sol', len: 198 }, { t: 'Slow Tide', a: 'Harbor Lights', len: 261 } ];
+const DEVS = ['Speakers', 'Headphones', 'Monitor'], FOCUS = 1500;
+const demoData = { chat: SAMPLE, tasks: [['Send the launch notes', false], ['Book the dentist', false], ['Pick the menu fonts', true]], adding: false, focus: FOCUS, focusOn: false, track: 0, song: 54, playing: false, words: true, vol: 62, dev: 0, month: 0, day: new Date(), week: false, repo: null };
+const esc = t => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const mmss = t => Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+const svg = d => `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="${d}"/></svg>`, PLAY = svg('M2 1l9 5-9 5z'), PAUSE = svg('M2 1h3v10H2zM7 1h3v10H7z');
+const tabOf = show => CHAT.includes(show) ? 'chat' : show;
+const track = () => TRACKS[demoData.track], line = k => { const l = track().lines; return l[(Math.floor(demoData.song / 4) + k) % l.length]; };
+const same = (a, b) => a.toDateString() === b.toDateString(), short = (d, o) => d.toLocaleDateString('en-US', o);
+const eventsOn = d => same(d, new Date()) ? [['9:30', 'Standup', '9:45'], ['10:30', 'Design review', '11:15', 1], ['12:30', 'Lunch with Sam', '13:30'], ['16:00', 'Launch call', '16:30', 1]] : d.getDate() % 7 === 1 ? [['9:30', 'Standup', '9:45'], ['13:00', 'Planning', '14:00']] : d.getDate() % 11 === 5 ? [['18:00', 'Gym', '19:00']] : [];
+const mins = t => { const [h, m] = t.split(':'); return h * 60 + +m; }, nowMins = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+const PANES = {
+  today: () => {
+    const left = demoData.focus / FOCUS, next = eventsOn(new Date()).filter(e => mins(e[0]) > nowMins()), e = next[0], open = demoData.tasks.filter(t => !t[1]).length;
+    const ring = (c, k) => `<circle cx="18" cy="18" r="16" stroke="${c}" pathLength="100" stroke-dasharray="${k} 100" stroke-linecap="round"/>`;
+    return `<div class="card focus${demoData.focusOn ? ' on' : ''}"><svg class="ring" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="16" stroke="rgba(255,255,255,.16)"/>${ring('#ff7a59', left * 100)}</svg><b data-live="focus"></b>${demoData.focusOn ? '<em title="Do not disturb">DND</em>' : ''}
+      <div class="two"><button class="round" aria-label="${demoData.focusOn ? 'Pause' : 'Start'} the focus timer" data-act="focus">${demoData.focusOn ? PAUSE : PLAY}</button><button class="round" aria-label="Reset the focus timer" data-act="reset">↺</button></div></div>
+    <div class="card next"><div class="lab"><span>Next</span><span>${next.length > 1 ? `+${next.length - 1} later` : ''}</span></div>${e ? `<p class="dim">${e[0]} – ${e[2]}</p><p class="cut"><b>${e[1]}</b></p>` : '<p><b>No more meetings</b></p>'}<div class="foot"><span class="dim">Kaito</span>${e && e[3] ? '<button class="chip join" data-act="toast:In the app, this opens the meeting">Join</button>' : ''}</div></div>
+    <div class="card tasks"><div class="lab"><span>Tasks · ${open} open</span><button class="plus" aria-label="Add a task" data-act="adding">+</button></div>${demoData.adding ? '<form data-form="task"><input aria-label="New task" placeholder="New task" maxlength="60" autocomplete="off"></form>' : ''}
+      ${demoData.tasks.map((t, i) => [t, i]).sort((a, b) => a[0][1] - b[0][1]).slice(0, demoData.adding ? 2 : 3).map(([[t, done], i]) => `<button class="check" role="checkbox" aria-checked="${done}" data-act="task:${i}"><i>${done ? '✓' : ''}</i><span class="cut">${esc(t)}</span></button>`).join('')}</div>`;
+  },
+  calendar: () => {
+    const now = new Date(), first = new Date(now.getFullYear(), now.getMonth() + demoData.month, 1), sel = demoData.day, sun = new Date(sel.getFullYear(), sel.getMonth(), sel.getDate() - sel.getDay());
+    const plus = (d, k) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + k), dayBtn = d => { const off = Math.round((d - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5); return `<button class="${d.getMonth() === first.getMonth() ? '' : 'out '}${same(d, now) ? 'today ' : ''}${eventsOn(d).length ? 'has' : ''}" aria-pressed="${same(d, sel)}" aria-label="${short(d, { month: 'long', day: 'numeric' })}" data-act="day:${off}"><i></i>${d.getDate()}</button>`; };
+    const ev = eventsOn(sel), at = same(sel, now) ? ev.filter(e => mins(e[0]) <= nowMins()).length : -1;
+    const rows = demoData.week ? Array.from({ length: 7 }, (_, i) => { const d = plus(sun, i), v = eventsOn(d); return `<div><span class="dim">${short(d, { weekday: 'short' })} ${d.getDate()}</span><span class="cut">${v.length ? v[0][1] + (v.length > 1 ? ` +${v.length - 1}` : '') : ''}</span></div>`; }).join('')
+      : ev.map((e, i) => `${i === at ? '<hr>' : ''}<div><span class="dim">${e[0]}</span><span class="cut">${e[1]}</span>${e[3] ? '<button class="chip" data-act="toast:In the app, this opens the meeting">Join</button>' : ''}</div>`).join('') + (at === ev.length && at ? '<hr>' : '') || '<div class="dim" style="width:auto">Nothing on this day.</div>';
+    return `<div class="card"><div class="top"><b>${short(first, { month: 'long', year: 'numeric' })}</b><button class="arrow" aria-label="Previous month" data-act="month:-1">‹</button><button class="arrow" aria-label="Next month" data-act="month:1">›</button></div>
+      <div class="days">${[...'SMTWTFS'].map(x => `<span>${x}</span>`).join('')}${Array.from({ length: 42 }, (_, i) => dayBtn(plus(first, i - first.getDay()))).join('')}</div></div>
+      <div class="card"><div class="top"><b class="cut">${demoData.week ? 'Week of ' + short(sun, { month: 'short', day: 'numeric' }) : short(sel, { weekday: 'short' }) + ' ' + short(sel, { month: 'short', day: 'numeric' })}</b><button class="chip" data-act="week">${demoData.week ? 'Day' : 'Week'}</button></div><div class="agenda">${rows}</div></div>`;
+  },
+  chat: () => {
+    const c = demoData.chat, at = CHAT.indexOf(cur.show), step = t => `<div class="step1">${t}</div>`;
+    const log = !at ? '<div class="none"><b>Ask a question or hand over a task</b><span class="dim">The answer shows up right here.</span></div>'
+      : `<div class="me">${esc(c.q)}</div>${step('✓ Planner finished')}${step({ answered: '✓ Coder finished' + c.files, denied: '× Coder stopped' }[cur.show] || '▸ Coder: ' + c.job)}${{ approval: `<div>${c.say}</div>`, denied: '<div>Stopped. The command did not run.</div>', answered: `<div>${c.a}</div>` }[cur.show] || ''}`;
+    return `<div class="card chatcard"><div class="top"><b>Kaito</b>${at ? '<button class="chip" data-act="new">New</button>' : ''}</div><div class="log" role="log" tabindex="0" aria-label="Chat">${log}</div>
+      ${cur.show === 'approval' ? `<div class="permit"><div><b>Coder wants to run</b><code>${c.cmd}</code></div><button data-act="allow">Allow</button><button data-act="deny">Deny</button></div>` : ''}</div>`;
+  },
+  agents: () => {
+    const row = (c, n, t) => `<div class="line"><i style="background:${c}"></i><b>${n}</b><span class="dim cut">${t}</span></div>`, lim = (n, c) => `<div class="line"><b style="width:46px">${n}</b><span class="bars">${c.map(([p, k]) => `<i><u style="width:${p}%;background:${k}"></u></i>`).join('')}</span><span class="dim">${c.map(x => x[0]).join(' · ')}%</span></div>`;
+    return `<div class="card"><div class="lab"><span>Working</span><button data-act="tab:chat">Open chat ›</button></div>${{ working: row('#ffb020', 'Coder', demoData.chat.job), approval: row('#ffb020', 'Coder', 'waiting on you') }[cur.was] || '<div class="mid dim" style="height:50px;font-size:11px">Nobody is busy right now.</div>'}</div>
+      <div class="card"><div class="lab"><span>Limits</span><span>sample</span></div>${lim('Claude', [[42, '#d4a3ff'], [62, '#a77bdb']])}${lim('Codex', [[18, '#5fd4a8'], [35, '#3f9c7a']])}</div>`;
+  },
+  github: () => {
+    const g = demoData.repo, url = 'https://github.com/Ic3krem/kaito', s = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+    return `<a class="card" href="${url}/releases/latest"><div class="line">${g ? `<i style="background:#2fb874"></i><b>${esc(g.tag)}</b><span class="dim">latest release</span><span style="color:rgba(255,255,255,.7)">${s(g.count, 'download')}</span>` : '<span class="dim">Reading GitHub…</span>'}</div></a>
+      <a class="card" href="${url}"><div class="lab"><span>kaito ›</span><span>${g && g.stars != null ? [s(g.stars, 'star'), s(g.forks, 'fork')].join(' · ') : ''}</span></div><div class="mid"><span>In the app, your newest pull requests,<br>issues and comments are listed here.</span></div></a>`;
+  },
+  music: () => { const t = track(), words = t.lines && demoData.words;
+    return `<div class="card"><div class="art"></div><div class="mi"><div class="row"><span class="dim">Now playing</span>${t.lines ? `<button class="chip lyrics" aria-pressed="${demoData.words}" data-act="words">Lyrics</button>` : ''}</div><b class="cut" ${words ? 'data-live="line"' : ''}>${t.t}</b><p class="dim cut" ${words ? 'data-live="after"' : ''}>${t.a}</p>
+      <div class="row dim"><span data-live="time"></span><span class="track"><b data-live="bar"></b></span><span>${mmss(t.len)}</span></div></div>
+      <div class="ctl"><div class="keys"><button class="round" aria-label="Previous song" data-act="skip:-1">${svg('M1 1h2v10H1zM11 1v10L4 6z')}</button><button class="round big" aria-label="${demoData.playing ? 'Pause' : 'Play'}" data-act="play">${demoData.playing ? PAUSE : PLAY}</button><button class="round" aria-label="Next song" data-act="skip:1">${svg('M9 1h2v10H9zM1 1v10l7-5z')}</button></div>
+      <label>Vol <input type="range" aria-label="Volume" min="0" max="100" value="${demoData.vol}" style="--v:${demoData.vol}%"></label><button class="chip" aria-label="Output: ${DEVS[demoData.dev]}. Change" data-act="dev">${DEVS[demoData.dev]}</button></div></div>`; },
+};
+app.innerHTML = `<div class="bar"><button class="eyes" data-act="close" aria-label="Close Kaito"><i></i><i></i></button><div class="tabs">${['Today', 'Calendar', 'Chat', 'Agents', 'GitHub', 'Music'].map(t => `<button data-act="tab:${t.toLowerCase()}">${t.replace('Hub', '<span class="hub">Hub</span>')}</button>`).join('')}<svg class="gear" viewBox="-6.5 -6.5 13 13" aria-hidden="true"><circle r="1.6"/><path d="M3.5 0h2M-3.5 0h-2M0 3.5v2M0-3.5v-2M2.5 2.5l1.4 1.4M-2.5-2.5l-1.4-1.4M2.5-2.5l1.4-1.4M-2.5 2.5l-1.4 1.4"/></svg></div>
+  <span class="bat" aria-label="Battery 82%"><svg viewBox="0 0 22 11" aria-hidden="true"><rect x=".5" y=".5" width="19" height="10" rx="2.5" fill="none" stroke="#fff" stroke-opacity=".5"/><rect x="20" y="4" width="2" height="3" rx="1" fill="#fff" fill-opacity=".5"/><rect x="2" y="2" width="13.1" height="7" rx="1.5" fill="#fff" fill-opacity=".75"/></svg>82%</span><span class="clock" data-live="clock"></span></div><div class="pane" id="pane"></div>
+  <form class="ask" data-form="ask"><input aria-label="Ask Kaito" maxlength="200" autocomplete="off"><button id="send" aria-label="Send">↑</button></form>`;
+const pane = $('pane'), box = app.querySelector('.ask input'), send = $('send');
+const clockNow = () => new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+let toast = '', toastEnd = 0, notch, k = 1, fades = [0, 0, 0], opened = false, onScreen = false, lastFrame = 0, lastMove = 0, mouse = null, seenAs = '';
+function live() {   // the parts that move by themselves, and what the small pill says
+  const put = (key, f) => { const e = app.querySelector(`[data-live=${key}]`); if (e) f(e); };
+  put('clock', e => e.textContent = clockNow());
+  put('focus', e => e.textContent = mmss(demoData.focus).padStart(5, '0'));
+  put('bar', e => e.style.width = demoData.song / track().len * 100 + '%');
+  put('time', e => e.textContent = mmss(demoData.song));
+  put('line', e => e.textContent = line(0)); put('after', e => e.textContent = line(1));
+  const wait = cur.was === 'approval', eyes = '<span class="eyes" aria-hidden="true"><i></i><i></i></span>', t = (x, c = '') => `<span class="t ${c}">${esc(x)}</span>`;
+  const html = wait ? eyes + t('Coder needs you') + '<span class="count">1</span>' : toast ? eyes + t(toast) : demoData.focusOn ? eyes + '<span class="dot"></span>' + t('Focus ' + mmss(demoData.focus).padStart(5, '0'))
+    : demoData.playing ? eyes + '<span class="eq"><i></i><i></i><i></i></span>' + t(track().lines ? line(0) : track().t, track().lines ? 'song' : '') : eyes + t(cur.was === 'working' ? 'Kaito is thinking…' : clockNow());
+  if (pill.dataset.html !== html) { pill.dataset.html = html; pill.innerHTML = html; if (notch) size(); }
+  isle.classList.toggle('warn', wait); badge.hidden = !wait;
+  if (notch) notch.setSong(demoData.playing && !!track().lines, performance.now());
+}
+setInterval(() => {
+  if (toast && Date.now() > toastEnd) toast = '';
+  if (demoData.playing && ++demoData.song >= track().len) { demoData.track = (demoData.track + 1) % TRACKS.length; demoData.song = 0; draw(); }
+  if (demoData.focusOn && demoData.focus > 0) demoData.focus--;
+  live();
+}, 1000);
+function size() {   // the app measures its content and the shape springs to it
+  const slim = notch.side || notch.w < 480, wide = app.classList.toggle('slim', slim) ? 290 : 560, H = app.offsetHeight, side = notch.side, tb = notch.taskbar;
+  const room = side ? notch.h - tb - 40 : notch.h - (notch.edge === 'bottom' ? tb * 2 : 0) - 16;
+  k = Math.min(1, room / H, (notch.w - 40) / wide);
+  pill.style.maxWidth = notch.w - 60 + 'px';
+  notch.wide = notch.deep = wide * k; notch.openH = H * k; notch.pillW = pill.offsetWidth; notch.retarget();
+}
+function draw() {
+  const had = pane.contains(document.activeElement) && document.activeElement.dataset.act, busy = cur.show === 'working' || cur.show === 'approval', tab = tabOf(cur.show);
+  pane.className = 'pane p-' + tab; pane.innerHTML = PANES[tab]();
+  if (had) (pane.querySelector(`[data-act="${had}"]`) || box).focus({ preventScroll: true });
+  box.placeholder = busy ? 'Kaito is working…' : 'Ask Kaito…   Ctrl+Alt+K';
+  send.innerHTML = busy ? '<i></i>' : '↑'; send.setAttribute('aria-label', busy ? 'Stop' : 'Send');
+  app.querySelectorAll('.tabs button').forEach(b => { b.setAttribute('aria-pressed', b.dataset.act === 'tab:' + tab); if (b.dataset.act === 'tab:chat') b.innerHTML = 'Chat' + (cur.was === 'approval' ? '<span class="count">1</span>' : ''); });
+  const log = pane.querySelector('.log'); if (log) log.scrollTop = log.scrollHeight;
+  live(); if (notch) size();
+}
+function place(next) {
+  if (next.show) cur.show = next.show;
+  if (CHAT.includes(cur.show)) cur.was = cur.show;   // where the chat is, kept while another tab shows
+  const now = performance.now();
+  if (next.edge) notch.moveTo(next.edge);
+  if (next.state) { if (notch.state === 'float') notch.b.st = next.state; else if (notch.state !== next.state) notch.set(next.state, now); }
+  draw(); sync();
+}
+const isOpen = () => notch.state === 'open' || notch.state === 'float' && !notch.b.on && notch.b.st === 'open';
+function sync() {   // what the page shows about the notch outside its shape
+  const key = [notch.edge, notch.state, isOpen(), cur.show].join(); if (key === seenAs) return;
+  const edge = seenAs.split(',')[0]; seenAs = key;
+  isle.dataset.edge = screenEl.dataset.edge = notch.edge; isle.dataset.state = notch.state; app.inert = notch.state !== 'open';
+  if (edge !== notch.edge) size();
+}
+const put = (el, x, y, s = 1) => el.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)${s === 1 ? '' : ` scale(${s.toFixed(4)})`}`;
+function step(ts) {
+  if (!onScreen) { lastFrame = 0; return; }
+  requestAnimationFrame(step);
+  const now = performance.now(), dt = lastFrame ? (ts - lastFrame) / 1000 : 1 / 60; lastFrame = ts;
+  notch.timer(now); notch.tick(now, dt); sync();
+  const g = notch.geo(), t = now / 1000, d = notch.ink(t), [p, o, b] = notch.shows();
+  inkPath.setAttribute('d', d); dropPath.setAttribute('d', notch.drop(t)); inside.style.clipPath = `path("${d}")`;
+  opened = notch.state === 'open' && (opened || o);
+  [p && !opened, o, b].forEach((on, i) => fades[i] = calm ? +on : clamp(fades[i] + (on ? dt : -dt) / .22));
+  [pill, app, bump].forEach((el, i) => { const a = Math.max(0, fades[i] * 2 - 1); el.style.opacity = a; el.style.filter = a > 0 && a < 1 ? `blur(${(1 - a) * 3}px)` : ''; el.style.visibility = a ? '' : 'hidden'; });
+  const cx = g.x + g.w / 2, cy = g.y + g.h / 2;
+  put(pill, cx - notch.pillW / 2, notch.edge === 'bottom' && !fades[1] ? Math.max(g.y, g.y + g.h - 36) : g.y); put(app, cx - notch[notch.side ? 'deep' : 'wide'] / 2, g.y, k);
+  let dx = 0, dy = 0; const asleep = now - lastMove > 20000 && !notch.hovering;   // the eyes follow the mouse, doze off, and smile when you point at them
+  if (mouse) { const vx = mouse[0] - cx, vy = mouse[1] - cy, l = Math.hypot(vx, vy); if (l > 1 && l < 500) { const m = Math.min(1, l / 120) * (notch.side ? 2 : 3); dx = vx / l * m; dy = vy / l * m * .8; } }
+  const c = now % 5000 / 5000, blink = calm || c < .94 ? 1 : c < .96 ? 1 - (c - .94) / .02 * .9 : .1 + (c - .96) / .04 * .9;
+  put(bump, cx - 7.5 + dx, cy - 5 + dy); bump.style.setProperty('--h', asleep ? .2 : notch.hovering ? .6 : blink);
+  const pad = 8; put(peek, g.x - pad, g.y - pad); peek.style.width = g.w + 2 * pad + 'px'; peek.style.height = g.h + 2 * pad + 'px';
+  if (!badge.hidden) { badge.style.opacity = notch.side ? fades[2] : 0; put(badge, notch.edge === 'left' ? g.x + g.w - 8 : g.x - 10, g.y - 8); }
+}
+function fit() {   // one app pixel is one page pixel, so the notch is the size it has on a PC
+  (matchMedia('(max-width:900px)').matches ? demo.firstElementChild : screenEl).prepend(stepsEl);   // a phone has no room for the words on the screen itself
+  const w = screenEl.clientWidth, h = screenEl.clientHeight, tb = 40, side = [16, 16]; if (!w) return;
+  isle.style.width = w + 'px'; isle.style.height = h + 'px';
+  if (!notch) { notch = new Notch(w, h, tb, performance.now(), { top: side, bottom: side, left: side, right: side }); notch.still = calm; notch.set('bump', performance.now()); }
+  Object.assign(notch, { w, h, taskbar: tb }); if (!notch.drag && !notch.b.vis) notch.at = (notch.side ? h - tb : w) / 2;
+  size(); if (!notch.b.vis) for (const s of [notch.a, notch.o, notch.u]) { s.p = s.t; s.v = 0; }
+}
+let stepAt = -1, turn = 0;   // turn: a chat that is playing by itself; anything the visitor does next ends it
+const later = (ms, show) => { const t = ++turn; setTimeout(() => { if (t !== turn) return; if (tabOf(cur.show) === 'chat') place({ show }); else { cur.was = show; draw(); } if (!isOpen()) wake(show === 'answered' ? 'Kaito: ' + demoData.chat.a : ''); }, ms); };
+const wake = say => { if (say) { toast = say; toastEnd = Date.now() + 5000; } live(); if (!notch.side && ['bump', 'rest'].includes(notch.state)) notch.set('pill', performance.now()); };
+const show = s => { turn++; if (CHAT.includes(s)) demoData.chat = SAMPLE; place({ show: s, state: 'open' }); };
+const shut = to => { if (notch.state !== 'open') return; const had = app.contains(document.activeElement); notch.set(to, performance.now()); sync(); if (had) peek.focus({ preventScroll: true }); };
+const typeHere = () => { if (matchMedia('(pointer: fine)').matches) box.focus({ preventScroll: true }); };
+const ACTS = {
+  close: () => shut('bump'), tab: t => place({ show: t === 'chat' ? cur.was || 'empty' : t }),
+  new: () => { show('empty'); typeHere(); },
+  allow: () => { place({ show: 'working' }); later(1100, 'answered'); }, deny: () => { turn++; place({ show: 'denied' }); },
+  task: i => { demoData.tasks[i][1] = !demoData.tasks[i][1]; draw(); }, adding: () => { demoData.adding = !demoData.adding; draw(); const i = pane.querySelector('form input'); if (i) i.focus({ preventScroll: true }); },
+  focus: () => { demoData.focusOn = !demoData.focusOn; draw(); }, reset: () => { demoData.focus = FOCUS; demoData.focusOn = false; draw(); },
+  play: () => { demoData.playing = !demoData.playing; draw(); }, skip: x => { demoData.track = (demoData.track + +x + TRACKS.length) % TRACKS.length; demoData.song = 0; draw(); }, words: () => { demoData.words = !demoData.words; draw(); }, dev: () => { demoData.dev = (demoData.dev + 1) % DEVS.length; draw(); },
+  month: x => { demoData.month += +x; draw(); }, day: x => { const t = new Date(); demoData.day = new Date(t.getFullYear(), t.getMonth(), t.getDate() + +x); demoData.month = (demoData.day.getFullYear() - t.getFullYear()) * 12 + demoData.day.getMonth() - t.getMonth(); demoData.week = false; draw(); }, week: () => { demoData.week = !demoData.week; draw(); },
+  toast: say => { shut('pill'); wake(say); },
+};
+app.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b) { const i = b.dataset.act.indexOf(':'), a = b.dataset.act; i < 0 ? ACTS[a]() : ACTS[a.slice(0, i)](a.slice(i + 1)); } });
+app.addEventListener('input', e => { if (e.target.type === 'range') { demoData.vol = +e.target.value; e.target.style.setProperty('--v', demoData.vol + '%'); } });
+app.addEventListener('submit', e => {
+  e.preventDefault(); const i = e.target.querySelector('input'), q = i.value.trim();
+  if (e.target.dataset.form === 'task') { if (q) demoData.tasks.unshift([q, false]); demoData.adding = false; return draw(); }
+  if (cur.show === 'working' || cur.show === 'approval') return ACTS.deny();   // the button is Stop while it works
+  if (!q) return box.focus({ preventScroll: true });
+  box.value = ''; demoData.chat = mine(q); place({ show: 'working' }); later(1500, 'approval');
+});
+function demoStep() {
+  const r = demo.getBoundingClientRect(), pinned = getComputedStyle(demo.firstElementChild).position === 'sticky';
+  const at = !pinned || calm ? STEPS.length - 1 : Math.min(STEPS.length - 1, Math.floor(clamp(-r.top / (r.height - innerHeight)) * STEPS.length));
+  if (at === stepAt) return;
+  stepAt = at;
+  [...stepsEl.children].forEach((d, i) => { d.classList.toggle('on', i === at); d.classList.toggle('past', i < at); });
+  turn++; demoData.chat = SAMPLE; place(STEPS[at]);
+}
+
+// the pointer, through the app's own handlers
+const spot = e => { const r = screenEl.getBoundingClientRect(); return [clamp(e.clientX - r.left - screenEl.clientLeft, 0, notch.w), clamp(e.clientY - r.top - screenEl.clientTop, 0, notch.h)]; };
+isle.addEventListener('pointerdown', e => { if (e.button || e.target.closest('.app :is(button, a, input, label, .log)')) return; notch.down(...spot(e), performance.now()); isle.setPointerCapture(e.pointerId); });
+isle.addEventListener('pointermove', e => { if (!notch.drag) return; notch.move(...spot(e), performance.now()); if (notch.drag.moved) isle.classList.add('drag'); sync(); });
+const letGo = () => { notch.up(performance.now()); isle.classList.remove('drag'); sync(); };
+isle.addEventListener('pointerup', letGo); isle.addEventListener('pointercancel', letGo);
+isle.addEventListener('dblclick', e => { if (!e.target.closest('.app :is(button, a, input, label, .log)') && opened) shut('bump'); });
+screenEl.addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; mouse = spot(e); lastMove = performance.now(); const g = notch.geo(), [x, y] = mouse; notch.hover(x > g.x - 4 && x < g.x + g.w + 4 && y > g.y - 4 && y < g.y + g.h + 4, lastMove); });
+screenEl.addEventListener('pointerleave', () => { mouse = null; notch.hover(false, performance.now()); });
+screenEl.addEventListener('pointerdown', e => { if (!e.composedPath().includes(isle)) shut('pill'); });   // like the app, a click elsewhere closes it
+peek.addEventListener('click', e => { if (!e.detail) { place({ state: 'open' }); app.querySelector('.tabs [aria-pressed=true]').focus({ preventScroll: true }); } });   // the keyboard; the mouse goes through letGo()
+isle.addEventListener('keydown', e => { if (e.key === 'Escape') shut('bump'); const edge = e.target === peek && { ArrowUp: 'top', ArrowRight: 'right', ArrowDown: 'bottom', ArrowLeft: 'left' }[e.key]; if (edge) { e.preventDefault(); place({ edge }); } });
+fit(); new ResizeObserver(fit).observe(screenEl);
+new IntersectionObserver(([e]) => { const was = onScreen; onScreen = e.isIntersecting; if (onScreen && !was) { lastMove = performance.now(); requestAnimationFrame(step); } }).observe(screenEl);
+
+// the last section blurs away as the footer card rises over it
+const foot = document.querySelector('footer'), last = $('downloads');
+function rise() { const p = calm ? 0 : clamp((innerHeight - foot.getBoundingClientRect().top) / (innerHeight * .7)); last.style.filter = p > .02 ? `blur(${p * 10}px)` : ''; last.style.opacity = 1 - p * .5; }
+
+const frame0 = frame;
+frame = function () { frame0(); flip(); demoStep(); rise(); };
+frame();
+
+// --- live counts. Only what a person installs is counted: release assets, not source archives.
+const api = 'https://api.github.com/repos/Ic3krem/kaito';
+const gh = path => fetch(api + path).then(r => r.ok ? r.json() : null);
+// the site's own cached copy first; straight from GitHub where there is none
+const fromGithub = fetch('/api/github').then(r => r.ok ? r.json() : Promise.reject(r.status)).catch(async () => {
+  const [releases, repo, issues] = await Promise.all([gh('/releases?per_page=100'), gh(''), gh('/issues?state=all&sort=updated&per_page=5')]);
+  return { at: Date.now(), releases, repo, issues };
+});
+fromGithub.then(({ at, releases, repo: g }) => {
+  if (!releases) throw new Error('no releases');
+  const rels = releases.filter(x => !x.draft).map(x => ({
+    tag: x.tag_name, pre: x.prerelease, count: x.assets.reduce((s, a) => s + a.download_count, 0),
+    setup: (x.assets.find(a => /Setup\.exe$/i.test(a.name)) || x.assets[0] || {}).browser_download_url,
+  }));
+  const top = rels.find(x => !x.pre) || rels[0];
+  $('total').textContent = n(rels.reduce((s, x) => s + x.count, 0));
+  if (top) {
+    demoData.repo = { tag: top.tag, count: top.count }; if (cur.show === 'github') draw();
+    $('latest').textContent = n(top.count);
+    $('latest-label').textContent = 'downloads of ' + top.tag + ', the latest version';
+    if (top.setup) document.querySelectorAll('a.dl').forEach(a => { a.href = top.setup; if (a.classList.contains('big')) a.textContent = 'Download Kaito ' + top.tag.replace(/^v/, ''); });
+  }
+  if (g) { $('stars').textContent = n(g.stargazers_count); if (demoData.repo) { demoData.repo.stars = g.stargazers_count; demoData.repo.forks = g.forks_count; if (cur.show === 'github') draw(); } }
+  $('asof').textContent = 'Counts are read from GitHub. Read ' + new Date(at).toLocaleString() + '.';
+}).catch(() => { $('asof').textContent = 'GitHub did not answer (it limits how often a visitor can ask). Try again in a few minutes.'; });
+
+// --- community: the newest ideas, problems and changes on GitHub. Titles are written by anyone, so they are escaped.
+fromGithub.then(({ issues: list }) => {
+  if (!list || !list.length) return;
+  const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  $('news').innerHTML = list.map(x => `<li><a href="${esc(x.html_url)}"><b>${esc(x.title)}</b><span>${x.pull_request ? 'Change' : 'Discussion'} by ${esc(x.user.login)} · ${day(x.updated_at)}</span></a></li>`).join('');
+  $('news').hidden = false;
+}).catch(() => {});
+
+// --- visits and download clicks, counted by Vercel without cookies. A click shows up as the page "/download".
+window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+document.querySelectorAll('a.dl').forEach(a => a.addEventListener('click', () => va('pageview', { route: '/download', path: '/download' })));
+</script>
+<script defer src="/_vercel/insights/script.js"></script>
+</body>
+</html>
