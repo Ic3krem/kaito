@@ -32,6 +32,8 @@ jobs:
       matrix: { os: [macos-26, macos-26-intel] }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    # nearer to the speed people get than a plain debug build, without the long release link
+    env: { CARGO_PROFILE_DEV_OPT_LEVEL: 1 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -39,7 +41,7 @@ jobs:
           path: |
             ~/.cargo/registry
             kaito-notch/target
-          key: ${{ matrix.os }}-${{ hashFiles('kaito-notch/Cargo.lock') }}
+          key: ${{ matrix.os }}-o1-${{ hashFiles('kaito-notch/Cargo.lock') }}
       - run: cargo build --locked --manifest-path kaito-notch/Cargo.toml
       - name: use the app and take pictures
         run: bash tools/mac-shot.sh kaito-notch/target/debug/kaito pictures/own-notch

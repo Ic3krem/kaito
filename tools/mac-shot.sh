@@ -16,14 +16,18 @@ start=$SECONDS
 bad() { echo "FAILED: $1"; sample $pid 1 -file "$out/stack.txt" >/dev/null 2>&1 || true; cat "$out/kaito.log"; exit 1; }
 alive() { kill -0 $pid 2>/dev/null || bad "Kaito stopped at: $1"; }
 sleep 3; shot 1-start; alive start
-sleep 12; shot 2-rest
+sleep 7
+# processor time used in 5 s, in % of one core (ps's own %cpu is an average that lags behind)
+secs() { ps -o cputime= -p $pid | awk -F: '{s=0; for(i=1;i<=NF;i++) s=s*60+$i; print s}'; }
+cpu() { local a b; a=$(secs); sleep 5; b=$(secs); echo "cpu $1: $(echo "$a $b" | awk '{printf "%.0f", ($2-$1)*20}')%"; }
+cpu "at rest"; shot 2-rest
 d move "$mid" 6; sleep 1; shot 3-hover; alive hover
 d click "$mid" 6; sleep 1; d click "$mid" 6; sleep 1.5; shot 4-open; alive click
 d key 53; sleep 1.5; shot 5-escape
 d key 40 ctrlopt; sleep 1.5; d type "héllo kaito 🙂"; sleep 0.5; shot 6-shortcut-typed; alive type
 grep -q FocusTellKaito "$out/kaito.log" || bad "the shortcut did nothing"
 d click $((w / 3)) $((h - 200)); sleep 1.5; shot 7-outside; alive outside
-d right "$mid" 6; sleep 3; shot 8-menu; alive menu
+d right "$mid" 6; sleep 3; shot 8-menu; cpu "menu open"; alive menu
 grep -q "menu: shown" "$out/kaito.log" || bad "the menu did not open"
 d click $((w / 4)) $((h - 160)); sleep 1
 d move "$mid" 6; sleep 1; d drag "$mid" 6 $((w - 10)) $((h / 2)); sleep 2; shot 9-dragged-right; alive drag
@@ -31,5 +35,5 @@ grep -q '"edge": *"right"' "$data/Kaito/notch.json" || bad "dragging to the righ
 while [ $((SECONDS - start)) -lt 30 ]; do sleep 1; done
 alive "30 seconds"
 [ ! -e "$data/Kaito/crash.log" ] || { cat "$data/Kaito/crash.log"; bad "crash.log"; }
-ps -o rss=,%cpu= -p $pid | awk '{printf "memory %d MB, cpu %s%%\n", $1/1024, $2}'
+ps -o rss= -p $pid | awk '{printf "memory %d MB\n", $1/1024}'
 cat "$out/kaito.log"

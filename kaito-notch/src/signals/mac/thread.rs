@@ -5,4 +5,8 @@ pub struct SignalsHandle;
 
 impl SignalsHandle { pub fn send(&self, _: MediaCmd) {} }
 
-pub fn start(_deliver: impl Fn(Signal) + Send + 'static) -> SignalsHandle { SignalsHandle }
+pub fn start(deliver: impl Fn(Signal) + Send + 'static) -> SignalsHandle {
+    // the island starts on sample data: say that nothing plays, or it shows the sample song
+    for s in [Signal::Media(None), Signal::Sessions(vec![]), Signal::Outputs(vec![])] { deliver(s); }
+    SignalsHandle
+}

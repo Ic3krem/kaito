@@ -71,7 +71,8 @@ fn ai_off_hides_agent_tabs() {
 fn tell_kaito_with_ai_quick_add_without() {
     let mut i = island();
     // AI on: the box is the chat, with Chat (approvals too) and Agents tabs
-    assert_eq!(i.ask_placeholder(), "Ask Kaito…   Ctrl+Alt+K");
+    let keys = if cfg!(target_os = "macos") { "Ctrl+Option+K" } else { "Ctrl+Alt+K" };
+    assert_eq!(i.ask_placeholder(), format!("Ask Kaito…   {keys}"));
     assert_eq!(i.tabs(), vec![Tab::Today, Tab::Chat, Tab::Agents, Tab::Music]);
     i.set_ai(false);
     assert_eq!(i.ask_placeholder(), "Quick add: task, reminder or event…");
