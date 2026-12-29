@@ -1,7 +1,7 @@
 // Release builds are a GUI program: no console window. Logs still reach a redirected stderr.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 // Kaito: the notch (island) app and its menu, the native port of the original HTML prototype.
-// Flags: --dev (the artifact's control bar), --open-menu-at N / --close-menu-at N (seconds; measurement runs).
+// Flags: --dev (the artifact's control bar), --open-menu-at N / --close-menu-at N / --quit-at N (seconds; measurement runs).
 fn main() {
     // --dev opens the artifact's control bar beside the notch
     let dev = std::env::args().any(|a| a == "--dev");

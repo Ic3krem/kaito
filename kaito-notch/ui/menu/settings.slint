@@ -21,7 +21,7 @@ export component SettingsPage inherits Rectangle {
     in property <int> press;
     in property <int> edge;
     in property <int> game;
-    // (key, value): startup and cameraEyes on|off, longPress/edge/game = index, ics = the link, github = owner/name or empty
+    // (key, value): startup and cameraEyes on|off, longPress/edge/game = index, ics = the link, github = owner/name or empty, quit = empty
     callback setting(string, string);
 
     VerticalLayout {
@@ -30,6 +30,7 @@ export component SettingsPage inherits Rectangle {
         Group { text: "General"; }
         SetRow { label: T.mac ? "Open Kaito at login" : "Start Kaito when Windows starts"; Switch { checked: root.startup; label: "Start at sign-in"; toggled(on) => { root.setting("startup", on ? "on" : "off"); } } }
         SetRow { label: "Open the menu with a long press"; ComboBox { model: ["0.5 s", "0.8 s", "Off"]; current-index: root.press; width: 140px; selected => { root.setting("longPress", self.current-index); } } }
+        SetRow { label: "Quit Kaito"; note: "Stops Kaito and its AI agents until you open it again."; Btn { text: "Quit"; label: "Quit Kaito"; small: true; clicked => { root.setting("quit", ""); } } }
         Group { text: "Notch"; }
         SetRow { label: "Edge"; note: "Dragging the notch to another edge changes this too."; ComboBox { model: ["Top", "Bottom", "Left", "Right"]; current-index: root.edge; width: 140px; selected => { root.setting("edge", self.current-index); } } }
         if root.camera: SetRow { label: "Keep Kaito's eyes beside the camera"; note: "Off hides them behind it until you point at the notch."; Switch { checked: root.eyes; label: "Eyes beside the camera"; toggled(on) => { root.setting("cameraEyes", on ? "on" : "off"); } } }

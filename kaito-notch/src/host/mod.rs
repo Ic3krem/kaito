@@ -91,6 +91,8 @@ struct App {
     menu_writes: std::collections::HashSet<String>,
     /// chat.* requests waiting for their reply (id → kind).
     chat_reqs: std::collections::HashMap<String, String>,
+    /// Quit was pressed: nothing shows any more, and Kaito ends once kaito-core has.
+    quitting: bool,
 }
 
 thread_local! {
@@ -129,7 +131,7 @@ impl App {
 
     fn redraw(&mut self) {
         // .gaming.ghide: Kaito is hidden for the whole game
-        if self.notch.game == Some(GameMode::Hide) { self.win.hide(); self.blob.hide(); return; }
+        if self.quitting || self.notch.game == Some(GameMode::Hide) { self.win.hide(); self.blob.hide(); return; }
         let t = self.start.elapsed().as_secs_f32();
         let now = self.now();
         let d = self.display;
@@ -387,6 +389,7 @@ pub fn run(on_event: Box<dyn FnMut(Event)>, dev: bool) -> Result<(), String> {
             let save = |v| settings_local::set(&p, key, v).map_err(|e| e.to_string());
             match key {
                 "startup" => crate::system::startup::set(v.as_bool() == Some(true)),
+                "quit" => { quit(); Ok(()) }
                 "ics" => {
                     let url = v.as_str().unwrap_or("").trim().to_string();
                     if !url.starts_with("https://") { return Err("The address must start with https://".into()); }
@@ -422,6 +425,7 @@ pub fn run(on_event: Box<dyn FnMut(Event)>, dev: bool) -> Result<(), String> {
     let arg = |k: &str| std::env::args().skip_while(|a| a != k).nth(1).and_then(|v| v.parse::<u64>().ok());
     if let Some(s) = arg("--open-menu-at") { slint::Timer::single_shot(std::time::Duration::from_secs(s), || { with(|a| a.open_menu()); }); }
     if let Some(s) = arg("--open-chat-at") { slint::Timer::single_shot(std::time::Duration::from_secs(s), || open_chat(&ChatOpen { ask: String::new(), chat: None })); }
+    if let Some(s) = arg("--quit-at") { slint::Timer::single_shot(std::time::Duration::from_secs(s), quit); }
     if let Some(s) = arg("--close-menu-at") { slint::Timer::single_shot(std::time::Duration::from_secs(s), crate::menu::ui::close); }
     // Slint's loop pumps the whole thread (our own windows included), so the menu can open at any time.
     let _panel = dev.then(dev_panel::open);
@@ -491,6 +495,7 @@ impl App {
             if let Some(c) = &self.core { c.on_msg(&m); }
             match &m {
                 CoreMsg::Online(on) => {
+                    if !on && self.quitting { end(); }
                     self.island.live = Some(*on);
                     if !on { self.island.core_out.clear(); self.chat_reqs.clear(); self.island.thread.lost(); }
                     self.island.request_calendar(crate::calendar::wall_ms());
@@ -571,6 +576,27 @@ impl App {
     }
 }
 
+/// Quit Kaito: everything disappears at once, then kaito-core is asked to stop its agents and itself, and Kaito goes last.
+/// So a Kaito opened right after never finds a core that is about to end.
+fn quit() {
+    // outside the menu's own callback, which called this
+    slint::Timer::single_shot(std::time::Duration::ZERO, || {
+        crate::menu::ui::close();
+        crate::chat::close();
+        let online = with(|a| { a.quitting = true; a.island.live == Some(true) }).unwrap_or(false);
+        if !online { end(); }
+        update(|_, i, _| { i.core_out.push(("core.quit".into(), serde_json::json!({}))); String::new() });
+        // kaito-core gives its agents 5 s
+        slint::Timer::single_shot(std::time::Duration::from_secs(7), || end());
+    });
+}
+
+fn end() -> ! {
+    #[cfg(target_os = "macos")]
+    signals::stop();
+    std::process::exit(0)
+}
+
 /// Change the notch from outside the window procedure (the dev panel), then lay out, redraw and re-arm timers.
 fn open_chat(o: &ChatOpen) {
     let r = match core_client::read_core_json(&core_client::default_core_json()) {
@@ -611,7 +637,7 @@ fn create_windows(on_event: Box<dyn FnMut(Event)>) -> Result<(), String> {
     APP.with(|a| *a.borrow_mut() = Some(App {
         notch, island: isl, display, win, blob, start, last_frame: start,
         frame_on: false, tracking: false, pressed: None, cursor_last: sys::cursor(), moved_at: 0, pose: EyePose::default(),
-        was_open: false, full: false, on_event, core: None, signals: None, lyrics: None, github: None, sampler: Default::default(), saved_edge, ics_pending: false, menu_writes: Default::default(), chat_reqs: Default::default(),
+        was_open: false, full: false, on_event, core: None, signals: None, lyrics: None, github: None, sampler: Default::default(), saved_edge, ics_pending: false, menu_writes: Default::default(), chat_reqs: Default::default(), quitting: false,
     }));
     sys::set_timer(TIMER_GAME, 2000);
     sys::started();

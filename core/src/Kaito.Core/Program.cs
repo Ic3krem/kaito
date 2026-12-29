@@ -23,6 +23,9 @@ public static class Program
         using var calendar = new CalendarService(CorePaths.CalendarFile, TimeProvider.System, secrets, http);
         var keys = new KeyStore(secrets);
         await using var server = new CoreServer(settings, tasks, calendar, keys, CorePaths.CoreJson);
+        // continuations run elsewhere: the server's own thread asks for the quit that stops the server
+        var quit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.QuitAsked = () => quit.TrySetResult();
         server.Start();
         calendar.Start();
 
@@ -35,7 +38,6 @@ public static class Program
         await agents.ApplyAsync(settings.AiEnabled);
 
         // ponytail: console Ctrl+C / process exit only; the installer plan adds sign-out shutdown for the hidden build.
-        var quit = new TaskCompletionSource();
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; quit.TrySetResult(); };
         AppDomain.CurrentDomain.ProcessExit += (_, _) => quit.TrySetResult();
         Console.WriteLine($"kaito-core {CoreServer.Version} on 127.0.0.1:{server.LocalEndpoint.Port}");

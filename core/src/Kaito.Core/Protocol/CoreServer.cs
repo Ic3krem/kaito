@@ -62,6 +62,9 @@ public sealed class CoreServer : IAsyncDisposable
 
     /// <summary>True when kaito-agents could not start (Node.js missing), so requests say that and not "ai_off".</summary>
     public Func<bool>? NodeMissing { get; set; }
+
+    /// <summary>Someone pressed Quit Kaito. Must not block.</summary>
+    public Action? QuitAsked { get; set; }
     public IPEndPoint LocalEndpoint => (IPEndPoint)_listener.LocalEndpoint;
 
     public void Start()
@@ -288,6 +291,10 @@ public sealed class CoreServer : IAsyncDisposable
                     var name = Str(data, "name", true)!;
                     if (!data.TryGetProperty("data", out var evData) || evData.ValueKind != JsonValueKind.Object) return Error(id, "bad_request");
                     Broadcast(Event(name, Props(evData)), uiOnly: true);
+                    return Ok(id, null);
+                case "core.quit":
+                    if (client.IsAgents) return Error(id, "bad_request");
+                    QuitAsked?.Invoke();
                     return Ok(id, null);
                 case "settings.setAi":
                     _settings.SetAiEnabled(Bool(data, "on"));

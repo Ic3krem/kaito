@@ -53,7 +53,7 @@ pub struct Hooks {
     pub closed: Box<dyn Fn()>,
     /// A request to kaito-core / kaito-agents (agents, projects and keys saves, removals and lists).
     pub core: Box<dyn Fn(&str, serde_json::Value)>,
-    /// Settings page: (key, value) -> applied and saved, or text for the toast. Keys: startup, ics, github, longPress, edge, game.
+    /// Settings page: (key, value) -> applied and saved, or text for the toast. Keys: startup, quit, ics, github, longPress, edge, game.
     pub setting: Box<dyn Fn(&str, serde_json::Value) -> Result<(), String>>,
     /// Controls page tools: screenshot, record, colour, bt-settings. Err = text for the toast.
     pub tool: Box<dyn Fn(&str) -> Result<(), String>>,

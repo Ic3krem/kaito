@@ -57,4 +57,16 @@ if [ -x "$here/../out/core-pub/Kaito.Core" ]; then
   sleep 8; shot 10-chat; d click $((w / 2 + 395)) $((90 + (h - 768) * 131 / 1000)); sleep 0.5; d type "héllo from the Mac"; sleep 0.5; shot 11-chat-typed; alive chat
 fi
 ps -o rss= -p $pid | awk '{printf "memory %d MB\n", $1/1024}'
+# Settings, Quit Kaito: Kaito, its backend and its music helper all end (menu places as in 8-menu)
+if [ -x "$here/../out/core-pub/Kaito.Core" ]; then
+  kill $pid; wait $pid 2>/dev/null || true
+  rm -f "$data/Kaito/notch.json" # back to the top edge
+  "$app" >>"$out/kaito.log" 2>&1 & pid=$!
+  sleep 5; d right "$mid" 6; sleep 2; d click $((mid - 344)) 529; sleep 1; shot 12-settings; alive settings
+  c=$(core); m=$(pgrep -P $pid perl || true); [ -n "$c" ] || bad "no backend to quit"
+  [ -n "$m" ] || [ ! -d "$here/../out/mediaremote" ] || bad "no music helper to quit"
+  d click $((mid + 401)) 265; sleep 3
+  for p in $pid $c $m; do ! kill -0 "$p" 2>/dev/null || { ps -p "$p"; shot 13-still-here; bad "still running after Quit"; }; done
+  echo "quit: Kaito, backend and music helper ended"
+fi
 cat "$out/kaito.log"

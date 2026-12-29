@@ -118,6 +118,20 @@ public sealed class CoreServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Quit_IsAskedByTheNotch_NotByAgents()
+    {
+        var asked = 0;
+        _server.QuitAsked = () => asked++;
+        await using var agents = await TestClient.Connect(_server);
+        await agents.Ask("hello", """{"role":"agents"}""");
+        Assert.Equal("bad_request", (await agents.Ask("core.quit")).GetProperty("error").GetString());
+        Assert.Equal(0, asked);
+        await using var ui = await TestClient.Connect(_server);
+        Assert.True((await ui.Ask("core.quit")).GetProperty("ok").GetBoolean());
+        Assert.Equal(1, asked);
+    }
+
+    [Fact]
     public async Task SetAi_PushesSettingsChangedToAllClients()
     {
         await using var a = await TestClient.Connect(_server);

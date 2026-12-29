@@ -6,7 +6,7 @@ mod volume;
 use super::{nowplaying::Stream, MediaCmd, MediaSession, Signal};
 use objc2_app_kit::NSRunningApplication;
 use objc2_foundation::{NSData, NSDataBase64DecodingOptions, NSString};
-use std::{ffi::c_void, io::{BufRead, BufReader}, path::PathBuf, process::{Command, Stdio}, sync::mpsc, time::{Duration, Instant}};
+use std::{ffi::c_void, io::{BufRead, BufReader}, path::PathBuf, process::{Command, Stdio}, sync::{atomic::{AtomicI32, Ordering}, mpsc}, time::{Duration, Instant}};
 
 const MAX_COVER: usize = 512 * 1024;
 
@@ -45,6 +45,15 @@ fn adapter() -> Option<Command> {
     Some(c)
 }
 
+/// The running adapter, 0 when none.
+static ADAPTER: AtomicI32 = AtomicI32::new(0);
+
+/// Kaito quits: end the adapter now, not at its next line.
+pub fn stop() {
+    let pid = ADAPTER.swap(0, Ordering::Relaxed);
+    if pid > 0 { unsafe { libc::kill(pid, libc::SIGTERM); } }
+}
+
 /// Passes the adapter's lines on, and starts it again when it ends. After three short runs in a row it no longer works here.
 /// ponytail: if Kaito is killed, the adapter ends at its next line (closed pipe), not at once.
 fn listen(tx: mpsc::Sender<Msg>) {
@@ -53,9 +62,11 @@ fn listen(tx: mpsc::Sender<Msg>) {
         let began = Instant::now();
         let child = adapter().and_then(|mut c| c.args(["stream", "--micros", "--debounce=100"]).stdout(Stdio::piped()).spawn().ok());
         let Some(mut child) = child else { break };
+        ADAPTER.store(child.id() as i32, Ordering::Relaxed);
         for l in BufReader::new(child.stdout.take().unwrap()).lines().map_while(Result::ok) {
             if tx.send(Msg::Line(l)).is_err() { let _ = child.kill(); }
         }
+        ADAPTER.store(0, Ordering::Relaxed); // before wait: after it the number may belong to another program
         let _ = child.wait();
         short = if began.elapsed() < Duration::from_secs(20) { short + 1 } else { 0 };
         std::thread::sleep(Duration::from_secs(2));

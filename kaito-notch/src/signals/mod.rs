@@ -8,6 +8,8 @@ mod thread;
 mod nowplaying;
 
 pub use thread::{start, SignalsHandle};
+#[cfg(target_os = "macos")]
+pub use thread::stop;
 use std::time::Instant;
 
 #[derive(Clone, Debug, PartialEq)]
