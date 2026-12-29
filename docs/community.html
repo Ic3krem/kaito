@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kaito community: ideas and problems</title>
+<meta name="description" content="Suggest what Kaito should do next, report a problem, and read what others posted. No account needed.">
+<link rel="icon" href="kaito.png">
+<link rel="stylesheet" href="site.css">
+<style>
+  main.wrap { padding:128px 24px 120px; }
+  h1 { font-size:clamp(40px, 6vw, 76px); line-height:1; letter-spacing:-.045em; }
+  h2 { font-size:28px; letter-spacing:-.03em; line-height:1.15; }
+  .lead { margin-top:14px; font-size:clamp(17px, 1.5vw, 20px); color:var(--mute); }
+  .card { background:var(--card); border-radius:26px; padding:24px; box-shadow:var(--shadow); min-width:0; overflow-wrap:anywhere; }
+
+  /* one grid for the page: the form keeps its column, posts and changes fill the rest */
+  .page { display:grid; grid-template-columns:340px minmax(0, 1fr); gap:56px 24px; margin-top:48px; align-items:start; }
+  .page > form { position:sticky; top:96px; }
+  .full { grid-column:1 / -1; }
+  .cards { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap:18px; }
+  h2 + .cards { margin-top:18px; }
+  @media (max-width:900px) { .page { grid-template-columns:minmax(0, 1fr); } .page > form { position:static; } }
+
+  form { display:grid; gap:14px; }
+  form[hidden] { display:none; }
+  .page:has(> form[hidden]) { grid-template-columns:minmax(0, 1fr); }
+  fieldset { border:0; margin:0; padding:0; display:flex; gap:6px 18px; flex-wrap:wrap; }
+  legend { padding:0; margin-bottom:6px; font-weight:600; font-size:15px; }
+  label { font-size:15px; font-weight:600; } fieldset label { font-weight:400; } label small { color:var(--mute); font-weight:400; }
+  input:not([type=radio]), textarea { display:block; width:100%; margin-top:6px; padding:11px 14px; font:inherit; font-weight:400; font-size:16px; color:var(--ink); background:#f3f6fa; border:1px solid #7d8794; border-radius:14px; resize:vertical; }
+  form :focus-visible { outline:3px solid var(--acc); outline-offset:2px; }
+  button { border:0; font:inherit; cursor:pointer; justify-self:start; } button:disabled { opacity:.6; cursor:default; }
+  .trap { position:absolute; left:-9999px; }
+  #post-note { font-size:14px; color:var(--mute); } #post-note.bad { color:#a3221b; font-weight:600; }
+
+  #posts > li { display:flex; flex-direction:column; }
+  .kind { align-self:flex-start; font-size:13px; font-weight:600; padding:3px 11px; border-radius:999px; background:#d9f5e7; color:#0b5236; }
+  .kind.problem { background:#fde4d8; color:#7d2b0b; }
+  .card h3 { font-size:19px; line-height:1.25; letter-spacing:-.015em; margin-top:12px; }
+  .text { white-space:pre-line; font-size:15px; margin-top:6px; }
+  summary { list-style:none; cursor:pointer; } summary::-webkit-details-marker { display:none; }
+  details:not([open]) .text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:7; overflow:hidden; }
+  summary::after { content:"Read more"; font-size:14px; font-weight:600; text-decoration:underline; text-underline-offset:3px; } details[open] summary::after { content:"Show less"; }
+  .reply { margin-top:14px; padding:12px 16px; border-radius:16px; background:var(--isle); color:#f2f2f0; }
+  .who { color:var(--mute); font-size:14px; } #posts > li > .who { margin-top:auto; padding-top:14px; } .reply .who { color:var(--dim); }
+  a.card { display:flex; flex-direction:column; height:100%; text-decoration:none; } a.card h3 { margin:0 0 14px; font-size:17px; } a.card .who { margin-top:auto; } a.card:hover h3 { text-decoration:underline; text-underline-offset:4px; }
+</style>
+</head>
+<body>
+
+<div class="sky" aria-hidden="true"><i class="far"></i><i class="near"></i></div>
+
+<nav class="top" aria-label="Main">
+  <img src="kaito.png" alt="Kaito">
+  <a href="./#features">Features</a>
+  <a href="./#edges">Edges</a>
+  <a href="community" aria-current="page">Community</a>
+  <a href="./#downloads">Downloads</a>
+  <a href="https://github.com/Ic3krem/kaito">GitHub</a>
+  <a class="pill dl" href="https://github.com/Ic3krem/kaito/releases/latest">Download</a>
+</nav>
+
+<main class="wrap">
+  <h1>Community</h1>
+  <p class="lead">Say what Kaito should do next, or what went wrong. No account needed.</p>
+
+  <div class="page">
+    <form id="post" class="card" hidden>
+      <h2>Write a post</h2>
+      <fieldset><legend>What is it?</legend>
+        <label><input type="radio" name="kind" value="Idea" checked> An idea</label>
+        <label><input type="radio" name="kind" value="Problem"> A problem</label>
+      </fieldset>
+      <label>Your name <small>optional</small><input name="name" maxlength="40" autocomplete="nickname"></label>
+      <label>Title<input name="title" required minlength="4" maxlength="100"></label>
+      <label>Message<textarea name="text" required minlength="10" maxlength="2000" rows="5"></textarea></label>
+      <label class="trap" aria-hidden="true">Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label>
+      <button class="pill">Post</button>
+      <p id="post-note" role="status">Posts are public on GitHub, so leave out private details. They show here once approved.</p>
+    </form>
+
+    <section style="padding:0" aria-labelledby="posts-title">
+      <h2 id="posts-title">Posts</h2>
+      <ul id="posts" class="cards">
+        <li><a class="card" href="https://github.com/Ic3krem/kaito/issues/new?title=Idea%3A%20"><h3>Suggest an idea</h3><span class="who">Opens GitHub</span></a></li>
+        <li><a class="card" href="https://github.com/Ic3krem/kaito/issues/new?title=Problem%3A%20"><h3>Report a problem</h3><span class="who">Opens GitHub</span></a></li>
+      </ul>
+    </section>
+
+    <section class="full" style="padding:0" id="changes" aria-labelledby="changes-title" hidden>
+      <h2 id="changes-title">Latest changes to Kaito</h2>
+      <ul id="news" class="cards"></ul>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p class="tagline">A small notch<br>for Windows.</p>
+    <p style="margin-top:34px"><a class="pill big dl" href="https://github.com/Ic3krem/kaito/releases/latest">Download for Windows</a></p>
+    <nav class="cols" aria-label="Footer">
+      <div><b>PRODUCT</b><a href="./#features">Features</a><a href="./#edges">Edges</a><a href="community">Community</a><a href="./#downloads">Downloads</a></div>
+      <div><b>PROJECT</b><a href="https://github.com/Ic3krem/kaito">Source on GitHub</a><a href="https://github.com/Ic3krem/kaito/releases/latest">Latest release</a><a href="https://github.com/Ic3krem/kaito/blob/main/LICENSE">Apache-2.0 license</a></div>
+      <div><b>HELP</b><a href="https://github.com/Ic3krem/kaito#readme">Guide</a><a href="https://github.com/Ic3krem/kaito/issues">Report a problem</a></div>
+    </nav>
+    <p class="fine"><span class="eyes" aria-hidden="true"><i></i><i></i></span> Kaito · free and open source</p>
+  </div>
+</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = t => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+
+// Approved posts, and the form where posting is open. Until then the page offers GitHub instead. Everything shown was
+// typed by strangers, so all of it is escaped.
+const text = t => t.length > 320 || t.split('\n').length > 7 ? `<details><summary><p class="text">${esc(t)}</p></summary></details>` : `<p class="text">${esc(t)}</p>`;
+fetch('/api/posts').then(r => r.ok ? r.json() : Promise.reject()).then(({ open, posts }) => {
+  if (!open) return;
+  $('post').hidden = false;
+  $('posts').innerHTML = posts.map(p => {
+    const kind = p.kind === 'Problem' ? 'Problem' : 'Idea';
+    return `<li class="card"><span class="kind ${kind.toLowerCase()}">${kind}</span><h3>${esc(p.title)}</h3>${text(p.text)}${p.replies.map(r => `<div class="reply"><div class="who">${esc(r.name)} replied</div>${text(r.text)}</div>`).join('')}<div class="who">${esc(p.name)} · ${day(p.at)}</div></li>`;
+  }).join('') || '<li class="card full"><h3 style="margin:0">No posts yet</h3><p class="text">Yours could be the first.</p></li>';
+}).catch(() => {});
+
+$('post').addEventListener('submit', async e => {
+  e.preventDefault();
+  const form = e.target, note = $('post-note'), button = form.querySelector('button');
+  const tell = (text, bad) => { note.textContent = text; note.classList.toggle('bad', !!bad); };
+  button.disabled = true; tell('Sending…');
+  try {
+    const r = await fetch('/api/posts', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) { form.reset(); tell('Thank you. Your post shows here once it is approved.'); } else tell(d.error || 'It could not be sent. Try again in a minute.', true);
+  } catch { tell('You seem to be offline. Your text is still here.', true); }
+  button.disabled = false;
+});
+
+// The newest changes that were accepted, and the direct link to the installer.
+fetch('/api/github').then(r => r.ok ? r.json() : Promise.reject()).then(({ changes, releases }) => {
+  const list = (changes || []).sort((a, b) => b.merged_at.localeCompare(a.merged_at)).slice(0, 6);
+  $('news').innerHTML = list.map(x => `<li><a class="card" href="${esc(x.html_url)}"><h3>${esc(x.title)}</h3><span class="who">${esc(x.user.login)} · ${day(x.merged_at)}</span></a></li>`).join('');
+  $('changes').hidden = !list.length;
+  const setup = ((releases || []).find(x => !x.prerelease)?.assets || []).find(a => /Setup\.exe$/i.test(a.name));
+  if (setup) document.querySelectorAll('a.dl').forEach(a => { a.href = setup.browser_download_url; });
+}).catch(() => {});
+
+// --- visits and download clicks, counted by Vercel without cookies. A click shows up as the page "/download".
+window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+document.querySelectorAll('a.dl').forEach(a => a.addEventListener('click', () => va('pageview', { route: '/download', path: '/download' })));
+</script>
+<script defer src="/_vercel/insights/script.js"></script>
+</body>
+</html>

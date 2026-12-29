@@ -1,0 +1,50 @@
+/* Shared by every page: colours, sky, top bar, headlines, footer. */
+:root { --bg:#cfe4f8; --card:#fff; --ink:#0b0b0c; --mute:#4a5059; --isle:#0d0e10; --isle2:#1d1e22; --dim:#9a9ba0; --on:#8fe8bf; --acc:#19a974;
+  --shadow:0 1px 2px rgba(15,17,22,.06), 0 18px 40px -18px rgba(15,17,22,.28); }
+* { box-sizing:border-box; }
+html { scroll-behavior:smooth; }
+body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.55 Inter, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing:antialiased; overflow-x:hidden; }
+h1, h2, h3, p { margin:0; }
+/* the sky: two strips of cloud that repeat sideways, drifting, and rising a little as you scroll */
+.sky { position:fixed; inset:0; z-index:-1; overflow:hidden; pointer-events:none; background:linear-gradient(#a6cef4, #cfe4f8 55%, #e9f3fc); }
+.sky i { position:absolute; left:0; width:calc(100% + var(--w)); height:var(--h); background:0 0/var(--w) var(--h) repeat-x; animation:drift var(--t) linear infinite; will-change:transform; }
+.sky .far { --w:1536px; --h:320px; --t:260s; --up:-9vh; top:5vh; opacity:.85; background-image:url(img/clouds-far.webp); }
+.sky .near { --w:2150px; --h:627px; --t:190s; --up:-24vh; bottom:-13vh; background-image:url(img/clouds-near.webp); }
+@media (max-width:820px) { .sky .far { --w:1080px; --h:225px; } .sky .near { --w:1300px; --h:379px; } }
+@keyframes drift { to { transform:translateX(calc(-1 * var(--w))); } }
+@keyframes rise { to { translate:0 var(--up); } }
+@supports (animation-timeline:scroll()) { .sky i { animation:drift var(--t) linear infinite, rise 1s linear both; animation-timeline:auto, scroll(root); } }
+a { color:inherit; }
+:focus-visible { outline:2px solid var(--ink); outline-offset:3px; border-radius:8px; }
+.wrap { max-width:1120px; margin:0 auto; padding:0 24px; }
+.mute { color:var(--mute); }
+
+/* nav: one floating pill */
+nav.top { position:fixed; top:18px; left:50%; transform:translateX(-50%); z-index:10; display:flex; align-items:center; gap:4px;
+  background:rgba(255,255,255,.86); backdrop-filter:blur(14px); border:1px solid #fff; border-radius:999px; padding:6px 6px 6px 14px; box-shadow:var(--shadow); white-space:nowrap; }
+nav.top img { width:28px; height:28px; display:block; margin-right:6px; }
+nav.top a { text-decoration:none; font-size:15px; color:#4a4d53; padding:8px 12px; border-radius:999px; }
+nav.top a:hover { color:var(--ink); }
+.pill { background:var(--ink); color:#fff !important; font-weight:600; padding:10px 18px !important; border-radius:999px; text-decoration:none; display:inline-block; }
+.pill:hover { background:#2a2b2f; }
+@media (max-width:600px) { nav.top a:not(.pill, [href=community]) { display:none; } nav.top { padding-left:10px; } }
+.pill.big { font-size:18px; padding:15px 28px !important; }
+
+section { padding:110px 0; }
+.statement { font-size:clamp(28px, 4.4vw, 58px); line-height:1.08; letter-spacing:-.035em; font-weight:700; max-width:17em; }
+.statement .soft { color:#56657a; }
+.eyes { display:inline-flex; gap:5px; background:var(--isle); border-radius:9px; padding:7px 8px; }
+.eyes i { display:block; width:5px; height:12px; border-radius:3px; background:#fff; animation:blink 5s infinite; }
+@keyframes blink { 0%, 46%, 50%, 100% { transform:scaleY(1); } 48% { transform:scaleY(.1); } }
+
+footer { position:relative; z-index:3; padding:110px 0 48px; background:#fff; border-radius:44px 44px 0 0; box-shadow:0 -30px 60px -30px rgba(15,17,22,.25); }
+footer .tagline { font-size:clamp(40px, 7.4vw, 104px); line-height:.96; letter-spacing:-.045em; font-weight:700; }
+footer .cols { display:flex; flex-wrap:wrap; gap:26px 72px; margin-top:64px; font-size:15px; }
+footer .cols b { display:block; font-size:12px; letter-spacing:.12em; color:var(--mute); margin-bottom:10px; }
+footer .cols a { display:block; text-decoration:none; padding:3px 0; }
+footer .cols a:hover { text-decoration:underline; }
+footer .fine { margin-top:56px; color:var(--mute); font-size:14px; display:flex; align-items:center; gap:10px; }
+
+@media (prefers-reduced-motion:reduce) { html { scroll-behavior:auto; } .eyes i, .sky i { animation:none; } }
+
+nav.top a[aria-current] { color:var(--ink); font-weight:600; }
