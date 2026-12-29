@@ -71,7 +71,7 @@ export component MediaPage inherits Rectangle {
                 Rectangle {
                     height: 14px;
                     Rectangle { y: 5px; height: 4px; border-radius: 2px; background: #2c2d31; }
-                    Rectangle { y: 5px; height: 4px; width: parent.width * clamp(root.progress, 0, 1); border-radius: 2px; background: T.on; }
+                    Rectangle { x: 0; y: 5px; height: 4px; width: parent.width * clamp(root.progress, 0, 1); border-radius: 2px; background: T.on; }
                 }
                 HorizontalLayout {
                     Sub { text: root.pos; font-size: 12px; }

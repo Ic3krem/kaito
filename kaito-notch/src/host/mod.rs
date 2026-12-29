@@ -354,7 +354,7 @@ pub fn run(on_event: Box<dyn FnMut(Event)>, dev: bool) -> windows::core::Result<
         refresh_limits: Box::new(|id| { update(|_, i, _| { i.refresh_limits(id.as_deref()); String::new() }); }),
         core: Box::new(|kind, data| { let kind = kind.to_string(); update(move |_, i, _| { i.core_out.push((kind, data)); String::new() }); }),
         chat: Box::new(|text| { update(|_, i, _| { i.chat_out = Some(ChatOpen { ask: text, chat: None }); String::new() }); }),
-        decide: Box::new(|ok| { update(|_, i, now| { i.click(if ok { Hit::Allow } else { Hit::Deny }, 0.0, now); String::new() }); }),
+        decide: Box::new(|id, ok| { let id = id.to_string(); update(move |_, i, _| { i.answer(&id, ok); String::new() }); }),
         closed: Box::new(|| {}),
         tool: Box::new(|id| {
             use crate::system::tools;

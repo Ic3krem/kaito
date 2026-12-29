@@ -5,7 +5,7 @@ import { T, Heading, Sub, Btn, Card, Dot, Switch, Field } from "theme.slint";
 import { TeamSection, KeysCard, AgentForm, ProjectForm, KeyRowUi, ApiKeyUi } from "team.slint";
 export { AgentForm, ProjectForm, KeyRowUi, ApiKeyUi }
 
-export struct Approval { who: string, what: string }
+export struct Approval { id: string, who: string, what: string }
 export struct Job { name: string, who: string, status: string, dot: string }
 
 component Bar inherits VerticalLayout {
@@ -106,7 +106,7 @@ export component ConnectionsPage inherits Rectangle {
 export component AgentsPage inherits Rectangle {
     in property <[Approval]> approvals;
     in property <[Job]> jobs;
-    callback decide(bool);
+    callback decide(string, bool);
     callback chat(string);
     in property <[AgentForm]> agents;
     in property <[ProjectForm]> projects;
@@ -144,12 +144,11 @@ export component AgentsPage inherits Rectangle {
         }
         Heading { text: "Waiting for you"; font-size: 16px; height: 34px; vertical-alignment: bottom; }
         if root.approvals.length == 0: Sub { text: "No approvals waiting."; height: 30px; }
-        for a[i] in root.approvals: ListRow {
+        for a in root.approvals: ListRow {
             Dot { kind: "r"; y: 10px; }
             Text { text: a.who + " wants to " + a.what; color: T.ink; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
-            // the island's queue answers its first request: only the first row has buttons
-            if i == 0: Btn { text: "Deny"; small: true; clicked => { root.decide(false); } }
-            if i == 0: Btn { text: "Approve"; small: true; primary: true; clicked => { root.decide(true); } }
+            Btn { text: "Allow"; label: "Allow " + a.who + " to " + a.what; small: true; primary: true; clicked => { root.decide(a.id, true); } }
+            Btn { text: "Deny"; label: "Deny " + a.who + " to " + a.what; small: true; clicked => { root.decide(a.id, false); } }
         }
         // no empty heading: right above the tabs it reads as their title
         if root.jobs.length > 0: Heading { text: "Jobs"; font-size: 16px; height: 34px; vertical-alignment: bottom; }

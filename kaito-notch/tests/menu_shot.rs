@@ -46,7 +46,7 @@ fn menu_pages_render() {
         let view = View {
             ai, offline: false, columns: task_columns(&tasks, "2026-12-10"), due_today: 1, date: "Thursday, December 10".into(),
             next: next_card(&evs, now, |t| t), week: week(&evs, now, |t| t), media: media.clone(),
-            approvals: vec![("Claude".into(), "npm install in kaito-notch".into()), ("Codex".into(), "cargo test".into())],
+            approvals: vec![("a1".into(), "Claude".into(), "npm install in kaito-notch".into()), ("a2".into(), "Codex".into(), "cargo test".into())],
             jobs: vec![("Refactor scheduler tests".into(), "Running · 4 min".into(), true), ("Summarise inbox".into(), "waiting on you".into(), false)],
             limits: kaito_notch::limits::parse(&serde_json::json!([
                 {"id":"claude","name":"Claude","plan":"Team","status":"ok","source":"Claude Code","at":now - 120_000,"bars":[{"label":"5-hour","pct":21,"resets":now + 190 * 60_000},{"label":"Weekly","pct":72,"resets":now + 4 * 86_400_000}]},

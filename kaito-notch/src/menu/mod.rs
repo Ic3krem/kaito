@@ -89,8 +89,8 @@ pub struct View {
     pub next: Option<NextCard>,
     pub week: Week,
     pub media: Media,
-    /// The island's approval queue (who, what) and agent jobs (name, status, busy).
-    pub approvals: Vec<(String, String)>,
+    /// The island's approval queue (id, who, what) and agent jobs (name, status, busy).
+    pub approvals: Vec<(String, String, String)>,
     pub jobs: Vec<(String, String, bool)>,
     /// AI plan limits and the wall clock (Unix ms) their ages are measured against.
     pub limits: Vec<crate::limits::AiLimit>,
@@ -301,7 +301,7 @@ impl View {
             next: events.and_then(|e| next_card(e, wall, local_ms)),
             week: week(events.unwrap_or(&[]), now_local, local_ms),
             media,
-            approvals: s.apps.iter().map(|a| (a.who.clone(), a.what())).collect(),
+            approvals: s.apps.iter().map(|a| (a.id.clone().unwrap_or_default(), a.who.clone(), a.what())).collect(),
             jobs: s.agents.iter().map(|a| (a.n.clone(), a.t.clone(), a.busy)).collect(),
             limits: isl.limits.clone(),
             now_ms: wall,

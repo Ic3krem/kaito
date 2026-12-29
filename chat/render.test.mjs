@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { escape, markdown, renderMessage, renderStep, mentionMatches } from './render.mjs';
+import { errorText } from './errors.mjs';
 
 test('escapes_html_in_model_text', () => {
   const h = renderMessage({ kind: 'assistant', text: '<img src=x onerror=alert(1)> & "q"' });
@@ -45,6 +46,14 @@ test('mention_autocomplete_matches_prefix', () => {
 test('recorded_transcript_renders_without_throwing', () => {
   const lines = fs.readFileSync(new URL('./fixtures/transcript.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l));
   const html = lines.map(renderMessage).join('');
-  for (const s of ['Add a sum function', 'Coder', 'src/sum.js', 'needs_key', '<pre><code']) assert.ok(html.includes(s), s);
+  for (const s of ['Add a sum function', 'Coder', 'src/sum.js', 'needs an API key', '<pre><code']) assert.ok(html.includes(s), s);
   assert.ok(!html.includes('<script'));
+});
+
+test('errors_are_words_not_codes', () => {
+  assert.ok(renderMessage({ kind: 'error', error: 'claude_error', text: '<b>' }).includes('<b>Claude stopped with an error.</b> &lt;b&gt;'));
+  assert.ok(renderStep({ stepId: 's', agent: 'Coder', status: 'failed', error: 'needs_signin' }).includes('Sign in to this AI tool'));
+  assert.equal(errorText('no_such_code'), 'Something went wrong (no_such_code). Try again.');
+  assert.equal(errorText('constructor'), 'Something went wrong (constructor). Try again.');
+  assert.equal(errorText("Can't do that."), "Can't do that."); // already a sentence
 });

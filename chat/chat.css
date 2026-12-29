@@ -48,3 +48,4 @@ a { color: var(--accent); }
 #mentions li.on, #mentions li:hover { background: #2b2340; color: var(--ink); }
 #mentions b { color: var(--ink); margin-right: 6px; }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+::placeholder { color: var(--dim); opacity: 1; }

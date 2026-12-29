@@ -51,7 +51,7 @@ pub struct Hooks {
     /// Open the chat window, sending this text when it is not empty.
     pub chat: Box<dyn Fn(String)>,
     /// Approve (true) or deny the first waiting request.
-    pub decide: Box<dyn Fn(bool)>,
+    pub decide: Box<dyn Fn(&str, bool)>,
     /// Read one AI source again (Some(id)) or all that are stale (None).
     pub refresh_limits: Box<dyn Fn(Option<String>)>,
     pub add_task: Box<dyn Fn(String)>,
@@ -281,7 +281,7 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
     win.set_api_address(v.api_address.as_str().into());
     win.set_project_names(ModelRc::new(VecModel::from(v.projects.iter().map(|p| slint::SharedString::from(p.name.as_str())).collect::<Vec<_>>())));
     win.set_keys(ModelRc::new(VecModel::from(v.keys.iter().map(|k| KeyRowUi { id: k.id.into(), label: k.label.into(), set: k.set, status: k.status.into() }).collect::<Vec<_>>())));
-    win.set_approvals(ModelRc::new(VecModel::from(v.approvals.iter().map(|(w, c)| Approval { who: w.as_str().into(), what: c.as_str().into() }).collect::<Vec<_>>())));
+    win.set_approvals(ModelRc::new(VecModel::from(v.approvals.iter().map(|(id, w, c)| Approval { id: id.as_str().into(), who: w.as_str().into(), what: c.as_str().into() }).collect::<Vec<_>>())));
     win.set_jobs(ModelRc::new(VecModel::from(v.jobs.iter().map(|(n, t, busy)| Job { name: n.as_str().into(), who: "".into(), status: t.as_str().into(), dot: (if t.contains("waiting") { "w" } else if *busy { "ok" } else { "" }).into() }).collect::<Vec<_>>())));
 }
 
@@ -475,7 +475,7 @@ fn wire(win: &MenuWindow) {
         }
     });
     win.on_chat(|t| { touched(); if let Some(h) = hooks() { (h.chat)(t.to_string()); } });
-    win.on_decide(|ok| { touched(); if let Some(h) = hooks() { (h.decide)(ok); } });
+    win.on_decide(|id, ok| { touched(); if let Some(h) = hooks() { (h.decide)(&id, ok); } });
     win.on_move_task(|i, c| { touched(); if let Some(h) = hooks() { (h.move_task)(i.max(0) as usize, c.to_string()); } });
 }
 

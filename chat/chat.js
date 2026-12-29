@@ -1,4 +1,5 @@
 // Chat window: talks to kaito-core over its WebSocket (port + token from the URL hash, put there by kaito.exe).
+import { errorText } from './errors.mjs';
 import { escape, markdown, renderMessage, renderStep, mentionMatches } from './render.mjs';
 
 const hash = new URLSearchParams(location.hash.slice(1));
@@ -7,11 +8,6 @@ const BRAINS = {
   claude: { runtime: 'claude' }, codex: { runtime: 'codex' },
   openai: { runtime: 'http', provider: 'openai' }, gemini: { runtime: 'http', provider: 'gemini' },
   openrouter: { runtime: 'http', provider: 'openrouter' }, ollama: { runtime: 'http', provider: 'ollama' },
-};
-const ERRORS = {
-  ai_off: 'AI is off. Switch it on in the Kaito menu.', needs_key: 'This model needs an API key (menu → Connections).',
-  not_installed: 'That tool is not installed on this PC.', unreachable: "Can't reach the model.",
-  folder_missing: 'The project folder is missing.', project_missing: 'This chat\'s project was removed.',
 };
 
 let ws, seq = 0, agents = [], projects = [], chatId = null, running = false, readonly = false, pick = 0, sent = null;
@@ -28,7 +24,7 @@ function call(type, data = {}) {
 }
 
 function status(text) { $('status').textContent = text ?? ''; $('status').hidden = !text; }
-const why = e => ERRORS[e?.message] ?? e?.message ?? String(e);
+const why = e => errorText(e?.message ?? e);
 
 function connect() {
   ws = new WebSocket(`ws://127.0.0.1:${Number(hash.get('port'))}/`);
@@ -101,7 +97,7 @@ async function openChat() {
   live.el = null;
   const { running: runs } = await call('chat.running');
   setRunning(runs.some(x => x.chatId === chatId));
-  status(readonly ? ERRORS[r.reason] + ' This chat is read-only.' : null);
+  status(readonly ? errorText(r.reason) + ' This chat is read-only.' : null);
   scroll(true);
 }
 
@@ -134,7 +130,7 @@ function scroll(force) {
 function append(html) { $('log').insertAdjacentHTML('beforeend', html); scroll(); }
 
 function onEvent(name, d) {
-  if (name === 'settings.changed' && d.ai === false) { status(ERRORS.ai_off); setRunning(false); return; }
+  if (name === 'settings.changed' && d.ai === false) { status(errorText('ai_off')); setRunning(false); return; }
   if (name === 'settings.changed' && d.ai === true) { setTimeout(() => load().catch(e => status(why(e))), 1500); return; }
   if (name.startsWith('approval.')) return approvals(name, d);
   if (d.chatId !== chatId) return;
@@ -161,7 +157,7 @@ function onEvent(name, d) {
     case 'chat.assistant':
       if (live.el) { live.el.outerHTML = renderMessage({ kind: 'assistant', text: d.text }); live.el = null; } else append(renderMessage({ kind: 'assistant', ...d }));
       break;
-    case 'chat.error': append(renderMessage({ kind: 'error', ...d, error: ERRORS[d.error] ?? d.error })); break;
+    case 'chat.error': append(renderMessage({ kind: 'error', ...d })); break;
     case 'chat.done': live.el = null; setRunning(false); break;
   }
 }

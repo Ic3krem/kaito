@@ -554,6 +554,19 @@ fn allow_returns_answer_action_and_removes_on_cleared() {
 }
 
 #[test]
+fn the_menu_answers_the_request_it_shows() {
+    let mut i = live_ai();
+    i.apply_approval(&json!({"id":"a1","agent":"Coder","cls":"command","detail":"npm test"}));
+    i.apply_approval(&json!({"id":"a2","agent":"Coder","cls":"git","detail":"git push"}));
+    i.answer("a2", true);
+    assert_eq!(i.core_out, vec![("approval.answer".to_string(), json!({"id":"a2","allow":true}))]);
+    assert_eq!(i.s.apps[0].id.as_deref(), Some("a1"));
+    i.answer("a2", true); // gone already: nobody else gets that yes
+    i.answer("", true);
+    assert_eq!((i.core_out.len(), i.s.apps.len()), (1, 1));
+}
+
+#[test]
 fn approval_list_replaces_live_queue() {
     let mut i = live_ai();
     i.apply_approval(&json!({"id":"old","agent":"A","cls":"git","detail":"x"}));

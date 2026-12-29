@@ -1,6 +1,8 @@
 // Pure HTML builders for the chat window (no DOM, so node --test can run them).
 // Every piece of model or user text is escaped before any markdown is applied.
 
+import { errorText } from './errors.mjs';
+
 const CUT = '…(cut)'; // agents/store.mjs cut(): the oldest text was dropped at 64 KB
 
 export function escape(s) {
@@ -58,7 +60,7 @@ export function renderStep(s) {
   const cutNote = text.startsWith(CUT) ? '<p class="cut">Earlier output was cut (64 KB limit); this is the end of it.</p>' : '';
   if (cutNote) text = text.slice(CUT.length);
   const files = s.files?.length ? `<ul class="files">${s.files.map(f => `<li>${escape(f)}</li>`).join('')}</ul>` : '';
-  const err = s.error ? `<p class="err">${escape(s.error)}</p>` : '';
+  const err = s.error ? `<p class="err">${escape(errorText(s.error))}</p>` : '';
   const doing = s.status === 'running' ? `<p class="doing">${escape(s.tool ? `using ${s.tool}` : '')}</p>` : '';
   return `<details class="step ${escape(s.status)}" data-step="${escape(s.stepId)}"${s.status === 'running' ? ' open' : ''}>`
     + `<summary><b>${escape(s.agent)}</b> <span class="model">${escape(s.model ?? '')}</span> <span class="st">${escape(STATUS[s.status] ?? s.status)}</span>`
@@ -72,7 +74,7 @@ export function renderMessage(ev) {
     case 'user': return `<div class="msg user">${markdown(ev.text)}</div>`;
     case 'assistant': return `<div class="msg kaito">${markdown(ev.text)}</div>`;
     case 'step': return renderStep(ev);
-    case 'error': return `<div class="msg error"><b>${escape(ev.error)}</b> ${escape(ev.text ?? '')}</div>`;
+    case 'error': return `<div class="msg error"><b>${escape(errorText(ev.error))}</b> ${escape(ev.text ?? '')}</div>`;
     case 'brain': return `<div class="note">Brain set to ${escape(ev.brain?.runtime)}${ev.brain?.model ? ` · ${escape(ev.brain.model)}` : ''}</div>`;
     default: return ''; // meta, resume, done
   }

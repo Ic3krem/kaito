@@ -280,17 +280,30 @@ fn error(d: &Value) -> Msg {
     }
 }
 
-/// What went wrong and what to do about it.
+/// What went wrong and what to do about it; the same words as chat/errors.mjs.
+const ERRORS: [(&str, &str); 11] = [
+    ("needs_key", "This model needs an API key: add it in the menu, AI connections."),
+    ("needs_signin", "Sign in to this AI tool on your PC first, then try again."),
+    ("not_installed", "The AI tool for this chat is not installed on this PC."),
+    ("unreachable", "Can't reach the model. Check your connection and try again."),
+    ("folder_missing", "This project's folder is missing. Fix it in the menu, Agents."),
+    ("claude_error", "Claude stopped with an error."),
+    ("codex_error", "Codex stopped with an error."),
+    ("stream_error", "The model's answer broke off. Try again."),
+    ("http_401", "The model refused the API key. Check it in the menu, AI connections."),
+    ("http_403", "The model refused the API key. Check it in the menu, AI connections."),
+    ("http_429", "The model is over its limit. Wait a little, then try again."),
+];
+
 fn why(code: &str, detail: &str) -> String {
-    match code {
-        "needs_key" => "This model needs an API key: add it in the menu, AI connections.".into(),
-        "needs_signin" => "Sign in to this AI tool on your PC first, then try again.".into(),
-        "not_installed" => "The AI tool for this chat is not installed on this PC.".into(),
-        "unreachable" => "Can't reach the model. Check your connection and try again.".into(),
-        "folder_missing" => "This project's folder is missing. Fix it in the menu, Agents.".into(),
-        "ai_off" => "Kaito's agents are not ready yet. Try again in a moment.".into(),
-        _ if detail.trim().is_empty() => "Something went wrong. Try again.".into(),
-        _ => detail.trim().chars().take(300).collect(),
+    let detail: String = detail.trim().chars().take(300).collect();
+    match (code, ERRORS.iter().find(|(c, _)| *c == code)) {
+        ("ai_off", _) => "Kaito's agents are not ready yet. Try again in a moment.".into(),
+        // these say too little alone
+        ("claude_error" | "codex_error", Some((_, t))) if !detail.is_empty() => format!("{t} {detail}"),
+        (_, Some((_, t))) => t.to_string(),
+        _ if detail.is_empty() => "Something went wrong. Try again.".into(),
+        _ => detail,
     }
 }
 
@@ -482,5 +495,16 @@ mod tests {
         ev(&mut t, "chat.done", "r1", json!({ "ok": true }));
         t.send("again".into());
         assert_eq!(t.scrolled(), 0.0);
+    }
+
+    #[test]
+    fn errors_read_the_same_in_the_chat_window() {
+        let js = include_str!("../../../chat/errors.mjs");
+        let theirs = js.split("const HERE").next().unwrap();
+        for (code, text) in ERRORS { assert!(theirs.contains(&format!("  {code}: ")) && theirs.contains(text), "{code}"); }
+        assert_eq!(theirs.lines().filter(|l| l.starts_with("  ")).count(), ERRORS.len());
+        assert_eq!(why("claude_error", "overloaded"), "Claude stopped with an error. overloaded");
+        assert_eq!(why("needs_key", "no key"), ERRORS[0].1);
+        assert_eq!(why("new_code", ""), "Something went wrong. Try again.");
     }
 }

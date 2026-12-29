@@ -154,7 +154,7 @@ export component MenuWindow inherits Window {
     callback media(string);
     callback set-volume(int);
     callback set-output(int);
-    callback decide(bool);
+    callback decide(string, bool);
     callback chat(string);
     callback save-agent(AgentForm) -> bool;
     callback remove-agent(string);
@@ -417,7 +417,7 @@ export component MenuWindow inherits Window {
                             if root.page == "agents": AgentsPage {
                                 approvals: root.approvals;
                                 jobs: root.jobs;
-                                decide(ok) => { root.decide(ok); }
+                                decide(id, ok) => { root.decide(id, ok); }
                                 chat(t) => { root.chat(t); }
                                 agents: root.ai-agents;
                                 projects: root.projects;

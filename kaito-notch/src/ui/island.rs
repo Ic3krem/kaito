@@ -465,14 +465,8 @@ impl Island {
                 if self.media_live { self.media_out.push(MediaCmd::SetVolume(self.s.vol)); }
                 Action::None
             }
-            Hit::Allow | Hit::Deny if s.apps.first().is_some_and(|a| a.id.is_some()) => {
-                let a = s.apps.remove(0);
-                self.core_out.push(("approval.answer".into(), serde_json::json!({ "id": a.id, "allow": h == Hit::Allow })));
-                Action::Relayout
-            }
             Hit::Allow | Hit::Deny => {
-                if !s.apps.is_empty() { s.apps.remove(0); }
-                if let Some(a) = s.agents.get_mut(1) { a.t = if h == Hit::Allow { "running tests" } else { "replanning" }.into(); }
+                if let Some(a) = s.apps.first() { let id = a.id.clone().unwrap_or_default(); self.answer(&id, h == Hit::Allow); }
                 Action::Relayout
             }
             Hit::Input(id) => { self.focus = Some(id); Action::Focus(id) }
@@ -655,6 +649,13 @@ impl Island {
         true
     }
 
+    /// Allow or deny one waiting request, by id: the queue may have moved since the menu drew it. "" = the first sample request.
+    pub fn answer(&mut self, id: &str, allow: bool) {
+        let Some(i) = self.s.apps.iter().position(|a| a.id.as_deref().unwrap_or_default() == id) else { return };
+        if self.s.apps.remove(i).id.is_some() { self.core_out.push(("approval.answer".into(), serde_json::json!({ "id": id, "allow": allow }))); }
+        else if let Some(a) = self.s.agents.get_mut(1) { a.t = if allow { "running tests" } else { "replanning" }.into(); }
+    }
+
     /// approval.cleared: answered here, in the chat window, or denied by a cancel.
     pub fn clear_approval(&mut self, id: &str) {
         self.s.apps.retain(|a| a.id.as_deref() != Some(id));
@@ -708,8 +709,10 @@ impl Island {
             "not_installed" => "tool not installed",
             "unreachable" => "can't reach the model",
             "folder_missing" => "project folder missing",
-            other => other,
-        }.to_string();
+            "claude_error" => "Claude had an error",
+            "codex_error" => "Codex had an error",
+            _ => "something went wrong",
+        };
         self.toast(TopKind::Low, &format!("Kaito stopped: {why}"), 4000, None, now)
     }
 
@@ -994,7 +997,7 @@ impl Island {
             if *t == Tab::Chat && badge {
                 let c = RectF { x: x + w - pad - 14.0, y: cy - 7.0, w: 14.0, h: 14.0 };
                 rrect(cv, c, 7.0, rgba(0xffb020, 1.0));
-                text_center(cv, &self.s.apps.len().to_string(), c, &font(W::Bold, 9.5), rgba(0x1d1300, 1.0));
+                text_center(cv, &self.s.apps.len().to_string(), c, &font(W::Bold, 10.0), rgba(0x1d1300, 1.0));
             }
             self.push(r, Hit::Tab(*t));
             x += w + gap;
@@ -1055,7 +1058,7 @@ impl Island {
         let f = font(W::Regular, size);
         let cy = r.y + r.h / 2.0;
         if t.is_empty() {
-            text(cv, placeholder, r.x + pad, cy, &f, white(0.42), r.w - 2.0 * pad);
+            text(cv, placeholder, r.x + pad, cy, &f, white(0.55), r.w - 2.0 * pad);
         } else {
             if let Some((s, e)) = t.selection() {
                 let (x0, x1) = (width(&t.prefix(s), &f), width(&t.prefix(e), &f));
@@ -1122,7 +1125,7 @@ impl Island {
         let cw = (g.w - 12.0) / 7.0;
         let wy = g.y + 30.0;
         for (i, wd) in WD.iter().enumerate() {
-            text_center(cv, &wd[..1], RectF { x: g.x + 6.0 + i as f32 * cw, y: wy, w: cw, h: 12.0 }, &font(W::Regular, 9.5), white(0.4));
+            text_center(cv, &wd[..1], RectF { x: g.x + 6.0 + i as f32 * cw, y: wy, w: cw, h: 12.0 }, &font(W::Regular, 10.0), white(0.55));
         }
         let y0 = wy + 14.0;
         let ch = (g.y + g.h - 6.0 - y0) / 6.0;
@@ -1186,7 +1189,7 @@ impl Island {
         }
         let day_evs = on_day(sel);
         if day_evs.is_empty() {
-            text(cv, "Nothing on this day.", l.x + 12.0, top + row_h / 2.0, &rf, white(0.45), l.w - 24.0);
+            text(cv, "Nothing on this day.", l.x + 12.0, top + row_h / 2.0, &rf, white(0.55), l.w - 24.0);
             return;
         }
         let now = cal::wall_ms();
@@ -1202,7 +1205,7 @@ impl Island {
             if e.join.is_some() {
                 let b = RectF { x: l.x + l.w - 44.0, y: cy - 8.0, w: 34.0, h: 16.0 };
                 rrect(cv, b, 8.0, rgba(0x8fe8bf, 0.9));
-                text_center(cv, "Join", b, &font(W::Semibold, 9.5), rgba(0x0d1a14, 1.0));
+                text_center(cv, "Join", b, &font(W::Semibold, 10.0), rgba(0x0d1a14, 1.0));
                 self.push(b, Hit::CalJoin(*idx));
                 tw -= 40.0;
             }
@@ -1236,7 +1239,7 @@ impl Island {
             (fc.x + fc.w - 10.0 - 48.0, fc.y + fc.h / 2.0 - 11.0)
         } else {
             text_center(cv, &pv, RectF { x: fc.x, y: rcy + 20.0 + 3.0, w: fc.w, h: 20.0 }, &font(W::Semibold, 15.0), white(1.0));
-            if !dnd.is_empty() { text_center(cv, &dnd, RectF { x: fc.x, y: rcy + 20.0 + 3.0 + 16.0, w: fc.w, h: 10.0 }, &font(W::Semibold, 9.5), rgba(0xb69cff, 1.0)); }
+            if !dnd.is_empty() { text_center(cv, &dnd, RectF { x: fc.x, y: rcy + 20.0 + 3.0 + 16.0, w: fc.w, h: 10.0 }, &font(W::Semibold, 10.0), rgba(0xb69cff, 1.0)); }
             (fc.x + fc.w / 2.0 - 24.0, fc.y + fc.h - 8.0 - 22.0)
         };
         let play = RectF { x: bx, y: by, w: 22.0, h: 22.0 };
@@ -1614,10 +1617,11 @@ impl Island {
         text(cv, &format!("{} wants to {}{more}", app.who, app.verb()), r.x + 10.0, r.y + 12.0, &font(W::Semibold, 11.0), rgba(0xffb020, 1.0), tw);
         for (i, l) in lines.iter().enumerate() { text(cv, l, r.x + 10.0, r.y + 27.0 + i as f32 * 14.0, &mf, white(0.9), tw + 2.0); }
         let y = r.y + (r.h - 26.0) / 2.0;
-        for (label, hit, color, x) in [("Deny", Hit::Deny, 0xd6455a, r.x + r.w - 8.0 - bw), ("Allow", Hit::Allow, 0x2fb874, r.x + r.w - 14.0 - 2.0 * bw)] {
+        // label colours: 7.4:1 on the green, 5.2:1 on the red
+        for (label, hit, color, ink, x) in [("Deny", Hit::Deny, 0xc4384c, 0xffffff, r.x + r.w - 8.0 - bw), ("Allow", Hit::Allow, 0x2fb874, 0x04140c, r.x + r.w - 14.0 - 2.0 * bw)] {
             let b = RectF { x, y, w: bw, h: 26.0 };
             rrect(cv, b, 8.0, rgba(color, 1.0));
-            text_center(cv, label, b, &font(W::Semibold, 11.5), white(1.0));
+            text_center(cv, label, b, &font(W::Semibold, 11.5), rgba(ink, 1.0));
             self.push(b, hit);
         }
     }
