@@ -189,6 +189,22 @@
   .join b { display:block; font-size:22px; letter-spacing:-.02em; }
   .join span { display:block; margin-top:6px; color:var(--mute); font-size:15px; }
   .join:hover b { text-decoration:underline; text-underline-offset:4px; }
+  .board { display:grid; grid-template-columns:minmax(0, 5fr) minmax(0, 7fr); gap:18px; margin-top:44px; align-items:start; }
+  .board[hidden], .joins[hidden] { display:none; }
+  #post { display:grid; gap:14px; }
+  #post fieldset { border:0; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:6px 18px; }
+  #post legend { padding:0; margin-bottom:6px; font-weight:600; font-size:15px; }
+  #post label { font-size:15px; font-weight:600; } #post fieldset label { font-weight:400; } #post small { color:var(--mute); font-weight:400; }
+  #post input:not([type=radio]), #post textarea { display:block; width:100%; margin-top:6px; padding:11px 14px; font:inherit; font-weight:400; font-size:16px; color:var(--ink); background:#f3f6fa; border:1px solid #7d8794; border-radius:14px; resize:vertical; }
+  #post :focus-visible { outline:3px solid var(--acc); outline-offset:2px; }
+  #post button { border:0; font:inherit; font-weight:600; cursor:pointer; justify-self:start; } #post button:disabled { opacity:.6; cursor:default; }
+  #post .trap { position:absolute; left:-9999px; }
+  #post-note { font-size:14px; color:var(--mute); } #post-note.bad { color:#a3221b; font-weight:600; }
+  #posts { list-style:none; margin:0; padding:0; display:grid; gap:12px; }
+  #posts li { background:var(--card); border-radius:26px; padding:20px 24px; box-shadow:var(--shadow); overflow-wrap:anywhere; }
+  #posts b { font-size:18px; letter-spacing:-.01em; } #posts p { white-space:pre-line; margin-top:6px; font-size:15px; }
+  #posts .who { color:var(--mute); font-size:14px; } #posts .reply { margin-top:12px; padding:12px 16px; border-radius:16px; background:var(--isle); color:#f2f2f0; } #posts .reply .who { color:var(--dim); }
+  @media (max-width:820px) { .board { grid-template-columns:minmax(0, 1fr); } }
   .news { list-style:none; margin:18px 0 0; padding:8px 24px; background:var(--isle); color:#f2f2f0; border-radius:26px; box-shadow:var(--shadow); }
   .news li + li { border-top:1px solid var(--isle2); }
   .news a { display:flex; align-items:baseline; gap:14px; padding:14px 0; text-decoration:none; font-size:15px; }
@@ -293,7 +309,22 @@
 <section id="community" style="padding-top:0">
   <div class="wrap">
     <p class="statement">Kaito is built in the open. <span class="soft">Come and shape it.</span></p>
-    <div class="joins">
+    <div class="board" id="board" hidden>
+      <form id="post" class="join">
+        <fieldset><legend>What is it?</legend>
+          <label><input type="radio" name="kind" value="Idea" checked> An idea</label>
+          <label><input type="radio" name="kind" value="Problem"> A problem</label>
+        </fieldset>
+        <label>Your name <small>optional</small><input name="name" maxlength="40" autocomplete="nickname"></label>
+        <label>Title<input name="title" required minlength="4" maxlength="100"></label>
+        <label>Message<textarea name="text" required minlength="10" maxlength="2000" rows="5"></textarea></label>
+        <label class="trap" aria-hidden="true">Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label>
+        <button class="pill">Post</button>
+        <p id="post-note" role="status">Posts are public on GitHub, so leave out private details. They show here once approved.</p>
+      </form>
+      <ul id="posts" aria-label="Posts from the community"></ul>
+    </div>
+    <div class="joins" id="joins">
       <a class="join" href="https://github.com/Ic3krem/kaito/issues/new?title=Idea%3A%20"><b>Suggest an idea</b><span>Tell us what the notch should do next.</span></a>
       <a class="join" href="https://github.com/Ic3krem/kaito/issues/new?title=Problem%3A%20"><b>Report a problem</b><span>Say what happened and which version you use.</span></a>
       <a class="join" href="https://github.com/Ic3krem/kaito"><b>Build with us</b><span>Read the code, change it, and send it back.</span></a>
@@ -784,8 +815,8 @@ const api = 'https://api.github.com/repos/Ic3krem/kaito';
 const gh = path => fetch(api + path).then(r => r.ok ? r.json() : null);
 // the site's own cached copy first; straight from GitHub where there is none
 const fromGithub = fetch('/api/github').then(r => r.ok ? r.json() : Promise.reject(r.status)).catch(async () => {
-  const [releases, repo, issues] = await Promise.all([gh('/releases?per_page=100'), gh(''), gh('/issues?state=all&sort=updated&per_page=5')]);
-  return { at: Date.now(), releases, repo, issues };
+  const [releases, repo, changes] = await Promise.all([gh('/releases?per_page=100'), gh(''), gh('/pulls?state=closed&sort=updated&direction=desc&per_page=20')]);
+  return { at: Date.now(), releases, repo, changes };
 });
 fromGithub.then(({ at, releases, repo: g }) => {
   if (!releases) throw new Error('no releases');
@@ -805,13 +836,35 @@ fromGithub.then(({ at, releases, repo: g }) => {
   $('asof').textContent = 'Counts are read from GitHub. Read ' + new Date(at).toLocaleString() + '.';
 }).catch(() => { $('asof').textContent = 'GitHub did not answer (it limits how often a visitor can ask). Try again in a few minutes.'; });
 
-// --- community: the newest ideas, problems and changes on GitHub. Titles are written by anyone, so they are escaped.
-fromGithub.then(({ issues: list }) => {
-  if (!list || !list.length) return;
+// --- community: the newest changes that were accepted on GitHub. Titles are written by anyone, so they are escaped.
+fromGithub.then(({ changes }) => {
+  const list = (changes || []).filter(x => x.merged_at).sort((a, b) => b.merged_at.localeCompare(a.merged_at)).slice(0, 5);
+  if (!list.length) return;
   const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-  $('news').innerHTML = list.map(x => `<li><a href="${esc(x.html_url)}"><b>${esc(x.title)}</b><span>${x.pull_request ? 'Change' : 'Discussion'} by ${esc(x.user.login)} · ${day(x.updated_at)}</span></a></li>`).join('');
+  $('news').innerHTML = list.map(x => `<li><a href="${esc(x.html_url)}"><b>${esc(x.title)}</b><span>Change by ${esc(x.user.login)} · ${day(x.merged_at)}</span></a></li>`).join('');
   $('news').hidden = false;
 }).catch(() => {});
+
+// --- the board: approved posts, and the form where posting is open. Without it the GitHub cards stay.
+fetch('/api/posts').then(r => r.ok ? r.json() : Promise.reject()).then(({ open, posts }) => {
+  if (!open) return;
+  const when = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+  $('posts').innerHTML = posts.map(p => `<li><b>${esc(p.title)}</b><div class="who">${p.kind === 'Problem' ? 'Problem' : 'Idea'} by ${esc(p.name)} · ${when(p.at)}</div><p>${esc(p.text)}</p>${p.replies.map(r => `<div class="reply"><div class="who">${esc(r.name)} replied</div><p>${esc(r.text)}</p></div>`).join('')}</li>`).join('')
+    || '<li><b>No posts yet</b><p>Yours could be the first.</p></li>';
+  $('board').hidden = false; $('joins').hidden = true;
+}).catch(() => {});
+$('post').addEventListener('submit', async e => {
+  e.preventDefault();
+  const form = e.target, note = $('post-note'), button = form.querySelector('button');
+  const tell = (text, bad) => { note.textContent = text; note.classList.toggle('bad', !!bad); };
+  button.disabled = true; tell('Sending…');
+  try {
+    const r = await fetch('/api/posts', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) { form.reset(); tell('Thank you. Your post shows here once it is approved.'); } else tell(d.error || 'It could not be sent. Try again in a minute.', true);
+  } catch { tell('You seem to be offline. Your text is still here.', true); }
+  button.disabled = false;
+});
 
 // --- visits and download clicks, counted by Vercel without cookies. A click shows up as the page "/download".
 window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
