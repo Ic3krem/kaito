@@ -6,38 +6,8 @@
 <title>Kaito: a small notch for Windows</title>
 <meta name="description" content="Kaito is a free, open-source notch for Windows: music with lyrics, your next meeting, tasks, system stats and a small team of AI agents.">
 <link rel="icon" href="kaito.png">
+<link rel="stylesheet" href="site.css">
 <style>
-  :root { --bg:#cfe4f8; --card:#fff; --ink:#0b0b0c; --mute:#4a5059; --isle:#0d0e10; --isle2:#1d1e22; --dim:#9a9ba0; --on:#8fe8bf; --acc:#19a974;
-    --shadow:0 1px 2px rgba(15,17,22,.06), 0 18px 40px -18px rgba(15,17,22,.28); }
-  * { box-sizing:border-box; }
-  html { scroll-behavior:smooth; }
-  body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.55 Inter, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing:antialiased; overflow-x:hidden; }
-  h1, h2, h3, p { margin:0; }
-  /* the sky: two strips of cloud that repeat sideways, drifting, and rising a little as you scroll */
-  .sky { position:fixed; inset:0; z-index:-1; overflow:hidden; pointer-events:none; background:linear-gradient(#a6cef4, #cfe4f8 55%, #e9f3fc); }
-  .sky i { position:absolute; left:0; width:calc(100% + var(--w)); height:var(--h); background:0 0/var(--w) var(--h) repeat-x; animation:drift var(--t) linear infinite; will-change:transform; }
-  .sky .far { --w:1536px; --h:320px; --t:260s; --up:-9vh; top:5vh; opacity:.85; background-image:url(img/clouds-far.webp); }
-  .sky .near { --w:2150px; --h:627px; --t:190s; --up:-24vh; bottom:-13vh; background-image:url(img/clouds-near.webp); }
-  @media (max-width:820px) { .sky .far { --w:1080px; --h:225px; } .sky .near { --w:1300px; --h:379px; } }
-  @keyframes drift { to { transform:translateX(calc(-1 * var(--w))); } }
-  @keyframes rise { to { translate:0 var(--up); } }
-  @supports (animation-timeline:scroll()) { .sky i { animation:drift var(--t) linear infinite, rise 1s linear both; animation-timeline:auto, scroll(root); } }
-  a { color:inherit; }
-  :focus-visible { outline:2px solid var(--ink); outline-offset:3px; border-radius:8px; }
-  .wrap { max-width:1120px; margin:0 auto; padding:0 24px; }
-  .mute { color:var(--mute); }
-
-  /* nav: one floating pill */
-  nav.top { position:fixed; top:18px; left:50%; transform:translateX(-50%); z-index:10; display:flex; align-items:center; gap:4px;
-    background:rgba(255,255,255,.86); backdrop-filter:blur(14px); border:1px solid #fff; border-radius:999px; padding:6px 6px 6px 14px; box-shadow:var(--shadow); white-space:nowrap; }
-  nav.top img { width:28px; height:28px; display:block; margin-right:6px; }
-  nav.top a { text-decoration:none; font-size:15px; color:#4a4d53; padding:8px 12px; border-radius:999px; }
-  nav.top a:hover { color:var(--ink); }
-  .pill { background:var(--ink); color:#fff !important; font-weight:600; padding:10px 18px !important; border-radius:999px; text-decoration:none; display:inline-block; }
-  .pill:hover { background:#2a2b2f; }
-  @media (max-width:600px) { nav.top a:not(.pill) { display:none; } nav.top { padding-left:10px; } }
-  .pill.big { font-size:18px; padding:15px 28px !important; }
-
   /* hero: headline, then the intro video */
   .hero { position:relative; min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:32px; text-align:center; padding:104px 24px 40px; }
   .hero h1 { font-size:clamp(40px, min(6vw, 9.5vh), 92px); line-height:1; letter-spacing:-.045em; font-weight:700; }
@@ -62,9 +32,6 @@
   .w code, pre { font:13px/1.6 Consolas, "Cascadia Mono", monospace; }
 
   /* statements: words light up as you scroll */
-  section { padding:110px 0; }
-  .statement { font-size:clamp(28px, 4.4vw, 58px); line-height:1.08; letter-spacing:-.035em; font-weight:700; max-width:17em; }
-  .statement .soft { color:#56657a; }
   .statement i { font-style:normal; transition:color .25s; }
   .statement i.off { color:rgba(38,66,102,.26); }
   .statement i.now { color:var(--acc); }
@@ -88,9 +55,6 @@
   .shot.cut { top:0; width:min(82%, 520px); translate:-50% -18px; }
   .shot.win { top:30px; width:92%; translate:-50% 18px; border-radius:12px; box-shadow:0 24px 40px -20px rgba(15,17,22,.5); }
   .feat.in .shot { opacity:1; translate:-50% 0; }
-  .eyes { display:inline-flex; gap:5px; background:var(--isle); border-radius:9px; padding:7px 8px; }
-  .eyes i { display:block; width:5px; height:12px; border-radius:3px; background:#fff; animation:blink 5s infinite; }
-  @keyframes blink { 0%, 46%, 50%, 100% { transform:scaleY(1); } 48% { transform:scaleY(.1); } }
   @media (max-width:820px) { .feat, .feat:nth-of-type(even) { grid-template-columns:1fr; gap:22px; } .feat:nth-of-type(even) .txt { order:0; } }
 
   /* live demo: a pinned screen whose island follows the scroll, then your hands */
@@ -183,48 +147,9 @@
   .stat b { display:block; font-size:44px; line-height:1.1; letter-spacing:-.03em; font-variant-numeric:tabular-nums; }
   .stat span { color:var(--mute); font-size:15px; }
 
-  #community { scroll-margin-top:110px; }
-  .joins { display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:18px; margin-top:44px; }
-  .join { background:var(--card); border:1px solid #fff; border-radius:26px; padding:24px; box-shadow:var(--shadow); text-decoration:none; }
-  .join b { display:block; font-size:22px; letter-spacing:-.02em; }
-  .join span { display:block; margin-top:6px; color:var(--mute); font-size:15px; }
-  .join:hover b { text-decoration:underline; text-underline-offset:4px; }
-  .board { display:grid; grid-template-columns:minmax(0, 5fr) minmax(0, 7fr); gap:18px; margin-top:44px; align-items:start; }
-  .board[hidden], .joins[hidden] { display:none; }
-  #post { display:grid; gap:14px; }
-  #post fieldset { border:0; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:6px 18px; }
-  #post legend { padding:0; margin-bottom:6px; font-weight:600; font-size:15px; }
-  #post label { font-size:15px; font-weight:600; } #post fieldset label { font-weight:400; } #post small { color:var(--mute); font-weight:400; }
-  #post input:not([type=radio]), #post textarea { display:block; width:100%; margin-top:6px; padding:11px 14px; font:inherit; font-weight:400; font-size:16px; color:var(--ink); background:#f3f6fa; border:1px solid #7d8794; border-radius:14px; resize:vertical; }
-  #post :focus-visible { outline:3px solid var(--acc); outline-offset:2px; }
-  #post button { border:0; font:inherit; font-weight:600; cursor:pointer; justify-self:start; } #post button:disabled { opacity:.6; cursor:default; }
-  #post .trap { position:absolute; left:-9999px; }
-  #post-note { font-size:14px; color:var(--mute); } #post-note.bad { color:#a3221b; font-weight:600; }
-  #posts { list-style:none; margin:0; padding:0; display:grid; gap:12px; }
-  #posts li { background:var(--card); border-radius:26px; padding:20px 24px; box-shadow:var(--shadow); overflow-wrap:anywhere; }
-  #posts b { font-size:18px; letter-spacing:-.01em; } #posts p { white-space:pre-line; margin-top:6px; font-size:15px; }
-  #posts .who { color:var(--mute); font-size:14px; } #posts .reply { margin-top:12px; padding:12px 16px; border-radius:16px; background:var(--isle); color:#f2f2f0; } #posts .reply .who { color:var(--dim); }
-  @media (max-width:820px) { .board { grid-template-columns:minmax(0, 1fr); } }
-  .news { list-style:none; margin:18px 0 0; padding:8px 24px; background:var(--isle); color:#f2f2f0; border-radius:26px; box-shadow:var(--shadow); }
-  .news li + li { border-top:1px solid var(--isle2); }
-  .news a { display:flex; align-items:baseline; gap:14px; padding:14px 0; text-decoration:none; font-size:15px; }
-  .news a:hover b { text-decoration:underline; }
-  .news b { font-weight:600; min-width:0; }
-  .news span { color:var(--dim); margin-left:auto; white-space:nowrap; font-size:14px; }
-  @media (max-width:600px) { .news a { display:block; } .news span { display:block; margin-top:2px; } }
-
-  footer { position:relative; z-index:3; padding:110px 0 48px; background:#fff; border-radius:44px 44px 0 0; box-shadow:0 -30px 60px -30px rgba(15,17,22,.25); }
   #downloads { padding-bottom:150px; scroll-margin-top:110px; min-height:calc(100vh - 110px); will-change:filter; }
-  footer .tagline { font-size:clamp(40px, 7.4vw, 104px); line-height:.96; letter-spacing:-.045em; font-weight:700; }
-  footer .cols { display:flex; flex-wrap:wrap; gap:26px 72px; margin-top:64px; font-size:15px; }
-  footer .cols b { display:block; font-size:12px; letter-spacing:.12em; color:var(--mute); margin-bottom:10px; }
-  footer .cols a { display:block; text-decoration:none; padding:3px 0; }
-  footer .cols a:hover { text-decoration:underline; }
-  footer .fine { margin-top:56px; color:var(--mute); font-size:14px; display:flex; align-items:center; gap:10px; }
 
   @media (prefers-reduced-motion:reduce) {
-    html { scroll-behavior:auto; }
-    .eyes i, .sky i { animation:none; }
     .shot, .step, .stage { transition:none; } .pillbar .eq i { animation:none; }
   }
 </style>
@@ -237,7 +162,7 @@
   <img src="kaito.png" alt="Kaito">
   <a href="#features">Features</a>
   <a href="#edges">Edges</a>
-  <a href="#community">Community</a>
+  <a href="community">Community</a>
   <a href="#downloads">Downloads</a>
   <a href="https://github.com/Ic3krem/kaito">GitHub</a>
   <a class="pill dl" href="https://github.com/Ic3krem/kaito/releases/latest">Download</a>
@@ -306,33 +231,6 @@
   </div>
 </section>
 
-<section id="community" style="padding-top:0">
-  <div class="wrap">
-    <p class="statement">Kaito is built in the open. <span class="soft">Come and shape it.</span></p>
-    <div class="board" id="board" hidden>
-      <form id="post" class="join">
-        <fieldset><legend>What is it?</legend>
-          <label><input type="radio" name="kind" value="Idea" checked> An idea</label>
-          <label><input type="radio" name="kind" value="Problem"> A problem</label>
-        </fieldset>
-        <label>Your name <small>optional</small><input name="name" maxlength="40" autocomplete="nickname"></label>
-        <label>Title<input name="title" required minlength="4" maxlength="100"></label>
-        <label>Message<textarea name="text" required minlength="10" maxlength="2000" rows="5"></textarea></label>
-        <label class="trap" aria-hidden="true">Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label>
-        <button class="pill">Post</button>
-        <p id="post-note" role="status">Posts are public on GitHub, so leave out private details. They show here once approved.</p>
-      </form>
-      <ul id="posts" aria-label="Posts from the community"></ul>
-    </div>
-    <div class="joins" id="joins">
-      <a class="join" href="https://github.com/Ic3krem/kaito/issues/new?title=Idea%3A%20"><b>Suggest an idea</b><span>Tell us what the notch should do next.</span></a>
-      <a class="join" href="https://github.com/Ic3krem/kaito/issues/new?title=Problem%3A%20"><b>Report a problem</b><span>Say what happened and which version you use.</span></a>
-      <a class="join" href="https://github.com/Ic3krem/kaito"><b>Build with us</b><span>Read the code, change it, and send it back.</span></a>
-    </div>
-    <ul class="news" id="news" aria-label="Latest from the project" hidden></ul>
-  </div>
-</section>
-
 <section id="downloads" style="padding-top:0">
   <div class="wrap">
     <p class="statement">Downloads, <span class="soft">counted live from GitHub.</span></p>
@@ -351,7 +249,7 @@
     <p class="tagline">A small notch<br>for Windows.</p>
     <p style="margin-top:34px"><a class="pill big dl" href="https://github.com/Ic3krem/kaito/releases/latest">Download for Windows</a></p>
     <nav class="cols" aria-label="Footer">
-      <div><b>PRODUCT</b><a href="#features">Features</a><a href="#edges">Edges</a><a href="#community">Community</a><a href="#downloads">Downloads</a></div>
+      <div><b>PRODUCT</b><a href="#features">Features</a><a href="#edges">Edges</a><a href="community">Community</a><a href="#downloads">Downloads</a></div>
       <div><b>PROJECT</b><a href="https://github.com/Ic3krem/kaito">Source on GitHub</a><a href="https://github.com/Ic3krem/kaito/releases/latest">Latest release</a><a href="https://github.com/Ic3krem/kaito/blob/main/LICENSE">Apache-2.0 license</a></div>
       <div><b>HELP</b><a href="https://github.com/Ic3krem/kaito#readme">Guide</a><a href="https://github.com/Ic3krem/kaito/issues">Report a problem</a></div>
     </nav>
@@ -815,8 +713,8 @@ const api = 'https://api.github.com/repos/Ic3krem/kaito';
 const gh = path => fetch(api + path).then(r => r.ok ? r.json() : null);
 // the site's own cached copy first; straight from GitHub where there is none
 const fromGithub = fetch('/api/github').then(r => r.ok ? r.json() : Promise.reject(r.status)).catch(async () => {
-  const [releases, repo, changes] = await Promise.all([gh('/releases?per_page=100'), gh(''), gh('/pulls?state=closed&sort=updated&direction=desc&per_page=20')]);
-  return { at: Date.now(), releases, repo, changes };
+  const [releases, repo] = await Promise.all([gh('/releases?per_page=100'), gh('')]);
+  return { at: Date.now(), releases, repo };
 });
 fromGithub.then(({ at, releases, repo: g }) => {
   if (!releases) throw new Error('no releases');
@@ -835,36 +733,6 @@ fromGithub.then(({ at, releases, repo: g }) => {
   if (g) { $('stars').textContent = n(g.stargazers_count); if (demoData.repo) { demoData.repo.stars = g.stargazers_count; demoData.repo.forks = g.forks_count; if (cur.show === 'github') draw(); } }
   $('asof').textContent = 'Counts are read from GitHub. Read ' + new Date(at).toLocaleString() + '.';
 }).catch(() => { $('asof').textContent = 'GitHub did not answer (it limits how often a visitor can ask). Try again in a few minutes.'; });
-
-// --- community: the newest changes that were accepted on GitHub. Titles are written by anyone, so they are escaped.
-fromGithub.then(({ changes }) => {
-  const list = (changes || []).filter(x => x.merged_at).sort((a, b) => b.merged_at.localeCompare(a.merged_at)).slice(0, 5);
-  if (!list.length) return;
-  const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-  $('news').innerHTML = list.map(x => `<li><a href="${esc(x.html_url)}"><b>${esc(x.title)}</b><span>Change by ${esc(x.user.login)} · ${day(x.merged_at)}</span></a></li>`).join('');
-  $('news').hidden = false;
-}).catch(() => {});
-
-// --- the board: approved posts, and the form where posting is open. Without it the GitHub cards stay.
-fetch('/api/posts').then(r => r.ok ? r.json() : Promise.reject()).then(({ open, posts }) => {
-  if (!open) return;
-  const when = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-  $('posts').innerHTML = posts.map(p => `<li><b>${esc(p.title)}</b><div class="who">${p.kind === 'Problem' ? 'Problem' : 'Idea'} by ${esc(p.name)} · ${when(p.at)}</div><p>${esc(p.text)}</p>${p.replies.map(r => `<div class="reply"><div class="who">${esc(r.name)} replied</div><p>${esc(r.text)}</p></div>`).join('')}</li>`).join('')
-    || '<li><b>No posts yet</b><p>Yours could be the first.</p></li>';
-  $('board').hidden = false; $('joins').hidden = true;
-}).catch(() => {});
-$('post').addEventListener('submit', async e => {
-  e.preventDefault();
-  const form = e.target, note = $('post-note'), button = form.querySelector('button');
-  const tell = (text, bad) => { note.textContent = text; note.classList.toggle('bad', !!bad); };
-  button.disabled = true; tell('Sending…');
-  try {
-    const r = await fetch('/api/posts', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form))) });
-    const d = await r.json().catch(() => ({}));
-    if (r.ok) { form.reset(); tell('Thank you. Your post shows here once it is approved.'); } else tell(d.error || 'It could not be sent. Try again in a minute.', true);
-  } catch { tell('You seem to be offline. Your text is still here.', true); }
-  button.disabled = false;
-});
 
 // --- visits and download clicks, counted by Vercel without cookies. A click shows up as the page "/download".
 window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
