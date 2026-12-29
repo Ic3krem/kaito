@@ -54,7 +54,7 @@ if [ -x "$here/../out/core-pub/Kaito.Core" ]; then
   ps -o rss= -p "$(core)" | awk '{printf "backend memory %d MB\n", $1/1024}'
   kill $pid; wait $pid 2>/dev/null || true
   "$app" --open-chat-at 2 >>"$out/kaito.log" 2>&1 & pid=$!
-  sleep 8; shot 10-chat; d type "héllo from the Mac"; sleep 0.5; shot 11-chat-typed; alive chat
+  sleep 8; shot 10-chat; d click $((w * 2 / 5)) $((h * 87 / 100)); sleep 0.5; d type "héllo from the Mac"; sleep 0.5; shot 11-chat-typed; alive chat
 fi
 ps -o rss= -p $pid | awk '{printf "memory %d MB\n", $1/1024}'
 cat "$out/kaito.log"

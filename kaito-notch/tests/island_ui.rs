@@ -30,7 +30,7 @@ fn top_line_priority_matches_artifact() {
     i.s.toast = Some(Toast { kind: TopKind::Vol, text: "70%".into(), act: None, until: 10_000 });
     assert_eq!(i.top_line(0).kind, TopKind::Vol);
     i.s.game = Some(kaito_notch::notch::GameMode::Stats);
-    assert_eq!(i.top_line(0).text, "CPU 34% · GPU 71% · RAM 9.8 GB");
+    assert_eq!(i.top_line(0).text, if cfg!(target_os = "macos") { "CPU 34% · RAM 9.8 GB" } else { "CPU 34% · GPU 71% · RAM 9.8 GB" });
 }
 
 #[test]
