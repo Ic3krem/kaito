@@ -268,7 +268,7 @@ static partial class TimeZones
     public static TimeZoneInfo? Find(string tzid)
     {
         tzid = tzid.Trim().Trim('"').TrimStart('/');
-        return TryFind(tzid) ?? (WindowsId(tzid) is { } w ? TryFind(w) : null);
+        return TryFind(tzid) ?? ((OperatingSystem.IsMacOS() ? IanaId(tzid) : WindowsId(tzid)) is { } id ? TryFind(id) : null);
     }
 
     static TimeZoneInfo? TryFind(string id)
@@ -290,6 +290,18 @@ static partial class TimeZones
         // ponytail: Windows 10 1809 has no icu.dll, so IANA TZIDs fall back to local time there.
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return null; }
     }
+
+    // The other way round on the Mac: it knows IANA names, and Outlook calendars carry Windows ones.
+    static string? IanaId(string windows)
+    {
+        var buf = new char[128];
+        var status = 0;
+        var n = ucal_getTimeZoneIDForWindowsID(windows, windows.Length, null, buf, buf.Length, ref status);
+        return status <= 0 && n > 0 ? new string(buf, 0, n) : null;
+    }
+
+    [LibraryImport("/usr/lib/libicucore.dylib", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial int ucal_getTimeZoneIDForWindowsID(string winid, int len, [MarshalAs(UnmanagedType.LPStr)] string? region, [Out] char[] id, int cap, ref int status);
 
     [LibraryImport("icu.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int ucal_getWindowsTimeZoneID(string id, int len, [Out] char[] winid, int cap, ref int status);

@@ -14,12 +14,14 @@ public static class Program
     {
         if (!SingleInstance.TryAcquire(out var instance)) return ExitAlreadyRunning;
         using var held = instance;
+        if (OperatingSystem.IsMacOS()) await MacEnvironment.PrepareAsync();
+        ISecretStore secrets = OperatingSystem.IsMacOS() ? new KeychainStore() : new CredentialStore();
 
         var settings = new SettingsStore(CorePaths.SettingsFile);
         var tasks = new TaskStore(CorePaths.TasksFile, TimeProvider.System);
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30), MaxResponseContentBufferSize = 8 * 1024 * 1024 };
-        using var calendar = new CalendarService(CorePaths.CalendarFile, TimeProvider.System, new CredentialStore(), http);
-        var keys = new KeyStore(new CredentialStore());
+        using var calendar = new CalendarService(CorePaths.CalendarFile, TimeProvider.System, secrets, http);
+        var keys = new KeyStore(secrets);
         await using var server = new CoreServer(settings, tasks, calendar, keys, CorePaths.CoreJson);
         server.Start();
         calendar.Start();

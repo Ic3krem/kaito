@@ -11,7 +11,8 @@ read -r w h <<<"$(d size)"; mid=$((w / 2)); echo "screen ${w}x${h}, notch ${KAIT
 shot() { screencapture -x "$out/$1.png"; }
 d move "$mid" $((h / 2))
 "$app" >"$out/kaito.log" 2>&1 & pid=$!
-trap 'kill $pid 2>/dev/null || true; pkill -f "$data/Player.app" || true' EXIT
+core() { sed -n 's/.*"pid": *\([0-9]*\).*/\1/p' "$data/Kaito/core.json" 2>/dev/null; }
+trap 'kill $pid $(core) 2>/dev/null || true; pkill -f "$data/Player.app" || true' EXIT
 start=$SECONDS
 bad() { echo "FAILED: $1"; sample $pid 1 -file "$out/stack.txt" >/dev/null 2>&1 || true; cat "$out/kaito.log"; exit 1; }
 alive() { kill -0 $pid 2>/dev/null || bad "Kaito stopped at: $1"; }
@@ -27,7 +28,7 @@ d key 53; sleep 1.5; shot 5-escape
 d key 40 ctrlopt; sleep 1.5; d type "héllo kaito 🙂"; sleep 0.5; shot 6-shortcut-typed; alive type
 grep -q FocusTellKaito "$out/kaito.log" || bad "the shortcut did nothing"
 d click $((w / 3)) $((h - 200)); sleep 1.5; shot 7-outside; alive outside
-d right "$mid" 6; sleep 3; shot 8-menu; cpu "menu open"; alive menu
+d right "$mid" 6; sleep 3; shot 8-menu; cpu "menu open"; sample $pid 2 -file "$out/menu-profile.txt" >/dev/null 2>&1 || true; alive menu
 grep -q "menu: shown" "$out/kaito.log" || bad "the menu did not open"
 d click $((w / 4)) $((h - 160)); sleep 1
 # music and volume, when the helper is built (tools/mac-media.sh)
@@ -47,5 +48,13 @@ grep -q '"edge": *"right"' "$data/Kaito/notch.json" || bad "dragging to the righ
 while [ $((SECONDS - start)) -lt 30 ]; do sleep 1; done
 alive "30 seconds"
 [ ! -e "$data/Kaito/crash.log" ] || { cat "$data/Kaito/crash.log"; bad "crash.log"; }
+# the chat window, when the backend is built (out/core-pub)
+if [ -x "$here/../out/core-pub/Kaito.Core" ]; then
+  [ -n "$(core)" ] || bad "Kaito.Core did not start"
+  ps -o rss= -p "$(core)" | awk '{printf "backend memory %d MB\n", $1/1024}'
+  kill $pid; wait $pid 2>/dev/null || true
+  "$app" --open-chat-at 2 >>"$out/kaito.log" 2>&1 & pid=$!
+  sleep 8; shot 10-chat; d type "héllo from the Mac"; sleep 0.5; shot 11-chat-typed; alive chat
+fi
 ps -o rss= -p $pid | awk '{printf "memory %d MB\n", $1/1024}'
 cat "$out/kaito.log"

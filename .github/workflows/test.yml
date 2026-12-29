@@ -44,6 +44,15 @@ jobs:
           key: ${{ matrix.os }}-o1-${{ hashFiles('kaito-notch/Cargo.lock') }}
       - run: cargo build --locked --manifest-path kaito-notch/Cargo.toml
       - run: bash tools/mac-media.sh
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet publish core/src/Kaito.Core -c Release -r osx-$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64) -o out/core-pub
+      - run: dotnet test core/Kaito.sln
+        if: always()
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: (cd agents && npm ci --omit=optional) && node --test agents/*.test.mjs agents/runtimes/*.test.mjs chat/*.test.mjs
+        if: always()
       - name: use the app and take pictures
         run: bash tools/mac-shot.sh kaito-notch/target/debug/kaito pictures/own-notch
       - name: the same with a pretend camera notch

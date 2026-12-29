@@ -217,11 +217,13 @@ $('text').onkeydown = e => {
   else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
 };
 
-// While the window is open kaito.exe posts here (src/chat/mod.rs): text to send, or {chat} to show
-window.chrome?.webview?.addEventListener('message', e => {
-  if (e.data?.chat) return void showChat(e.data.chat);
-  if (typeof e.data === 'string' && e.data.trim()) { $('text').value = e.data; send(); }
-});
+// While the window is open Kaito posts here (src/chat/win.rs, mac.rs): text to send, or {chat} to show
+const message = m => {
+  if (m?.chat) return void showChat(m.chat);
+  if (typeof m === 'string' && m.trim()) { $('text').value = m; send(); }
+};
+window.chrome?.webview?.addEventListener('message', e => message(e.data));
+window.kaitoMessage = message;
 
 setRunning(false);
 connect();

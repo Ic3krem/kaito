@@ -3,7 +3,7 @@ import path from 'node:path';
 
 export const READ_TOOLS = ['Read', 'Grep', 'Glob'];
 export const SHELLS = ['Bash', 'PowerShell'];
-const INSTALL = /\b(npm|pnpm|yarn|pip|pip3|cargo|dotnet|winget|choco)\s+(i|install|add)\b/;
+const INSTALL = /\b(npm|pnpm|yarn|pip|pip3|cargo|dotnet|winget|choco|brew)\s+(i|install|add)\b/;
 const GIT = /\bgit\s+(push|commit|reset|rebase)\b/;
 
 const outside = (p, cwd) => {

@@ -421,6 +421,7 @@ pub fn run(on_event: Box<dyn FnMut(Event)>, dev: bool) -> Result<(), String> {
     // Measurement runs (spike/foundation.ps1): open and close the menu at fixed seconds after start.
     let arg = |k: &str| std::env::args().skip_while(|a| a != k).nth(1).and_then(|v| v.parse::<u64>().ok());
     if let Some(s) = arg("--open-menu-at") { slint::Timer::single_shot(std::time::Duration::from_secs(s), || { with(|a| a.open_menu()); }); }
+    if let Some(s) = arg("--open-chat-at") { slint::Timer::single_shot(std::time::Duration::from_secs(s), || open_chat(&ChatOpen { ask: String::new(), chat: None })); }
     if let Some(s) = arg("--close-menu-at") { slint::Timer::single_shot(std::time::Duration::from_secs(s), crate::menu::ui::close); }
     // Slint's loop pumps the whole thread (our own windows included), so the menu can open at any time.
     let _panel = dev.then(dev_panel::open);

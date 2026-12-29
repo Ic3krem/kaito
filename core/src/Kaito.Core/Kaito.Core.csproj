@@ -29,7 +29,7 @@
   </ItemGroup>
 
   <!-- The native exe names its .pdb by file name only, not the builder's full path. -->
-  <ItemGroup>
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('Windows'))">
     <LinkerArg Include="/PDBALTPATH:%_PDB%" />
   </ItemGroup>
 

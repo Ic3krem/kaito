@@ -353,7 +353,7 @@ public sealed class CoreServerTests : IAsyncLifetime
     {
         var reply = await RawHandshake(
             "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
-            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nOrigin: https://kaito-chat.example\r\n\r\n");
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n" + $"Origin: {CoreServer.ChatOrigin}\r\n\r\n");
         Assert.StartsWith("HTTP/1.1 101", reply);
     }
 

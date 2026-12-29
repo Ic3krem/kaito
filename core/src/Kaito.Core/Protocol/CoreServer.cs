@@ -162,7 +162,7 @@ public sealed class CoreServer : IAsyncDisposable
     }
 
     /// <summary>The chat window's page origin (kaito-notch src/chat/mod.rs maps this host to the chat/ folder).</summary>
-    public const string ChatOrigin = "https://kaito-chat.example";
+    public static readonly string ChatOrigin = OperatingSystem.IsMacOS() ? "kaito-chat://app" : "https://kaito-chat.example";
 
     static async Task<bool> Handshake(NetworkStream s, CancellationToken ct)
     {

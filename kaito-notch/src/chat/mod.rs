@@ -24,9 +24,9 @@ pub fn url(core: &CoreInfo, ask: &str, chat: Option<&str>) -> String {
     u
 }
 
-/// `chat/` beside kaito.exe (release zip); in a dev build, the repo's `chat/`.
+/// `chat/` beside kaito.exe (release zip) or in the Mac app's Resources; in a dev build, the repo's `chat/`.
 fn folder() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?.parent()?.join("chat");
+    let exe = std::env::current_exe().ok()?.parent()?.join(if cfg!(target_os = "macos") { "../Resources/chat" } else { "chat" });
     #[cfg(debug_assertions)] // release exes must not carry the builder's repo path
     let dev = Some(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../chat")));
     #[cfg(not(debug_assertions))]
