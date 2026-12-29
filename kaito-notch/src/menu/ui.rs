@@ -252,6 +252,8 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
     win.set_focus_note(note.into());
     let prefs = crate::settings_local::path();
     win.set_s_startup(crate::system::startup::enabled());
+    win.set_s_camera(v.camera);
+    win.set_s_eyes(crate::settings_local::camera_eyes(&prefs));
     win.set_s_github(crate::settings_local::github(&prefs).unwrap_or_default().into());
     win.set_s_press(match crate::settings_local::long_press(&prefs) { None => 2, Some(ms) if ms >= 800 => 1, _ => 0 });
     win.set_s_edge(crate::settings_local::edge(&prefs).and_then(|e| crate::settings_local::EDGES.iter().position(|(x, _)| *x == e)).unwrap_or(0) as i32);
@@ -434,7 +436,7 @@ fn wire(win: &MenuWindow) {
     win.on_setting(move |key, val| {
         touched();
         let v = match key.as_str() {
-            "startup" => serde_json::json!(val == "on"),
+            "startup" | "cameraEyes" => serde_json::json!(val == "on"),
             "longPress" => serde_json::json!(match val.as_str() { "0" => 500, "1" => 800, _ => 0 }),
             "edge" => serde_json::json!(val.parse::<usize>().ok().and_then(|i| crate::settings_local::EDGES.get(i)).map_or("top", |(_, id)| id)),
             "game" => serde_json::json!(if val == "1" { "stats" } else { "hide" }),

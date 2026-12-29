@@ -272,6 +272,8 @@ impl App {
         let g = self.notch.island_geo();
         let pose = look(Some(self.cursor()), (g.x + g.w / 2.0, g.y + g.h / 2.0), self.notch.edge().is_side(), now, self.moved_at, self.notch.hovering());
         if pose != self.pose { self.pose = pose; self.redraw(); }
+        // the eyes can be out all day: look less often while the pointer is still
+        sys::set_timer(TIMER_LOOK, if now.saturating_sub(self.moved_at) < 2_000 { 66 } else { 400 });
     }
 
     /// The open island takes focus so typing, Esc and Enter work and a press elsewhere reads as "outside".
@@ -400,6 +402,7 @@ pub fn run(on_event: Box<dyn FnMut(Event)>, dev: bool) -> Result<(), String> {
                     Ok(())
                 }
                 "longPress" => { let ms = v.as_u64(); update(|n, _, _| { n.long_press = ms.filter(|m| *m > 0); String::new() }); save(v) }
+                "cameraEyes" => { let on = v.as_bool() == Some(true); update(|n, _, _| { n.eyes = on; String::new() }); save(v) }
                 "edge" => {
                     let e = settings_local::EDGES.iter().find(|(_, id)| v.as_str() == Some(id)).map(|(e, _)| *e).ok_or("Unknown edge")?;
                     update(|n, _, now| { n.move_to(e, now); String::new() });
@@ -596,6 +599,7 @@ fn create_windows(on_event: Box<dyn FnMut(Event)>) -> Result<(), String> {
     notch.set_camera(display.camera, 0);
     let prefs = settings_local::path();
     notch.long_press = settings_local::long_press(&prefs);
+    notch.eyes = settings_local::camera_eyes(&prefs);
     let saved_edge = settings_local::edge(&prefs).unwrap_or(crate::ink::Edge::Top);
     notch.move_to(saved_edge, 0);
     let mut isl = Island::sample();

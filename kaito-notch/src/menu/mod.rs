@@ -84,6 +84,8 @@ pub struct Card { pub idx: usize, pub title: String, pub tag: String, pub due: S
 /// What the menu shows, taken from the island after every change.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct View {
+    /// Kaito sits around a camera notch.
+    pub camera: bool,
     pub ai: bool,
     pub offline: bool,
     pub columns: [Vec<Card>; 3],
@@ -300,6 +302,7 @@ impl View {
             live: isl.media_live,
         };
         View {
+            camera: isl.camera.is_some(),
             ai: isl.ai(), offline: isl.live == Some(false), columns: task_columns(&s.tasks, &today), due_today: due_today(&s.tasks, &today),
             date: long_date(now_local),
             next: events.and_then(|e| next_card(e, wall, local_ms)),

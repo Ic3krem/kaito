@@ -14,11 +14,14 @@ export component SettingsPage inherits Rectangle {
     in property <string> version;
     callback set-ai(bool);
     in property <bool> startup;
+    // the eyes row shows only on a screen with a camera notch
+    in property <bool> camera;
+    in property <bool> eyes;
     in property <string> github;
     in property <int> press;
     in property <int> edge;
     in property <int> game;
-    // (key, value): startup on|off, longPress/edge/game = index, ics = the link, github = owner/name or empty
+    // (key, value): startup and cameraEyes on|off, longPress/edge/game = index, ics = the link, github = owner/name or empty
     callback setting(string, string);
 
     VerticalLayout {
@@ -29,6 +32,7 @@ export component SettingsPage inherits Rectangle {
         SetRow { label: "Open the menu with a long press"; ComboBox { model: ["0.5 s", "0.8 s", "Off"]; current-index: root.press; width: 140px; selected => { root.setting("longPress", self.current-index); } } }
         Group { text: "Notch"; }
         SetRow { label: "Edge"; note: "Dragging the notch to another edge changes this too."; ComboBox { model: ["Top", "Bottom", "Left", "Right"]; current-index: root.edge; width: 140px; selected => { root.setting("edge", self.current-index); } } }
+        if root.camera: SetRow { label: "Keep Kaito's eyes beside the camera"; note: "Off hides them behind it until you point at the notch."; Switch { checked: root.eyes; label: "Eyes beside the camera"; toggled(on) => { root.setting("cameraEyes", on ? "on" : "off"); } } }
         SetRow { label: "When a full-screen app or game runs"; ComboBox { model: ["Hide Kaito", "Show CPU, GPU, RAM"]; current-index: root.game; width: 200px; selected => { root.setting("game", self.current-index); } } }
         SetRow { label: "Tabs on the notch"; Sub { text: "Today, Music, and what you connect"; } }
         Group { text: "Integrations"; }

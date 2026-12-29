@@ -106,7 +106,7 @@ Open: tabs split around the camera, cards below it
 - The shape has square top corners on the screen edge and the same rounded bottom as today. The black is pure black so it merges with the camera area.
 - Open width is the larger of today's 560 and the camera width plus what the two tab groups need. If it still does not fit, tabs that do not fit go to a second row below the camera.
 - Battery and clock are left out of the open header in notch mode; the Mac menu bar already shows them.
-- Nothing to say means nothing shown: the idle strip with eyes and clock is skipped. Hover shows the eyes; one click opens Kaito. At start it wakes for a moment, then rests.
+- Nothing to say means only the eyes: they stay in the left wing all the time (owner's choice, 2026-12-30), and one click opens Kaito. A setting hides them behind the camera until you point at it. In a full-screen app they always hide.
 - Wings are about 40 points wide each, so they cover little of the menu bar. All text goes below the camera, under the menu bar.
 - Lyrics keep showing for the whole song, as on Windows, but only as that strip below the menu bar with the two small wings. A double click hides them for that song, also as on Windows.
 - Kaito only takes clicks on its own black shape. In own-notch mode that includes today's small drop (60 x 15) in the middle of the menu bar, which is normally empty.

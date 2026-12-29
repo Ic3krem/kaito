@@ -70,6 +70,8 @@ pub struct Notch {
     idle: bool,
     /// A full-screen app is in front and Kaito rests in the camera: only `call` and the user wake it.
     pub calm: bool,
+    /// Around a camera, rest with the eyes beside it instead of hiding behind it.
+    pub eyes: bool,
 }
 
 impl Notch {
@@ -103,6 +105,7 @@ impl Notch {
             open_w: ink::OPEN_WIDE,
             idle: false,
             calm: false,
+            eyes: false,
         };
         n.set(State::Pill, now);
         n.update_geo();
@@ -452,7 +455,10 @@ impl Notch {
 
     // ---------- timers ----------
     fn idle_ms(&self) -> Option<u64> {
+        let eyes = self.eyes && !self.calm && self.cam().is_some();
         match self.c.state {
+            State::Bump if eyes => None,
+            State::Rest if eyes => Some(0),
             State::Pill if self.lyrics_up() && !self.calm => None,
             State::Bump if self.cam().is_some() => Some(camera::BUMP_IDLE_MS),
             State::Pill => Some(ink::PILL_IDLE_MS),
@@ -490,6 +496,7 @@ impl Notch {
                 State::Open if self.lyrics_up() && !self.side() => self.set(State::Pill, now),
                 State::Pill | State::Open => self.set(State::Bump, now),
                 State::Bump => self.set(State::Rest, now),
+                State::Rest => self.set(State::Bump, now),
                 _ => {}
             }
         }

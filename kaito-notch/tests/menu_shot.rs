@@ -44,6 +44,7 @@ fn menu_pages_render() {
     unsafe { std::env::set_var("APPDATA", &appdata) };
     for (page, ai) in [(Page::Tasks, false), (Page::Settings, true), (Page::Home, true), (Page::Calendar, false), (Page::Media, false), (Page::Controls, false), (Page::Connections, true), (Page::Brain, true), (Page::Agents, true), (Page::Automations, true), (Page::Scheduler, true)] {
         let view = View {
+            camera: true,
             ai, offline: false, columns: task_columns(&tasks, "2026-12-10"), due_today: 1, date: "Thursday, December 10".into(),
             next: next_card(&evs, now, |t| t), week: week(&evs, now, |t| t), media: media.clone(),
             approvals: vec![("a1".into(), "Claude".into(), "npm install in kaito-notch".into()), ("a2".into(), "Codex".into(), "cargo test".into())],

@@ -163,6 +163,32 @@ mod behaviour {
     }
 
     #[test]
+    fn eyes_stay_out_but_hide_for_a_full_screen_app() {
+        let mut n = notch(true);
+        n.eyes = true;
+        run(&mut n, 0, 60_000);
+        assert_eq!((n.state(), n.next_deadline()), (State::Bump, None), "nothing left to wake up for");
+        assert_eq!(n.show(), (false, false, true));
+        // as the host does when a full-screen app comes to the front
+        n.calm = true;
+        n.set(State::Rest, 60_000);
+        run(&mut n, 60_000, 70_000);
+        assert_eq!((n.state(), n.island_geo()), (State::Rest, CAM));
+        n.hover(true, 70_000);
+        run(&mut n, 70_000, 71_000);
+        assert_eq!(n.state(), State::Bump);
+        n.hover(false, 71_000);
+        run(&mut n, 71_000, 75_000);
+        assert_eq!(n.state(), State::Rest, "behind the camera again");
+        n.calm = false;
+        run(&mut n, 75_000, 75_500);
+        assert_eq!(n.state(), State::Bump, "back after full screen");
+        n.eyes = false;
+        run(&mut n, 75_500, 80_000);
+        assert_eq!(n.state(), State::Rest, "switched off");
+    }
+
+    #[test]
     fn hover_shows_wings_and_one_click_opens() {
         let mut n = notch(true);
         run(&mut n, 0, 3_000);
