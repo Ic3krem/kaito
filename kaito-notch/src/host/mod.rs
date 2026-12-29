@@ -30,12 +30,20 @@ const TIMER_LYRIC: usize = 6;
 const TIMER_MEET: usize = 7;
 /// Every 2 s: is a full-screen app running (game mode), and its stats line.
 const TIMER_GAME: usize = 8;
+const MAC: bool = cfg!(target_os = "macos");
 /// Room around the island for flares (14 × 1.9) and the belly (14).
 const PAD: f32 = 32.0;
 
 /// The stage in DIP plus where it sits in physical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Display { pub screen: Screen, pub origin: (i32, i32), pub scale: f32 }
+pub struct Display {
+    pub screen: Screen,
+    pub origin: (i32, i32),
+    pub scale: f32,
+    /// The screen's camera notch, and whether it is only pretend (`KAITO_FAKE_NOTCH`) and has to be drawn.
+    pub camera: Option<RectF>,
+    pub fake: bool,
+}
 
 /// What another thread has ready for the UI thread (`sys::wake`).
 #[derive(Clone, Copy)]
@@ -67,6 +75,8 @@ struct App {
     moved_at: u64,
     pose: EyePose,
     was_open: bool,
+    /// A full-screen app is in front (TIMER_GAME).
+    full: bool,
     on_event: Box<dyn FnMut(Event)>,
     core: Option<CoreHandle>,
     signals: Option<SignalsHandle>,
@@ -131,6 +141,7 @@ impl App {
         self.win.present(&d, r, |c| {
             n.paint_ink(c, t);
             isl.paint(c, g, n.edge(), n.open_h(), n.pill_w(), pose, now);
+            if let Some(cam) = d.camera.filter(|_| d.fake) { crate::camera::paint_marked(c, cam); }
         });
         match n.blob_geo() {
             Some(b) => self.blob.present(&d, b, |c| n.paint_blob(c, t)),
@@ -140,8 +151,11 @@ impl App {
 
     /// Content size feeds the shape (artifact measure()).
     fn relayout(&mut self) {
+        self.island.camera = self.notch.cam().map(|c| (c.w, c.h));
         let (w, h) = self.island.measure(self.notch.edge());
         self.notch.set_content_size(w, h);
+        let now = self.now();
+        self.notch.set_around(self.island.wide(), self.island.idle(), now);
     }
 
     /// After any change: open/close bookkeeping, then one frame timer while moving, a deadline timer for the
@@ -237,7 +251,10 @@ impl App {
         let dt = self.last_frame.elapsed().as_secs_f32();
         self.last_frame = Instant::now();
         let now = self.now();
+        let around = self.notch.cam().is_some();
         let moving = self.notch.tick(now, dt);
+        // landed on, or left, the camera: the content is laid out differently
+        if around != self.notch.cam().is_some() || around != self.island.camera.is_some() { self.relayout(); }
         let fading = self.island.animate(self.show(), dt, self.notch.reduced);
         let anim = !self.notch.reduced && self.island.animating(self.show(), now);
         self.redraw();
@@ -316,7 +333,7 @@ pub fn run(on_event: Box<dyn FnMut(Event)>, dev: bool) -> Result<(), String> {
     // Skia on the CPU: the GPU path costs ~200 MB private bytes per open menu (Task 13 measurement), the CPU path ~2 MB.
     // SLINT_BACKEND still overrides it for comparisons.
     if std::env::var_os("SLINT_BACKEND").is_none() {
-        if let Err(e) = slint::BackendSelector::new().backend_name("winit".into()).renderer_name("skia-software".into()).select() { eprintln!("slint backend: {e}"); }
+        if let Err(e) = sys::backend().renderer_name("skia-software".into()).select() { eprintln!("slint backend: {e}"); }
     }
     create_windows(on_event)?;
     start_core();
@@ -535,7 +552,7 @@ impl App {
                         // kaito-agents starts a moment later; its pending approvals (after a restart) arrive with this
                         if ai { self.island.core_out.push(("approval.list".into(), serde_json::json!({}))); }
                     },
-                    "approval.request" => if self.island.apply_approval(data) { let now = self.now(); self.notch.wake(now); },
+                    "approval.request" => if self.island.apply_approval(data) { let now = self.now(); self.over_full_screen(); self.notch.call(now); },
                     "approval.cleared" => if let Some(id) = data.get("id").and_then(|v| v.as_str()) { self.island.clear_approval(id) },
                     "chat.user" | "chat.delta" | "chat.assistant" | "chat.error" => self.island.chat_event(name, data),
                     "chat.step" => { self.island.apply_step(data); self.island.chat_event(name, data); }
@@ -576,6 +593,7 @@ fn create_windows(on_event: Box<dyn FnMut(Event)>) -> Result<(), String> {
     let start = Instant::now();
     let mut notch = Notch::new(display.screen, 0);
     notch.reduced = sys::reduced_motion();
+    notch.set_camera(display.camera, 0);
     let prefs = settings_local::path();
     notch.long_press = settings_local::long_press(&prefs);
     let saved_edge = settings_local::edge(&prefs).unwrap_or(crate::ink::Edge::Top);
@@ -588,7 +606,7 @@ fn create_windows(on_event: Box<dyn FnMut(Event)>) -> Result<(), String> {
     APP.with(|a| *a.borrow_mut() = Some(App {
         notch, island: isl, display, win, blob, start, last_frame: start,
         frame_on: false, tracking: false, pressed: None, cursor_last: sys::cursor(), moved_at: 0, pose: EyePose::default(),
-        was_open: false, on_event, core: None, signals: None, lyrics: None, github: None, sampler: Default::default(), saved_edge, ics_pending: false, menu_writes: Default::default(), chat_reqs: Default::default(),
+        was_open: false, full: false, on_event, core: None, signals: None, lyrics: None, github: None, sampler: Default::default(), saved_edge, ics_pending: false, menu_writes: Default::default(), chat_reqs: Default::default(),
     }));
     sys::set_timer(TIMER_GAME, 2000);
     sys::started();
@@ -741,6 +759,7 @@ impl App {
     /// Ctrl+Alt+K (Ctrl+Option+K on the Mac); a second press puts it away again.
     fn hotkey(&mut self) {
         let now = self.now();
+        self.over_full_screen();
         let typing = self.notch.state() == State::Open && self.island.focus == Some(InputId::Ask);
         self.notch.key(if typing { Key::Esc } else { Key::CtrlAltK }, now);
         if self.notch.state() == State::Open { sys::focus(); } // also when it was open already
@@ -748,11 +767,17 @@ impl App {
         self.redraw();
     }
 
+    /// Mac users work full screen all day: there the shortcut and approvals bring a hidden Kaito back.
+    fn over_full_screen(&mut self) {
+        if MAC && self.notch.game == Some(GameMode::Hide) { self.notch.game = None; self.island.s.game = None; }
+    }
+
     fn display_changed(&mut self) {
         self.display = sys::display();
         self.notch.reduced = sys::reduced_motion();
         let now = self.now();
         self.notch.set_screen(self.display.screen, now);
+        self.notch.set_camera(self.display.camera, now);
         self.relayout();
         self.schedule();
     }
@@ -780,10 +805,16 @@ impl App {
             TIMER_GAME => {
                 let now = self.now();
                 let on = crate::system::full_screen();
-                if on != self.notch.game.is_some() {
+                // asked for over a full-screen app and put away again: hide once more
+                let done = on && self.full && self.notch.game.is_none() && !self.notch.calm && matches!(self.notch.state(), State::Bump | State::Rest);
+                if on != self.full || done {
+                    self.full = on;
                     self.notch.game = on.then(|| settings_local::game(&settings_local::path()));
+                    // in a real camera notch there is nothing to hide: it rests there
+                    self.notch.calm = MAC && on && self.notch.cam().is_some() && self.notch.game == Some(GameMode::Hide);
+                    if self.notch.calm { self.notch.game = None; self.notch.set(State::Rest, now); }
                     self.island.s.game = self.notch.game;
-                    if on { self.notch.set(State::Pill, now); }
+                    if self.notch.game.is_some() { self.notch.set(State::Pill, now); }
                     self.relayout();
                     self.schedule();
                     self.redraw();

@@ -21,7 +21,7 @@ pub fn primary() -> Display {
         let RECT { left, top, right, bottom } = mi.rcMonitor;
         // ponytail: only a bottom taskbar is kept clear; top/left/right taskbars overlap the island. Upgrade when the edge reserve learns the work area per edge.
         let taskbar = (bottom - mi.rcWork.bottom).max(0) as f32 / scale;
-        Display { screen: Screen { w: (right - left) as f32 / scale, h: (bottom - top) as f32 / scale, taskbar }, origin: (left, top), scale }
+        Display { screen: Screen { w: (right - left) as f32 / scale, h: (bottom - top) as f32 / scale, taskbar }, origin: (left, top), scale, camera: None, fake: false }
     }
 }
 

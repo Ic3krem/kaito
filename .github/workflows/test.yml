@@ -42,9 +42,14 @@ jobs:
           key: ${{ matrix.os }}-${{ hashFiles('kaito-notch/Cargo.lock') }}
       - run: cargo build --locked --manifest-path kaito-notch/Cargo.toml
       - name: use the app and take pictures
-        run: bash tools/mac-shot.sh kaito-notch/target/debug/kaito pictures
+        run: bash tools/mac-shot.sh kaito-notch/target/debug/kaito pictures/own-notch
+      - name: the same with a pretend camera notch
+        if: always()
+        run: |
+          KAITO_FAKE_NOTCH=185x32 bash tools/mac-shot.sh kaito-notch/target/debug/kaito pictures/camera-185x32
       - run: cargo test --locked --no-fail-fast --manifest-path kaito-notch/Cargo.toml
         if: always()
+        env: { KAITO_CAMERA_PNG: "${{ github.workspace }}/pictures/every-look" }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "pictures-${{ matrix.os }}", path: pictures }

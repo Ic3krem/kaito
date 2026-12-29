@@ -8,6 +8,7 @@ use crate::lyrics::{self, Lyrics, Query};
 use crate::signals::{MediaCmd, MediaSession, NowPlaying, Signal};
 use super::text_input::TextInput;
 use super::thread::Thread;
+use crate::camera::{ROW, WING};
 use crate::ink::{Edge, OPEN_SIDE, OPEN_WIDE};
 use crate::notch::{GameMode, RectF};
 use skia_safe::{Canvas, Paint, PaintStyle};
@@ -67,7 +68,7 @@ const APPROVAL_SIDE: f32 = 2.0 * 54.0 + 38.0;
 const DAY_MS: i64 = 86_400_000;
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WD: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const PLACE_AI: &str = "Ask Kaito…   Ctrl+Alt+K";
+const PLACE_AI: &str = if cfg!(target_os = "macos") { "Ask Kaito…   Ctrl+Option+K" } else { "Ask Kaito…   Ctrl+Alt+K" };
 const PLACE_QUICK: &str = "Quick add: task, reminder or event…";
 
 /// What the chat window opens with: text to send, or the chat to show.
@@ -76,6 +77,8 @@ pub struct ChatOpen { pub ask: String, pub chat: Option<String> }
 
 pub struct Island {
     pub s: State,
+    /// (width, height) of the camera notch the island is wrapped around; the host sets it for the top edge only.
+    pub camera: Option<(f32, f32)>,
     pub tab: Tab,
     ai: bool,
     pub ask: TextInput,
@@ -143,7 +146,7 @@ pub struct Island {
 impl Island {
     pub fn sample() -> Self {
         Island {
-            s: State::sample(), tab: Tab::Today, ai: true, ask: TextInput::new(500), add: TextInput::new(500), add_open: false,
+            s: State::sample(), camera: None, tab: Tab::Today, ai: true, ask: TextInput::new(500), add: TextInput::new(500), add_open: false,
             focus: None, clock: String::new(), live: None, core_out: Vec::new(), chat_out: None, thread: Thread::default(), open: false, unread: false, git: Default::default(), git_new: false, ai_agents: serde_json::Value::Null, projects: serde_json::Value::Null, keys: serde_json::Value::Null, api_keys: serde_json::Value::Null, api: serde_json::Value::Null, limits: Vec::new(), media_live: false, battery_live: false, np: None, sessions: Vec::new(), hot: None, cover: None, media_out: Vec::new(), lyrics_pref: None, lyrics_out: Vec::new(), pref_out: None, lyrics: None, lyrics_asked: String::new(), lyrics_view: false, sent_until: 0, cal: None, cal_view: None, cal_sel: None, cal_week_on: false, meet_skip: None, cal_err: false, runs: Vec::new(), ai_off_ask: None, fade: [0.0; 3], hits: RefCell::new(Vec::new()),
         }
     }
@@ -259,7 +262,7 @@ impl Island {
         let mut v = Vec::new();
         if !stats { v.push((Item::Eyes, 15.0)); }
         if t.music && !stats { v.push((Item::Eq, 10.0)); }
-        if !matches!(t.kind, TopKind::None | TopKind::Stats) { v.push((Item::Ico, if t.kind == TopKind::Chg { 24.0 } else { 14.0 })); }
+        if !matches!(t.kind, TopKind::None | TopKind::Stats) { v.push((Item::Ico, if t.kind == TopKind::Chg || self.camera.is_some() && t.kind == TopKind::Low { 24.0 } else { 14.0 })); }
         let f = font(W::Regular, 12.5);
         // With synced lyrics the width is fixed per song, so the pill does not resize on every line.
         let tw = if t.music && self.synced().is_some() { width(&self.s.tracks[self.s.mus.i].t, &f).max(320.0) } else { width(&t.text, &f) };
@@ -274,15 +277,62 @@ impl Island {
 
     /// measure(): (pill width, open height) for this edge. Pill width is capped at the open width.
     pub fn measure(&self, edge: Edge) -> (f32, f32) {
+        let shelf = if self.s.shelf.is_empty() { 0.0 } else { SHELF_ROW };
+        let open_h = self.head() + self.pane_h(edge.is_side()) + FOOT + shelf;
+        if let Some((cw, _)) = self.camera { return (self.row_w().max(cw + 2.0 * self.wing()).min(self.wide()), open_h); }
         let items = self.pill_items();
         let w = 22.0 + items.iter().map(|i| i.1).sum::<f32>() + 10.0 * (items.len().saturating_sub(1)) as f32;
-        let shelf = if self.s.shelf.is_empty() { 0.0 } else { SHELF_ROW };
-        (w.min(OPEN_WIDE), HEAD + self.pane_h(edge.is_side()) + FOOT + shelf)
+        (w.min(OPEN_WIDE), open_h)
+    }
+
+    /// Height of the row with the tabs: as tall as the camera when there is one.
+    fn head(&self) -> f32 { self.camera.map_or(HEAD, |(_, h)| HEAD.max(h)) }
+
+    /// Nothing to tell but the time.
+    pub fn idle(&self) -> bool {
+        let t = self.top_line(0);
+        t.kind == TopKind::None && t.text == self.clock && !self.s.mic && !self.s.cam
+    }
+
+    /// Items beside the camera (left: eyes and sign; right: dots and count) and in the row under it.
+    fn beside(i: Item) -> bool { !matches!(i, Item::Text | Item::VBar | Item::Pact) }
+
+    /// Width of each wing: 40, or what the fuller side needs (padding 8, gap 6).
+    fn wing(&self) -> f32 {
+        let side = |left: bool| {
+            let w: Vec<f32> = self.pill_items().iter().filter(|(i, _)| Self::beside(*i) && matches!(i, Item::Eyes | Item::Eq | Item::Ico) == left).map(|i| i.1).collect();
+            16.0 + w.iter().sum::<f32>() + 6.0 * w.len().saturating_sub(1) as f32
+        };
+        WING.max(side(true)).max(side(false))
+    }
+
+    /// Width of the row under the camera (padding 14, gap 10).
+    fn row_w(&self) -> f32 {
+        let w: Vec<f32> = self.pill_items().iter().filter(|(i, _)| !Self::beside(*i)).map(|i| i.1).collect();
+        28.0 + w.iter().sum::<f32>() + 10.0 * w.len().saturating_sub(1) as f32
+    }
+
+    /// Width of the open island on the top and bottom edges: 560, or more when the tabs need it beside the camera.
+    pub fn wide(&self) -> f32 {
+        let Some((cw, _)) = self.camera else { return OPEN_WIDE };
+        let (_, l, r) = self.split_tabs();
+        OPEN_WIDE.max(cw + 2.0 * l.max(r))
+    }
+
+    fn tab_w(&self, t: Tab, f: &skia_safe::Font) -> f32 { width(tab_label(t, false), f) + 16.0 + if t == Tab::Chat && self.warn() { 19.0 } else { 0.0 } }
+
+    /// How many tabs go left of the camera, and the width each side needs with eyes left and gear right.
+    // ponytail: the island widens until both fit; a second row is needed only on a screen under ~700 pt, and no notched Mac has one
+    fn split_tabs(&self) -> (usize, f32, f32) {
+        let f = font(W::Semibold, 11.0);
+        let w: Vec<f32> = self.tabs().iter().map(|t| self.tab_w(*t, &f) + 2.0).collect();
+        (0..=w.len()).map(|n| (n, 11.0 + 15.0 + 8.0 + w[..n].iter().sum::<f32>() + 6.0, 6.0 + w[n..].iter().sum::<f32>() + 29.0 + 11.0))
+            .min_by(|a, b| a.1.max(a.2).total_cmp(&b.1.max(b.2))).unwrap()
     }
 
     fn pane_h(&self, side: bool) -> f32 {
         (if side { self.side_pane_h() } else {
-            match self.tab { Tab::Calendar => CAL_PANE, Tab::Chat => self.chat_h(OPEN_WIDE, CHAT_PANE), Tab::Github => GIT_PANE, _ => PANE }
+            match self.tab { Tab::Calendar => CAL_PANE, Tab::Chat => self.chat_h(self.wide(), CHAT_PANE), Tab::Github => GIT_PANE, _ => PANE }
         }) + if self.lyrics_asking() { LYR_ASK } else { 0.0 }
     }
 
@@ -867,7 +917,7 @@ impl Island {
         cv.clip_rect(kit::rect(geo), None, true);
         let side = edge.is_side();
         if self.fade[2] > 0.0 { layer(cv, self.fade[2], |cv| self.paint_bump(cv, geo, side, pose, now)); }
-        let iw = if self.fade[1] > 0.0 { if side { OPEN_SIDE } else { OPEN_WIDE } } else { pill_w };
+        let iw = if self.fade[1] > 0.0 { if side { OPEN_SIDE } else { self.wide() } } else { pill_w };
         let top = if edge == Edge::Bottom && self.fade[1] == 0.0 { (geo.h - HEAD).max(0.0) } else { 0.0 };
         let b = RectF { x: geo.x + (geo.w - iw) / 2.0, y: geo.y + top, w: iw, h: open_h };
         if self.fade[0] > 0.0 && self.fade[1] < 1.0 { layer(cv, self.fade[0] * (1.0 - self.fade[1]), |cv| self.paint_pill_head(cv, b, now)); }
@@ -893,6 +943,12 @@ impl Island {
     }
 
     fn paint_bump(&self, cv: &Canvas, geo: RectF, side: bool, p: EyePose, now: u64) {
+        let (mid, n) = (geo.x + geo.w / 2.0, self.s.mic as u8 + self.s.cam as u8);
+        // around a camera: eyes in the left wing, dots in the right one
+        let (geo, dots) = match self.camera {
+            Some((cw, _)) => (RectF { x: mid - cw / 2.0 - WING, w: WING, ..geo }, mid + cw / 2.0 + WING / 2.0 - 7.0 * (n as f32 - 1.0)),
+            None => (geo, mid + 17.0),
+        };
         let (cx, cy) = (geo.x + geo.w / 2.0, geo.y + geo.h / 2.0);
         let h = if p.sleepy { 2.0 } else if p.happy { 6.0 } else { self.eye_h() * blink(now) };
         let gap = if side { 4.0 } else { 5.0 };
@@ -902,12 +958,11 @@ impl Island {
             let (ex, ey) = (cx + off - 2.5, cy - h / 2.0);
             rrect(cv, RectF { x: ex + p.dx, y: ey + p.dy, w: 5.0, h }, 2.5_f32.min(h / 2.0), self.eye_color());
         }
-        let n = self.s.mic as u8 + self.s.cam as u8;
         if n > 0 {
             let mut k = 0.0;
             for (on, c) in [(self.s.mic, 0xff9f0a), (self.s.cam, 0x30d158)] {
                 if !on { continue; }
-                let (x, y) = if side { (cx, cy + 14.0 + k) } else { (cx + 17.0 + k, cy) };
+                let (x, y) = if side { (cx, cy + 14.0 + k) } else { (dots + k, cy) };
                 circle(cv, x, y, 4.0, rgba(c, 1.0));
                 k += 14.0;
             }
@@ -916,10 +971,24 @@ impl Island {
 
     fn paint_pill_head(&self, cv: &Canvas, b: RectF, now: u64) {
         let t = self.top_line(now);
-        let cy = b.y + HEAD / 2.0;
-        let mut x = b.x + 11.0;
+        let (mut cy, mut x) = (b.y + HEAD / 2.0, b.x + 11.0);
         let max_text = b.w - 22.0 - self.pill_items().iter().filter(|i| i.0 != Item::Text).map(|i| i.1 + 10.0).sum::<f32>();
+        // around a camera: where the next thing goes in the right wing and in the centred row under it
+        let max_text = if self.camera.is_some() { b.w - 28.0 - self.pill_items().iter().filter(|i| matches!(i.0, Item::VBar | Item::Pact)).map(|i| i.1 + 10.0).sum::<f32>() } else { max_text };
+        let mut row = b.x + (b.w - self.row_w().min(b.w)) / 2.0 + 14.0;
+        let mut right = b.x + b.w / 2.0 + self.camera.map_or(0.0, |c| c.0 / 2.0) + 8.0;
         for (item, w) in self.pill_items() {
+            let mut gap = 10.0;
+            if let Some((cw, ch)) = self.camera {
+                let mid = b.x + b.w / 2.0;
+                (cy, x, gap) = match item {
+                    Item::Eyes => (ch / 2.0, mid - cw / 2.0 - self.wing() + 8.0, 6.0),
+                    Item::Eq | Item::Ico => (ch / 2.0, x, 6.0),
+                    Item::SDots | Item::Ind => (ch / 2.0, right, 6.0),
+                    _ => (ch + ROW / 2.0 - 2.0, row, 10.0),
+                };
+                match item { Item::SDots | Item::Ind => right += w + gap, i if !Self::beside(i) => row += w.min(max_text.max(20.0)) + gap, _ => {} }
+            }
             match item {
                 Item::Eyes => self.paint_eyes(cv, x, cy, now),
                 Item::Eq => {
@@ -951,22 +1020,23 @@ impl Island {
                     self.push(r, Hit::Pact);
                 }
                 Item::Ind => {
-                    let r = RectF { x: b.x + b.w - 11.0 - w, y: cy - 9.0, w, h: 18.0 };
+                    let r = RectF { x: if self.camera.is_some() { x } else { b.x + b.w - 11.0 - w }, y: cy - 9.0, w, h: 18.0 };
                     rrect(cv, r, 9.0, rgba(0xffb020, 1.0));
                     text_center(cv, &self.s.apps.len().to_string(), r, &font(W::Bold, 10.5), rgba(0x1d1300, 1.0));
                 }
             }
-            x += w + 10.0;
+            x += w + gap;
         }
     }
 
     fn paint_open(&self, cv: &Canvas, b: RectF, side: bool, now: u64) {
-        let cy = b.y + HEAD / 2.0;
+        let cy = b.y + self.head() / 2.0;
         self.paint_eyes(cv, b.x + 11.0, cy, now);
         // right group first (.hbat, .hclk; top edges only), then .tabs (flex:1, centred, gear last) between
         // the eyes and that group: head padding 11, gap 10.
         let mut right = b.x + b.w - 11.0;
-        if !side {
+        // the Mac's own menu bar shows both, right beside the camera
+        if !side && self.camera.is_none() {
             right -= text_right(cv, &self.clock, right, cy, &font(W::Regular, 12.0), white(0.6)) + 10.0;
             if let Some(bat) = self.s.bat {
                 let pct = format!("{}%", bat.pct);
@@ -977,19 +1047,24 @@ impl Island {
         }
         let f = font(W::Semibold, if side { 10.5 } else { 11.0 });
         let tabs = self.tabs();
-        let label = |t: Tab| match t { Tab::Today => "Today", Tab::Calendar => "Calendar", Tab::Agents => "Agents", Tab::Music => "Music", Tab::Chat => "Chat", Tab::Github => if side { "Git" } else { "GitHub" } };
+        let label = |t: Tab| tab_label(t, side);
         let (pad, gap): (f32, f32) = if side { (7.0, 1.0) } else { (10.0, 2.0) };
         // a side edge has no room for the count: the label turns amber (like the eyes)
         let badge = self.warn() && !side;
         // never push the gear out: tighter tabs when there are many
         let left = b.x + 11.0 + 15.0 + if side { 6.0 } else { 10.0 };
         let fixed = tabs.iter().map(|t| width(label(*t), &f)).sum::<f32>() + 13.0 + gap * tabs.len() as f32 + if badge { 19.0 } else { 0.0 };
-        let pad = pad.min((right - left - fixed) / (2.0 * (tabs.len() + 1) as f32)).max(1.0);
+        let pad = if self.camera.is_some() { 8.0 } else { pad.min((right - left - fixed) / (2.0 * (tabs.len() + 1) as f32)).max(1.0) };
         let tw: Vec<f32> = tabs.iter().map(|t| width(label(*t), &f) + 2.0 * pad + if *t == Tab::Chat && badge { 19.0 } else { 0.0 }).collect();
         let gear_w = 13.0 + 2.0 * pad;
         let total = tw.iter().sum::<f32>() + gear_w + gap * tabs.len() as f32;
         let mut x = left + ((right - left - total) / 2.0).max(0.0);
-        for (t, w) in tabs.iter().zip(&tw) {
+        // around a camera: the first tabs end at its left side, the rest and the gear start at its right side
+        let mid = b.x + b.w / 2.0;
+        let around = self.camera.map(|(cw, _)| { let n = self.split_tabs().0; (n, mid + cw / 2.0 + 6.0, mid - cw / 2.0 - 4.0 - tw[..n].iter().map(|w| w + gap).sum::<f32>()) });
+        if let Some((_, _, l)) = around { x = l; }
+        for (i, (t, w)) in tabs.iter().zip(&tw).enumerate() {
+            if let Some((n, r, _)) = around { if i == n { x = r; } }
             let r = RectF { x, y: cy - 11.0, w: *w, h: 22.0 };
             let on = *t == self.tab;
             if on { rrect(cv, r, 11.0, white(0.14)); }
@@ -1002,11 +1077,12 @@ impl Island {
             self.push(r, Hit::Tab(*t));
             x += w + gap;
         }
+        if let Some((n, r, _)) = around { if n == tabs.len() { x = r; } }
         let g = RectF { x, y: cy - 11.0, w: gear_w, h: 22.0 };
         gear(cv, g.x + gear_w / 2.0, cy);
         self.push(g, Hit::Gear);
         // panes
-        let more = RectF { x: b.x + 10.0, y: b.y + HEAD, w: b.w - 20.0, h: self.pane_h(side) };
+        let more = RectF { x: b.x + 10.0, y: b.y + self.head(), w: b.w - 20.0, h: self.pane_h(side) };
         if self.s.dropping { self.drop_zones(cv, more, side); } else { match self.tab {
             Tab::Today => self.pane_today(cv, more, side, now),
             Tab::Calendar => self.pane_calendar(cv, more, side),
@@ -1629,6 +1705,10 @@ impl Island {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Item { Eyes, Eq, Ico, Text, VBar, SDots, Pact, Ind }
+
+fn tab_label(t: Tab, side: bool) -> &'static str {
+    match t { Tab::Today => "Today", Tab::Calendar => "Calendar", Tab::Agents => "Agents", Tab::Music => "Music", Tab::Chat => "Chat", Tab::Github => if side { "Git" } else { "GitHub" } }
+}
 
 /// Eye height factor for the 5 s blink (scaleY .1 between 94% and 100% of the cycle).
 fn blink(now: u64) -> f32 {

@@ -8,7 +8,7 @@ mod view;
 pub use surface::Surface;
 
 use super::{with, App, Display, Pointer, Wake, APP};
-use crate::notch::Screen;
+use crate::notch::{RectF, Screen};
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use objc2::{define_class, msg_send, rc::Retained, MainThreadMarker, MainThreadOnly};
@@ -47,17 +47,31 @@ pub fn single_instance() -> bool {
     }
 }
 
-/// The screen Kaito lives on. ponytail: one screen; the one with the menu bar.
-fn ns_screen() -> Option<Retained<NSScreen>> { NSScreen::screens(main_thread()).firstObject() }
+/// The screen Kaito lives on: the one with a camera notch, else the one with the menu bar.
+fn ns_screen() -> Option<Retained<NSScreen>> {
+    let all = NSScreen::screens(main_thread());
+    all.iter().find(|s| camera(s).is_some()).or_else(|| all.firstObject())
+}
+
+/// The camera notch of a screen, from the menu bar strips macOS leaves free beside it.
+fn camera(s: &NSScreen) -> Option<RectF> {
+    let f = s.frame();
+    // an empty strip means there is none
+    let strip = |r: NSRect| (r.size.width > 0.0).then_some(((r.origin.x - f.origin.x) as f32, r.size.width as f32));
+    crate::camera::from_screen(f.size.width as f32, s.safeAreaInsets().top as f32, strip(s.auxiliaryTopLeftArea()), strip(s.auxiliaryTopRightArea()))
+}
 
 /// AppKit measures from the bottom left of the first screen; Kaito from its top left.
-fn first_screen_height() -> f64 { ns_screen().map_or(0.0, |s| s.frame().size.height) }
+fn first_screen_height() -> f64 { NSScreen::screens(main_thread()).firstObject().map_or(0.0, |s| s.frame().size.height) }
 
 pub fn display() -> Display {
-    let Some(s) = ns_screen() else { return Display { screen: Screen { w: 1440.0, h: 900.0, taskbar: 0.0 }, origin: (0, 0), scale: 2.0 } };
+    let Some(s) = ns_screen() else { return Display { screen: Screen { w: 1440.0, h: 900.0, taskbar: 0.0 }, origin: (0, 0), scale: 2.0, camera: None, fake: false } };
     let (f, v, scale) = (s.frame(), s.visibleFrame(), s.backingScaleFactor());
     let top = first_screen_height() - (f.origin.y + f.size.height);
+    let pretend = std::env::var("KAITO_FAKE_NOTCH").ok().and_then(|v| crate::camera::fake(&v, f.size.width as f32));
     Display {
+        camera: pretend.or_else(|| camera(&s)),
+        fake: pretend.is_some(),
         screen: Screen { w: f.size.width as f32, h: f.size.height as f32, taskbar: (v.origin.y - f.origin.y).max(0.0) as f32 },
         origin: ((f.origin.x * scale) as i32, (top * scale) as i32),
         scale: scale as f32,
@@ -66,6 +80,14 @@ pub fn display() -> Display {
 
 /// System Settings, Accessibility, "Reduce motion".
 pub fn reduced_motion() -> bool { NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceMotion() }
+
+/// No Dock icon, and starting Kaito leaves the app in use alone.
+pub fn backend() -> slint::BackendSelector {
+    use slint::winit_030::{winit::{event_loop::EventLoop, platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS}}};
+    let mut b = EventLoop::with_user_event();
+    b.with_activation_policy(ActivationPolicy::Accessory).with_activate_ignoring_other_apps(false);
+    slint::BackendSelector::new().backend_name("winit".into()).with_winit_event_loop_builder(b)
+}
 
 /// Pointer in pixels from the top left, as `Display::origin` counts them.
 pub fn cursor() -> (i32, i32) {
@@ -130,8 +152,6 @@ define_class!(
 /// The panel with its two pictures: island above, blob below.
 pub fn create() -> Result<(Surface, Surface), String> {
     let mtm = main_thread();
-    // a bare binary (cargo run) has no Info.plist to say so: no Dock icon, no menu bar of its own
-    NSApplication::sharedApplication(mtm).setActivationPolicy(NSApplicationActivationPolicy::Accessory);
     let frame = ns_screen().ok_or("no screen")?.frame();
     let panel: Retained<Panel> = unsafe {
         msg_send![super(Panel::alloc(mtm).set_ivars(())), initWithContentRect: frame,

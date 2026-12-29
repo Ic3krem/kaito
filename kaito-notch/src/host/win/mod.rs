@@ -37,6 +37,8 @@ pub fn single_instance() -> bool {
     }
 }
 
+pub fn backend() -> slint::BackendSelector { slint::BackendSelector::new().backend_name("winit".into()) }
+
 pub fn cursor() -> (i32, i32) {
     let mut p = POINT::default();
     unsafe { let _ = GetCursorPos(&mut p); }

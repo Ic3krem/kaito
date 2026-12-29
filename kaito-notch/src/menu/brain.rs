@@ -280,9 +280,9 @@ mod tests {
 
     #[test]
     fn chips_open_inside_the_brain_only() {
-        let r = Path::new(r"C:\b");
-        assert_eq!(project_target(r, "my-app", "spec"), Some(PathBuf::from(r"C:\b\projects\my-app\spec.md")));
-        assert_eq!(project_target(r, "my-app", "logs"), Some(PathBuf::from(r"C:\b\logs")));
+        let r = Path::new("b");
+        assert_eq!(project_target(r, "my-app", "spec"), Some(r.join("projects").join("my-app").join("spec.md")));
+        assert_eq!(project_target(r, "my-app", "logs"), Some(r.join("logs")));
         assert_eq!(project_target(r, "..", "spec"), None);
         assert_eq!(project_target(r, r"a\..\..", "notes"), None);
         assert_eq!(project_target(r, "app", "other"), None);

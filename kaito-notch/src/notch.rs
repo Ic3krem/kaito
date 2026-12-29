@@ -1,5 +1,6 @@
 //! The island's behaviour, ported from the original HTML prototype: set/detach/aim/land/release/moveTo,
 //! the pointer handlers, hover intent, long press and the idle interval. Pure: times in ms, no Win32.
+use crate::camera;
 use crate::ink::{self, Ctx, Edge, LiquidKind, Motion, Spring, State, GLIDE, LAND, REACH, DETACH, SYRUP};
 
 /// The monitor in DIP. `taskbar` = space kept at the bottom (the bottom edge docks above it).
@@ -61,6 +62,14 @@ pub struct Notch {
     /// Song (lyrics cache key) playing with synced lyrics right now, and the one a double tap bumped away.
     lyric_song: Option<String>,
     lyric_hidden: Option<String>,
+    /// A real camera notch on this screen; Kaito lives in it while on the top edge.
+    camera: Option<RectF>,
+    /// Width of the open island around the camera (`Island::measure`).
+    open_w: f32,
+    /// Nothing to tell but the time: around a camera that is not worth a strip.
+    idle: bool,
+    /// A full-screen app is in front and Kaito rests in the camera: only `call` and the user wake it.
+    pub calm: bool,
 }
 
 impl Notch {
@@ -90,6 +99,10 @@ impl Notch {
             events: Vec::new(),
             lyric_song: None,
             lyric_hidden: None,
+            camera: None,
+            open_w: ink::OPEN_WIDE,
+            idle: false,
+            calm: false,
         };
         n.set(State::Pill, now);
         n.update_geo();
@@ -107,6 +120,12 @@ impl Notch {
     /// The artifact's showPill / showOpen / showBump: content appears once the shape has nearly reached it.
     pub fn show(&self) -> (bool, bool, bool) {
         let (a, oo, st) = (self.a.p, self.o.p, self.c.state);
+        if self.cam().is_some() {
+            let there = a >= self.a.t * 0.9 && oo >= self.o.t * 0.9;
+            // shrinking: gone at once, or it would hang under the camera
+            let fits = a <= self.a.t * 1.1 && oo <= self.o.t * 1.1;
+            return (st == State::Pill && there, st == State::Open && there, st == State::Bump && there && fits);
+        }
         (
             st != State::Bump && oo >= 32.0 && a >= self.c.pill_w * 0.9,
             st == State::Open && a >= self.a.t * 0.9 && oo >= self.o.t * 0.9,
@@ -126,6 +145,24 @@ impl Notch {
             self.retarget();
         }
     }
+    /// The screen's camera notch, or None (`camera::from_screen`).
+    pub fn set_camera(&mut self, c: Option<RectF>, now: u64) {
+        if c == self.camera { return; }
+        self.camera = c;
+        if self.cam().is_some() { self.set(self.c.state, now); } else { self.retarget(); }
+    }
+
+    /// The camera Kaito is wrapped around right now.
+    pub fn cam(&self) -> Option<RectF> { self.camera.filter(|_| self.c.edge == Edge::Top && self.c.state != State::Float) }
+
+    /// Around a camera: how wide the open island is, and whether there is nothing to tell.
+    pub fn set_around(&mut self, open_w: f32, idle: bool, now: u64) {
+        let ended = idle && !self.idle;
+        self.idle = idle;
+        if open_w != self.open_w { self.open_w = open_w; self.retarget(); }
+        if ended && self.cam().is_some() && self.c.state == State::Pill { self.set(State::Bump, now); }
+    }
+
     pub fn set_mic_cam(&mut self, mic: bool, cam: bool) {
         if (mic, cam) != (self.c.mic, self.c.cam) {
             self.c.mic = mic;
@@ -149,7 +186,8 @@ impl Notch {
 
     /// `set(st)`
     pub fn set(&mut self, st: State, now: u64) {
-        let st = if self.game == Some(GameMode::Stats) { State::Pill } else if self.side() && st == State::Pill { State::Bump } else { st };
+        let bare = self.side() || self.camera.is_some() && self.c.edge == Edge::Top && self.idle;
+        let st = if self.game == Some(GameMode::Stats) { State::Pill } else if bare && st == State::Pill { State::Bump } else { st };
         if self.mode == MotionMode::Hybrid {
             let into = matches!(st, State::Bump | State::Rest);
             let from = matches!(self.c.state, State::Bump | State::Rest | State::Pull);
@@ -167,6 +205,12 @@ impl Notch {
 
     /// `target()`
     fn retarget(&mut self) {
+        if let Some(cam) = self.cam() {
+            let (a, o) = camera::sizes(cam, self.c.state, self.c.pill_w, self.open_w, self.c.open_h, self.c.pull);
+            self.c.u = cam.x + cam.w / 2.0;
+            (self.a.t, self.o.t, self.u.t) = (a.min(self.screen.w - 16.0), o.min(self.screen.h - 16.0), self.c.u);
+            return;
+        }
         let (a, o, u) = ink::targets(&self.c, self.screen.w, self.screen.h, self.screen.taskbar);
         self.c.u = u;
         self.a.t = a;
@@ -249,7 +293,10 @@ impl Notch {
     }
 
     /// toast(): a new toast wakes rest (or a top/bottom bump) to the pill, unless a game runs.
-    pub fn wake(&mut self, now: u64) {
+    pub fn wake(&mut self, now: u64) { if !self.calm { self.call(now); } }
+
+    /// `wake`, also over a full-screen app: something needs an answer.
+    pub fn call(&mut self, now: u64) {
         let asleep = self.c.state == State::Rest || self.c.state == State::Bump && !self.side();
         if asleep && self.game.is_none() { self.set(State::Pill, now); }
     }
@@ -323,7 +370,7 @@ impl Notch {
         if !d.moved {
             match self.c.state {
                 State::Rest => self.set(State::Bump, now),
-                State::Bump => self.set(if self.side() { State::Open } else { State::Pill }, now),
+                State::Bump => self.set(if self.side() || self.cam().is_some() { State::Open } else { State::Pill }, now),
                 State::Pill => self.set(State::Open, now),
                 _ => {}
             }
@@ -358,7 +405,7 @@ impl Notch {
         if song == self.lyric_song { return; }
         let was = self.lyrics_up();
         self.lyric_song = song;
-        let calm = self.drag.is_none() && self.game.is_none() && !self.side();
+        let calm = self.drag.is_none() && self.game.is_none() && !self.side() && !self.calm;
         if self.lyrics_up() && !was && calm && matches!(self.c.state, State::Bump | State::Rest) { self.set(State::Pill, now); }
     }
 
@@ -385,7 +432,7 @@ impl Notch {
         match k {
             Key::Esc => self.set(State::Bump, now),
             Key::Enter => if self.c.state != State::Open {
-                self.set(if self.c.state == State::Bump && !self.side() { State::Pill } else { State::Open }, now)
+                self.set(if self.c.state == State::Bump && !self.side() && self.cam().is_none() { State::Pill } else { State::Open }, now)
             },
             Key::ShiftF10 | Key::MenuKey => self.events.push(Event::OpenMenu),
             Key::CtrlAltK => if self.game.is_none() {
@@ -406,7 +453,8 @@ impl Notch {
     // ---------- timers ----------
     fn idle_ms(&self) -> Option<u64> {
         match self.c.state {
-            State::Pill if self.lyrics_up() => None,
+            State::Pill if self.lyrics_up() && !self.calm => None,
+            State::Bump if self.cam().is_some() => Some(camera::BUMP_IDLE_MS),
             State::Pill => Some(ink::PILL_IDLE_MS),
             State::Bump if self.game.is_none() => Some(ink::REST_IDLE_MS),
             State::Open => Some(ink::OPEN_IDLE_MS),
@@ -456,13 +504,15 @@ impl Notch {
         mv |= self.o.step(m.k, m.c, m.m, dt, r);
         mv |= self.a.step(m.ka, m.ca, m.m, dt, r);
         mv |= self.u.step(m.k, m.c + 8.0, m.m, dt, r);
-        let rt = if self.c.state == State::Rest { 1.0 } else { 0.0 };
+        // in a camera notch rest is still: no drop, no frames
+        let drop = self.c.state == State::Rest && self.cam().is_none();
+        let rt = if drop { 1.0 } else { 0.0 };
         // Into rest the drop forms slowly; out of it the liquid outline (40 straight pieces) must hand over to the
         // round one as fast as the shape grows, or an opening island shows faceted, slanted corners for ~1.5 s.
         let rate = if rt > self.rk { 3.0 } else { 25.0 };
         self.rk = if r { rt } else { self.rk + (rt - self.rk) * (dt * rate).min(1.0) };
         if (self.rk - rt).abs() > 0.02 { mv = true; } else { self.rk = rt; }
-        if self.c.state == State::Rest && !r { mv = true; }
+        if drop && !r { mv = true; }
         if self.b.vis {
             let (k, c) = if self.b.on { (520.0, 34.0) } else { (140.0, 17.0) };
             self.bx.step(k, c, 1.0, dt, r);
@@ -510,7 +560,9 @@ impl Notch {
         let a = self.a.p.max(10.0);
         let oo = self.o.p.max(0.0);
         let (f, r) = ink::flare_radius(a, oo, self.o.v, self.mo);
-        let cmds = if self.c.state == State::Float {
+        let cmds = if let Some(cam) = self.cam() {
+            camera::outline(cam, a, oo)
+        } else if self.c.state == State::Float {
             ink::liquid(a, oo, 1.0, f, r, LiquidKind::Reach, t, false)
         } else if self.rk > 0.0 {
             let kind = match self.c.edge { Edge::Top => LiquidKind::Top, Edge::Bottom => LiquidKind::Bottom, _ => LiquidKind::Side };
