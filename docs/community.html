@@ -72,7 +72,7 @@
   <a href="./#features">Features</a>
   <a href="./#edges">Edges</a>
   <a href="community" aria-current="page">Community</a>
-  <a href="./#downloads">Downloads</a>
+  <a href="./#performance">Performance</a>
   <a href="https://github.com/Ic3krem/kaito">GitHub</a>
   <a class="pill dl" href="https://github.com/Ic3krem/kaito/releases/latest">Download</a>
 </nav>
@@ -107,9 +107,16 @@
     </ul>
   </section>
 
-  <section id="changes" aria-labelledby="changes-title" hidden>
-    <h2 id="changes-title">Latest changes to Kaito</h2>
-    <ul id="news" class="cards"></ul>
+  <section id="changes" aria-labelledby="changes-title">
+    <h2 id="changes-title">What's new in Kaito</h2>
+    <ul class="cards">
+      <li class="card"><span class="kind">Kaito 2.2</span><h3>Connect your own workflows</h3><p class="text">Automation tools and scripts on your PC can hand Kaito's agents a question and read the answer.</p></li>
+      <li class="card"><span class="kind">Kaito 2.2</span><h3>A tidier Agents page</h3><p class="text">Your team, your projects and your connections each have their own tab.</p></li>
+      <li class="card"><span class="kind">Kaito 2.1</span><h3>Chat in the notch</h3><p class="text">Press a shortcut, type, and the answer appears right there.</p></li>
+      <li class="card"><span class="kind">Kaito 2.1</span><h3>GitHub at a glance</h3><p class="text">Follow a public project's releases, requests and comments from the notch.</p></li>
+      <li class="card"><span class="kind">Kaito 2.0</span><h3>Agents that ask first</h3><p class="text">A small team of AI agents works for you and waits for your OK before it acts.</p></li>
+      <li class="card"><span class="kind">Kaito 2.0</span><h3>Your calendar, one tab away</h3><p class="text">The month and your next meeting sit in the notch.</p></li>
+    </ul>
   </section>
 </main>
 
@@ -118,7 +125,7 @@
     <p class="tagline">A small notch<br>for Windows.</p>
     <p style="margin-top:34px"><a class="pill big dl" href="https://github.com/Ic3krem/kaito/releases/latest">Download for Windows</a></p>
     <nav class="cols" aria-label="Footer">
-      <div><b>PRODUCT</b><a href="./#features">Features</a><a href="./#edges">Edges</a><a href="community">Community</a><a href="./#downloads">Downloads</a></div>
+      <div><b>PRODUCT</b><a href="./#features">Features</a><a href="./#edges">Edges</a><a href="community">Community</a><a href="./#performance">Performance</a></div>
       <div><b>PROJECT</b><a href="https://github.com/Ic3krem/kaito">Source on GitHub</a><a href="https://github.com/Ic3krem/kaito/releases/latest">Latest release</a><a href="https://github.com/Ic3krem/kaito/blob/main/LICENSE">Apache-2.0 license</a></div>
       <div><b>HELP</b><a href="https://github.com/Ic3krem/kaito#readme">Guide</a><a href="https://github.com/Ic3krem/kaito/issues">Report a problem</a></div>
     </nav>
@@ -156,11 +163,8 @@ $('post').addEventListener('submit', async e => {
   button.disabled = false;
 });
 
-// The newest changes that were accepted, and the direct link to the installer.
-fetch('/api/github').then(r => r.ok ? r.json() : Promise.reject()).then(({ changes, releases }) => {
-  const list = (changes || []).sort((a, b) => b.merged_at.localeCompare(a.merged_at)).slice(0, 6);
-  $('news').innerHTML = list.map(x => `<li><a class="card" href="${esc(x.html_url)}"><h3>${esc(x.title)}</h3><span class="who">${esc(x.user.login)} · ${day(x.merged_at)}</span></a></li>`).join('');
-  $('changes').hidden = !list.length;
+// The direct link to the newest installer.
+fetch('/api/github').then(r => r.ok ? r.json() : Promise.reject()).then(({ releases }) => {
   const setup = ((releases || []).find(x => !x.prerelease)?.assets || []).find(a => /Setup\.exe$/i.test(a.name));
   if (setup) document.querySelectorAll('a.dl').forEach(a => { a.href = setup.browser_download_url; });
 }).catch(() => {});
