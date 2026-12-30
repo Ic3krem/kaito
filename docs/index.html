@@ -174,12 +174,14 @@
   }
   @media (max-width:560px) { .mon-screen { aspect-ratio:auto; height:500px; } }
 
-  .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:18px; margin-top:44px; }
-  .stat { background:var(--card); border:1px solid #fff; border-radius:26px; padding:22px 24px; box-shadow:var(--shadow); }
+  .stats { display:grid; grid-template-columns:repeat(4, 1fr); gap:18px; margin:44px 0 0; padding:0; list-style:none; }
+  @media (max-width:960px) { .stats { grid-template-columns:1fr 1fr; } } @media (max-width:560px) { .stats { grid-template-columns:1fr; } }
+  .stat { display:flex; flex-direction:column; background:var(--card); border:1px solid #fff; border-radius:26px; padding:22px 24px; box-shadow:var(--shadow); }
   .stat b { display:block; font-size:44px; line-height:1.1; letter-spacing:-.03em; font-variant-numeric:tabular-nums; }
-  .stat span { color:var(--mute); font-size:15px; }
+  .stat span { color:var(--mute); font-size:15px; margin-bottom:16px; }
+  .meter { height:8px; margin-top:auto; border-radius:4px; background:linear-gradient(90deg, var(--acc) max(3px, var(--v)), #e3e9f0 0); }
 
-  #downloads { padding-bottom:150px; scroll-margin-top:110px; min-height:calc(100vh - 110px); will-change:filter; }
+  #performance { padding-bottom:150px; scroll-margin-top:110px; min-height:calc(100vh - 110px); will-change:filter; }
 
   @media (prefers-reduced-motion:reduce) {
     .shot, .step, .stage { transition:none; } .pillbar .eq i { animation:none; }
@@ -195,7 +197,7 @@
   <a href="#features">Features</a>
   <a href="#edges">Edges</a>
   <a href="community">Community</a>
-  <a href="#downloads">Downloads</a>
+  <a href="#performance">Performance</a>
   <a href="https://github.com/Ic3krem/kaito">GitHub</a>
   <a class="pill dl" href="https://github.com/Ic3krem/kaito/releases/latest">Download</a>
 </nav>
@@ -230,7 +232,7 @@
       <div class="stage" style="--a:#f3efdf;--b:#e6dcc0"><img class="shot win" width="880" height="560" loading="lazy" src="img/menu-home.png" alt="Kaito's Home page with next meeting, tasks, focus and Claude limits"></div>
     </div>
     <div class="feat">
-      <div class="txt"><h3>The system, quietly</h3><p>Quick tiles, sound, capture, timers and live system stats. About 20 MB of RAM and near-zero CPU when idle.</p></div>
+      <div class="txt"><h3>The system, quietly</h3><p>Quick tiles, sound, capture, timers and live system stats. Under 20 MB of RAM and near-zero CPU when idle.</p></div>
       <div class="stage" style="--a:#f4e6e0;--b:#ecd0cb"><img class="shot win" width="880" height="560" loading="lazy" src="img/menu-controls.png" alt="Kaito's Controls page"></div>
     </div>
     <div class="feat">
@@ -263,15 +265,16 @@
   </div>
 </section>
 
-<section id="downloads" style="padding-top:0">
+<section id="performance" style="padding-top:0">
   <div class="wrap">
-    <h2 class="statement">Downloads, <span class="soft">counted live from GitHub.</span></h2>
-    <div class="stats" aria-live="polite">
-      <div class="stat"><b id="latest">–</b><span id="latest-label">downloads of the latest version</span></div>
-      <div class="stat"><b id="total">–</b><span>installer downloads so far</span></div>
-      <div class="stat"><b id="stars">–</b><span>GitHub stars</span></div>
-    </div>
-    <p class="mute" style="margin-top:14px;font-size:14px" id="asof">Counts are read from GitHub.</p>
+    <h2 class="statement">Light enough to forget. <span class="soft">It stays out of the way of everything else you run.</span></h2>
+    <ul class="stats">
+      <li class="stat"><b>&lt; 0.3%</b><span>of the memory in an 8 GB PC, under 20 MB</span><i class="meter" style="--v:.3%" aria-hidden="true"></i></li>
+      <li class="stat"><b>&lt; 1%</b><span>of the processor while it waits</span><i class="meter" style="--v:1%" aria-hidden="true"></i></li>
+      <li class="stat"><b>&lt; 0.1 s</b><span>to open the menu</span></li>
+      <li class="stat"><b>67 MB</b><span>on your disk</span></li>
+    </ul>
+    <p class="mute" style="margin-top:14px;font-size:14px">Measured on Kaito 2.2 with AI off, on a Windows 11 laptop with a Ryzen 7 4800H. Your PC may differ, and AI agents use more while they are on.</p>
   </div>
 </section>
 </main>
@@ -281,7 +284,7 @@
     <p class="tagline">A small notch<br>for Windows.</p>
     <p style="margin-top:34px"><a class="pill big dl" href="https://github.com/Ic3krem/kaito/releases/latest">Download for Windows</a></p>
     <nav class="cols" aria-label="Footer">
-      <div><b>PRODUCT</b><a href="#features">Features</a><a href="#edges">Edges</a><a href="community">Community</a><a href="#downloads">Downloads</a></div>
+      <div><b>PRODUCT</b><a href="#features">Features</a><a href="#edges">Edges</a><a href="community">Community</a><a href="#performance">Performance</a></div>
       <div><b>PROJECT</b><a href="https://github.com/Ic3krem/kaito">Source on GitHub</a><a href="https://github.com/Ic3krem/kaito/releases/latest">Latest release</a><a href="https://github.com/Ic3krem/kaito/blob/main/LICENSE">Apache-2.0 license</a></div>
       <div><b>HELP</b><a href="https://github.com/Ic3krem/kaito#readme">Guide</a><a href="https://github.com/Ic3krem/kaito/issues">Report a problem</a></div>
     </nav>
@@ -291,7 +294,6 @@
 
 <script>
 const $ = id => document.getElementById(id);
-const n = x => x.toLocaleString('en-US');
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 if (calm) { $('film').autoplay = false; $('film').pause(); }
 
@@ -733,43 +735,40 @@ fit(); new ResizeObserver(fit).observe(screenEl);
 new IntersectionObserver(([e]) => { const was = onScreen; onScreen = e.isIntersecting; if (onScreen && !was) { lastMove = performance.now(); requestAnimationFrame(step); } }).observe(screenEl);
 
 // the last section blurs away as the footer card rises over it
-const foot = document.querySelector('footer'), last = $('downloads');
+const foot = document.querySelector('footer'), last = $('performance');
 function rise() { const p = calm ? 0 : clamp((innerHeight - foot.getBoundingClientRect().top) / (innerHeight * .7)); last.style.filter = p > .02 ? `blur(${p * 10}px)` : ''; last.style.opacity = 1 - p * .5; }
 
 const frame0 = frame;
 frame = function () { frame0(); flip(); demoStep(); rise(); };
 frame();
 
-// --- live counts. Only what a person installs is counted: release assets, not source archives.
+// --- the newest release: the direct download link, and the numbers in the demo's GitHub tab.
 const api = 'https://api.github.com/repos/Ic3krem/kaito';
 const gh = path => fetch(api + path).then(r => r.ok ? r.json() : null);
 // the site's own cached copy first; straight from GitHub where there is none
 const fromGithub = fetch('/api/github').then(r => r.ok ? r.json() : Promise.reject(r.status)).catch(async () => {
   const [releases, repo] = await Promise.all([gh('/releases?per_page=100'), gh('')]);
-  return { at: Date.now(), releases, repo };
+  return { releases, repo };
 });
-fromGithub.then(({ at, releases, repo: g }) => {
+fromGithub.then(({ releases, repo: g }) => {
   if (!releases) throw new Error('no releases');
   const rels = releases.filter(x => !x.draft).map(x => ({
     tag: x.tag_name, pre: x.prerelease, count: x.assets.reduce((s, a) => s + a.download_count, 0),
     setup: (x.assets.find(a => /Setup\.exe$/i.test(a.name)) || x.assets[0] || {}).browser_download_url,
   }));
   const top = rels.find(x => !x.pre) || rels[0];
-  $('total').textContent = n(rels.reduce((s, x) => s + x.count, 0));
   if (top) {
     demoData.repo = { tag: top.tag, count: top.count }; if (cur.show === 'github') draw();
-    $('latest').textContent = n(top.count);
-    $('latest-label').textContent = 'downloads of ' + top.tag + ', the latest version';
     if (top.setup) document.querySelectorAll('a.dl').forEach(a => { a.href = top.setup; if (a.classList.contains('big')) a.textContent = 'Download Kaito ' + top.tag.replace(/^v/, ''); });
   }
-  if (g) { $('stars').textContent = n(g.stargazers_count); if (demoData.repo) { demoData.repo.stars = g.stargazers_count; demoData.repo.forks = g.forks_count; if (cur.show === 'github') draw(); } }
-  $('asof').textContent = 'Counts are read from GitHub. Read ' + new Date(at).toLocaleString() + '.';
-}).catch(() => { $('asof').textContent = 'GitHub did not answer (it limits how often a visitor can ask). Try again in a few minutes.'; });
+  if (g) { if (demoData.repo) { demoData.repo.stars = g.stargazers_count; demoData.repo.forks = g.forks_count; if (cur.show === 'github') draw(); } }
+}).catch(() => {});
 
 // --- visits and download clicks, counted by Vercel without cookies. A click shows up as the page "/download".
 window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
 document.querySelectorAll('a.dl').forEach(a => a.addEventListener('click', () => va('pageview', { route: '/download', path: '/download' })));
 </script>
 <script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
 </body>
 </html>
