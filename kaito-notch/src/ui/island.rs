@@ -122,7 +122,7 @@ pub struct Island {
     /// `Signal::NoMedia` came.
     pub media_off: bool,
     battery_live: bool,
-    np: Option<NowPlaying>,
+    pub np: Option<NowPlaying>,
     /// Live media sessions for the menu's Media chips (empty = sample or none).
     pub sessions: Vec<MediaSession>,
     /// The drop zone under a dragged file.
@@ -488,7 +488,7 @@ impl Island {
                     return url.map(Action::OpenUrl).unwrap_or(Action::Relayout);
                 }
                 let open = self.s.toast.take().and_then(|t| t.act).as_deref() == Some("Open");
-                if open { Action::OpenMenuPage("agents") } else { Action::Relayout }
+                if open { Action::OpenMenuPage("sessions") } else { Action::Relayout }
             }
             Hit::PPlay => { s.pomo.run = !s.pomo.run; if !s.pomo.run { self.release_held(now); } Action::Relayout }
             Hit::PReset => { s.pomo.run = false; s.pomo.left = s.pomo.len; self.release_held(now); Action::Relayout }

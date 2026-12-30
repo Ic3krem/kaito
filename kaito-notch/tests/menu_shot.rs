@@ -42,7 +42,7 @@ fn menu_pages_render() {
         put(&format!("logs/{d} {t}.md"), &format!("chat: 0\nproject: {p}\n\n# {t}\n"));
     }
     unsafe { std::env::set_var("APPDATA", &appdata) };
-    for (page, ai, tab) in [(Page::Tasks, false, 0), (Page::Tasks, true, 1), (Page::Agents, true, 3), (Page::Chat, true, 0), (Page::Settings, true, 0), (Page::Home, true, 0), (Page::Calendar, false, 0), (Page::Media, false, 0), (Page::Controls, false, 0), (Page::Connections, true, 0), (Page::Brain, true, 0), (Page::Agents, true, 0), (Page::Automations, true, 0), (Page::Scheduler, true, 0)] {
+    for (page, ai, tab) in [(Page::Tasks, false, 0), (Page::Tasks, true, 1), (Page::Team, true, 1), (Page::Skills, true, 0), (Page::Sessions, true, 0), (Page::Chat, true, 0), (Page::Settings, true, 0), (Page::Home, true, 0), (Page::Calendar, false, 0), (Page::Media, false, 0), (Page::Controls, false, 0), (Page::Connections, true, 0), (Page::Brain, true, 0), (Page::Team, true, 0)] {
         let view = View {
             camera: true,
             ai, offline: false, columns: task_columns(&tasks, "2026-12-10"), due_today: 1, date: "Thursday, December 10".into(),
@@ -80,10 +80,9 @@ fn menu_pages_render() {
             api_keys: vec![], api_status: String::new(), api_address: String::new(),
         };
         let win = preview(&view, page).unwrap();
-        // the Agents page scrolls: render it tall to see it all
-        win.window().set_size(slint::LogicalSize::new(880.0, if page == Page::Agents { 1500.0 } else { 560.0 }));
+        win.window().set_size(slint::LogicalSize::new(880.0, 560.0));
         win.set_task_tab(tab);
-        win.set_agents_tab(tab);
+        win.set_team_tab(tab);
         win.show().unwrap();
         let px = win.window().take_snapshot().unwrap();
         win.hide().unwrap();

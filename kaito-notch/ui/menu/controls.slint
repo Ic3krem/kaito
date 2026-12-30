@@ -1,6 +1,5 @@
 // Controls page (.tiles + .duo cards): every control acts on this PC (src/system).
-import { Slider } from "std-widgets.slint";
-import { T, Heading, Sub, Btn, Card, Dot } from "theme.slint";
+import { T, Heading, Sub, Btn, Card, Dot, Slide } from "theme.slint";
 import { SoundCard } from "sound.slint";
 
 // state: 1 on, 0 off, -1 not available on this PC. A click asks for the other state; Rust answers by re-reading.
@@ -170,7 +169,7 @@ export component ControlsPage inherits Rectangle {
                         for d[i] in root.displays: HorizontalLayout {
                             spacing: 8px;
                             Text { text: d.name; color: T.ink; font-size: 14px; width: 120px; vertical-alignment: center; overflow: elide; }
-                            Slider { minimum: 0; maximum: 100; value: d.pct; accessible-label: d.name; released(v) => { root.set-brightness(i, round(v)); } }
+                            Slide { value: d.pct; label: d.name; released(v) => { root.set-brightness(i, round(v)); } }
                         }
                         Sub { text: "External monitors change over DDC/CI when the monitor allows it."; font-size: 12px; wrap: word-wrap; }
                     }

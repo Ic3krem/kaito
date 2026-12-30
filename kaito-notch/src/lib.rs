@@ -1,4 +1,4 @@
-/// The notch's Agents/Approvals tabs and the menu's Agents page run on kaito-agents (v2). Automations and Scheduler
+/// The notch's Agents/Approvals tabs and the menu's Team, Skills and Sessions pages run on kaito-agents (v2). Automations and Scheduler
 /// stay hidden (menu::Page::preview) until they are built.
 pub const AGENTS_READY: bool = true;
 

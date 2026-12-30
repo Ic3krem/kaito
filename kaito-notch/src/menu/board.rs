@@ -25,7 +25,9 @@ pub fn columns(board: &Value, sessions: &[(String, String, String, String)]) -> 
             _ if c["look"] == true => ["Answered, look only".to_string(), s("note")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", "),
             _ => [proof, if c["tests"] == true { "tests ran".into() } else { "no test run seen".into() }, s("note")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", "),
         };
-        let who = [s("agent"), s("model"), s("project")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ");
+        let join = |v: Vec<String>, by: &str| v.into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(by);
+        // two short lines: who, then on what
+        let who = join(vec![s("agent"), join(vec![s("model"), s("project")], " · ")], "\n");
         out[col].push(Card { id: s("id"), chat: s("chatId"), title: s("title"), who, line, dot });
     }
     for (name, tool, line, state) in sessions {
@@ -47,7 +49,7 @@ mod tests {
             {"id":"q","state":"todo","title":"Next","at":3}, {"id":"z","state":"checked","title":"Old","files":0,"tests":false,"at":0}, {"id":"l","state":"checked","look":true,"title":"Plan","at":-1}]);
         let c = columns(&b, &[("site".into(), "Codex".into(), "No result from Bash".into(), "quiet".into())]);
         assert_eq!(c.each_ref().map(Vec::len), [1, 1, 1, 1, 2]);
-        assert_eq!((c[3][0].who.as_str(), c[3][0].line.as_str(), c[3][0].chat.as_str()), ("Main · Claude Opus 5.6 · Site", "2 files changed, tests ran", "c1"));
+        assert_eq!((c[3][0].who.as_str(), c[3][0].line.as_str(), c[3][0].chat.as_str()), ("Main\nClaude Opus 5.6 · Site", "2 files changed, tests ran", "c1"));
         assert_eq!((c[2][0].line.as_str(), c[2][0].dot), ("Failed: Stopped", "w"));
         assert_eq!((c[1][0].id.as_str(), c[1][0].dot), ("", "w"));
         assert_eq!(c[4][0].line, "No file changes seen, no test run seen");

@@ -70,7 +70,7 @@ if [ -x "$here/../out/core-pub/Kaito.Core" ]; then
   sleep 5; d right "$mid" 6; sleep 2; window; d click $((wl + 64)) $((wb - 78)); sleep 1; shot 12-settings; alive settings
   c=$(core); m=$(pgrep -P $pid perl || true); [ -n "$c" ] || bad "no backend to quit"
   [ -n "$m" ] || [ ! -d "$here/../out/mediaremote" ] || bad "no music helper to quit"
-  d click $((wr - 40)) $((wb - 342)); sleep 3
+  d click $((wr - 53)) $((wb - 289)); sleep 3
   for p in $pid $c $m $(pgrep -f agents/index.js || true); do ! kill -0 "$p" 2>/dev/null || { ps -p "$p"; shot 13-still-here; bad "still running after Quit"; }; done
   echo "quit: Kaito, backend and music helper ended"
 fi

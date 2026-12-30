@@ -606,7 +606,7 @@ fn sessions_alert_once_with_open() {
     assert!(!i.apply_sessions(&json!([ses("a", "quiet", 0), ses("b", "waiting", 0)]), 2), "said once");
     assert!(i.apply_sessions(&json!([ses("a", "done", 60_000), ses("b", "waiting", 0)]), 3));
     assert_eq!((i.top_line(3).text.as_str(), i.sound_out.take()), ("Job a says it is done", Some(Sound::Done)));
-    assert_eq!(i.click(Hit::Pact, 0.0, 3), Action::OpenMenuPage("agents"));
+    assert_eq!(i.click(Hit::Pact, 0.0, 3), Action::OpenMenuPage("sessions"));
     i.apply_sessions(&json!([ses("a", "working", 0)]), 4);
     assert!(!i.apply_sessions(&json!([ses("a", "done", 5_000)]), 5), "a short turn is not announced");
     assert!(!i.apply_sessions(&json!([]), 6));

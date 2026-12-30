@@ -34,7 +34,7 @@ button beside the box stops a run, *New* starts another chat, Esc or Ctrl+Alt+K 
 goes on and the pill shows the answer), and *Full chat* opens the same chat in Kaito's window with full formatting and every
 step's output. Your first message makes a project called *General* that asks you before every change.
 
-To work on something of your own, on the **Agents** page add a **project**: give it a name and Kaito makes its folder
+To work on something of your own, on the **Team** page press *Manage* beside Projects and add a **project**: give it a name and Kaito makes its folder
 in the brain (or pick a folder you already have). The notch continues the chat you used last. The lead reads your
 message, answers or hands steps to agents (`@planner` asks for one by name), and you watch each step in the chat; the
 notch shows what is running.
@@ -49,7 +49,7 @@ notch shows what is running.
 | Quick helper | small, simple questions (look only) | Gemini Hydrogen | Main's model |
 
 *Advanced* lets you change the agents, their models and instructions, or add more. Every agent follows the same short
-shared rules (`rules.md` in the brain folder), and the **Skills** tab switches starter skills on or off: plan first, find the cause, check
+shared rules (`rules.md` in the brain folder), and the **Skills** page switches starter skills on or off: plan first, find the cause, check
 before saying done, keep it simple, short answers. They are short versions of open-source skills; sources and licenses
 are in `agents/skills/LICENSES.md`.
 
@@ -95,7 +95,7 @@ Chats, agents and projects are files in `%APPDATA%\Kaito\ai`. Nothing is sent an
 
 A script, n8n or any small app on the same PC can ask a project's agents over HTTP and listen to the run.
 
-1. Menu > Agents > API tab: press **+ API key**, name it and pick the project. The key is copied once (`kaito_…`); Kaito keeps only its hash.
+1. Menu > AI connections > Workflow API: press **+ API key**, name it and pick the project. The key is copied once (`kaito_…`); Kaito keeps only its hash.
 2. The same section shows the address, e.g. `http://127.0.0.1:51234` (**Copy address**). It is also in `%APPDATA%\Kaito\api.json`.
    Kaito holds no port while there is no key; with a key it takes a free port and takes the same one again when it can.
 

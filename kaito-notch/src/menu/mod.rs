@@ -23,16 +23,17 @@ const GAP: f32 = 12.0;
 const MARGIN: f32 = 8.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Page { Home, Chat, Media, Controls, Calendar, Tasks, Connections, Brain, Agents, Automations, Scheduler, Settings }
+pub enum Page { Home, Chat, Media, Controls, Calendar, Tasks, Team, Skills, Sessions, Brain, Connections, Automations, Scheduler, Settings }
 
 impl Page {
-    pub const ALL: [Page; 12] = [Page::Home, Page::Media, Page::Controls, Page::Calendar, Page::Tasks, Page::Chat,
-        Page::Connections, Page::Brain, Page::Agents, Page::Automations, Page::Scheduler, Page::Settings];
+    pub const ALL: [Page; 14] = [Page::Home, Page::Media, Page::Controls, Page::Calendar, Page::Tasks, Page::Chat,
+        Page::Team, Page::Skills, Page::Sessions, Page::Brain, Page::Connections, Page::Automations, Page::Scheduler, Page::Settings];
 
     pub fn id(self) -> &'static str {
         match self {
             Page::Home => "home", Page::Chat => "chat", Page::Media => "media", Page::Controls => "controls", Page::Calendar => "calendar",
-            Page::Tasks => "tasks", Page::Connections => "connections", Page::Brain => "brain", Page::Agents => "agents",
+            Page::Tasks => "tasks", Page::Connections => "connections", Page::Brain => "brain", Page::Team => "team",
+            Page::Skills => "skills", Page::Sessions => "sessions",
             Page::Automations => "automations", Page::Scheduler => "scheduler", Page::Settings => "settings",
         }
     }
@@ -40,10 +41,10 @@ impl Page {
     pub fn from_id(id: &str) -> Option<Page> { Page::ALL.into_iter().find(|p| p.id() == id) }
 
     /// Pages that only exist while the AI layer is on.
-    pub fn ai(self) -> bool { matches!(self, Page::Chat | Page::Connections | Page::Brain | Page::Agents | Page::Automations | Page::Scheduler) }
+    pub fn ai(self) -> bool { matches!(self, Page::Chat | Page::Team | Page::Skills | Page::Sessions | Page::Brain | Page::Connections | Page::Automations | Page::Scheduler) }
 
     /// Sample-only pages, hidden until they are built.
-    pub fn preview(self) -> bool { matches!(self, Page::Automations | Page::Scheduler) || (matches!(self, Page::Agents | Page::Brain) && !crate::AGENTS_READY) }
+    pub fn preview(self) -> bool { matches!(self, Page::Automations | Page::Scheduler) || (matches!(self, Page::Team | Page::Skills | Page::Sessions | Page::Brain) && !crate::AGENTS_READY) }
 }
 
 /// Sidebar order (artifact renderNav): base pages, the AI group when on, Settings last.
@@ -195,6 +196,9 @@ pub fn event_span(monday: i64, day: usize, time: &str, length: usize) -> Result<
 
 pub fn hm(local: i64) -> String { let m = local.rem_euclid(DAY) / 60_000; format!("{}:{:02}", m / 60, m % 60) }
 
+/// An event is drawn at least 20 px high (calendar.slint, 36 px an hour), so it takes up this long beside the next one.
+const MIN_SHOWN: i64 = 35 * 60_000;
+
 /// The week grid for `events` around `now_local` (local ms). `local` maps Unix ms to local ms.
 pub fn week(events: &[CalEvent], now_local: i64, local: impl Fn(i64) -> i64) -> Week {
     let today_day = now_local.div_euclid(DAY);
@@ -232,8 +236,9 @@ pub fn week(events: &[CalEvent], now_local: i64, local: impl Fn(i64) -> i64) -> 
     for (day, sm, em, e) in timed {
         if day != cluster_day || sm >= cluster_end { close(&mut out, &mut cluster, &mut ends); cluster_end = i64::MIN; cluster_day = day; }
         let col = ends.iter().position(|&x| x <= sm).unwrap_or(ends.len());
-        if col == ends.len() { ends.push(em) } else { ends[col] = em }
-        cluster_end = cluster_end.max(em);
+        let shown = em.max(sm + MIN_SHOWN);
+        if col == ends.len() { ends.push(shown) } else { ends[col] = shown }
+        cluster_end = cluster_end.max(shown);
         cluster.push(out.len());
         let h = |m: i64| m as f32 / 3_600_000.0 - first_h as f32;
         out.push(WeekEv { id: e.id.clone(), day, top: h(sm), len: (em - sm) as f32 / 3_600_000.0, col, cols: 1, title: e.title.clone(), time: hm(sm), kind: match e.provider.as_str() { "microsoft" => "m", "google" => "g", "local" => "l", _ => "i" }, local: e.provider == "local" });
@@ -264,16 +269,24 @@ pub fn conn_rows(v: &View, pending: &std::collections::HashMap<String, i64>) -> 
     }).collect()
 }
 
-/// The Home card: Claude's 5-hour use, or why it is unknown.
-pub fn claude_card(v: &View) -> (String, String) {
+/// Why the Home card has no Claude limits to show; empty when it has.
+pub fn claude_note(v: &View) -> String {
     match v.limits.iter().find(|l| l.id == "claude") {
-        Some(l) if !l.bars.is_empty() => {
-            let b = &l.bars[0];
-            (format!("{}%", b.pct), format!("{} window{}", b.label, crate::limits::resets_in(b.resets, v.now_ms).map(|r| format!(" · {r}")).unwrap_or_default()))
-        }
-        Some(l) => ("—".into(), if l.note.is_empty() { "Not available".into() } else { l.note.clone() }),
-        None => ("—".into(), "Not read yet".into()),
+        Some(l) if !l.bars.is_empty() => String::new(),
+        Some(l) if !l.note.is_empty() => l.note.clone(),
+        Some(_) => "Not available".into(),
+        None => "Not read yet".into(),
     }
+}
+
+/// Home's "Agents now" (name, status, dot): jobs and terminal sessions at work, the ones that need a look first. Three fit.
+pub fn agents_now(v: &View) -> Vec<(String, String, &'static str)> {
+    let jobs = v.jobs.iter().filter(|j| j.2 || j.1.contains("waiting")).map(|(n, t, _)| (n.clone(), t.clone(), if t.contains("waiting") { "w" } else { "ok" }));
+    let sessions = v.ai_sessions.iter().filter_map(|(n, _, line, st)| Some((n.clone(), line.clone(), match st.as_str() { "waiting" => "r", "quiet" => "w", "working" => "ok", _ => return None })));
+    let mut out: Vec<_> = jobs.chain(sessions).collect();
+    out.sort_by_key(|x| match x.2 { "r" => 0, "w" => 1, _ => 2 });
+    out.truncate(3);
+    out
 }
 
 /// The Home Focus card: the notch's running Pomodoro.
@@ -290,7 +303,7 @@ impl View {
         let (wall, now_local) = (wall_ms(), local_ms(wall_ms()));
         let events = isl.events();
         let s = &isl.s;
-        let t = s.tracks.get(s.mus.i);
+        let t = s.tracks.get(s.mus.i).filter(|_| !isl.media_live || isl.np.is_some()); // nothing plays: no sample song
         let media = Media {
             title: t.map(|t| t.t.clone()).unwrap_or_default(),
             artist: t.map(|t| t.a.clone()).unwrap_or_default(),
@@ -377,19 +390,15 @@ mod tests {
     #[test]
     fn nav_ai_off_hides_ai_pages() {
         assert_eq!(visible_pages(false), [Page::Home, Page::Media, Page::Controls, Page::Calendar, Page::Tasks, Page::Settings]);
-        assert_eq!(resolve(Page::Agents, false), Page::Home);
+        assert_eq!(resolve(Page::Sessions, false), Page::Home);
     }
 
     #[test]
     fn nav_ai_on_shows_ai_pages() {
         let v = visible_pages(true);
-        assert_eq!(v.len(), 10, "automations and scheduler are not built yet");
-        assert_eq!(v[5], Page::Chat);
-        assert_eq!(v[6], Page::Connections);
-        assert_eq!(v[7], Page::Brain);
-        assert_eq!(v[8], Page::Agents);
-        assert_eq!(v[9], Page::Settings);
-        assert_eq!(resolve(Page::Agents, true), Page::Agents);
+        assert_eq!(v.len(), 12, "automations and scheduler are not built yet");
+        assert_eq!(v[5..], [Page::Chat, Page::Team, Page::Skills, Page::Sessions, Page::Brain, Page::Connections, Page::Settings]);
+        assert_eq!(resolve(Page::Team, true), Page::Team);
         assert_eq!(resolve(Page::Scheduler, true), Page::Home);
         assert!(Page::ALL.iter().all(|p| Page::from_id(p.id()) == Some(*p)));
     }
@@ -490,6 +499,7 @@ mod tests {
         assert!(v.media.live);
         assert_eq!(v.media.sessions.iter().map(|s| s.app.as_str()).collect::<Vec<_>>(), ["Spotify", "Chrome"]);
         assert_eq!(v.media.vol, 40);
+        assert_eq!(v.media.title, "", "nothing plays: no sample song");
     }
 
     #[test]
@@ -532,7 +542,23 @@ mod tests {
         assert_eq!(r[2].meta, "Not connected");
         pending.insert("claude".to_string(), now - 200_000);
         assert!(!conn_rows(&v, &pending)[0].busy, "a newer read arrived");
-        assert_eq!(claude_card(&v), ("21%".to_string(), "5-hour window · resets in 45 min".to_string()));
-        assert_eq!(claude_card(&View::default()).1, "Not read yet");
+        assert_eq!(claude_note(&v), "", "it has bars");
+        assert_eq!(claude_note(&View::default()), "Not read yet");
+    }
+
+    #[test]
+    fn agents_now_puts_what_needs_a_look_first() {
+        let ses = |n: &str, st: &str| (n.to_string(), "Claude".to_string(), format!("{n} line"), st.to_string());
+        let v = View { jobs: vec![("Build".into(), "Running".into(), true), ("Old".into(), "Finished".into(), false)],
+            ai_sessions: vec![ses("fix", "working"), ses("site", "done"), ses("report", "quiet"), ses("ask", "waiting")], ..Default::default() };
+        assert_eq!(agents_now(&v).iter().map(|x| (x.0.as_str(), x.2)).collect::<Vec<_>>(), [("ask", "r"), ("report", "w"), ("Build", "ok")], "finished work is left out, three at most");
+        assert!(agents_now(&View::default()).is_empty());
+    }
+
+    #[test]
+    fn short_events_do_not_cover_the_next_one() {
+        let now = iso_ms("2026-12-10T12:00:00Z").unwrap();
+        let w = week(&[ev("a", "2026-12-10T09:00:00Z", "2026-12-10T09:15:00Z", "local"), ev("b", "2026-12-10T09:15:00Z", "2026-12-10T10:00:00Z", "local"), ev("c", "2026-12-10T10:00:00Z", "2026-12-10T11:00:00Z", "local")], now, |t| t);
+        assert_eq!(w.events.iter().map(|e| (e.col, e.cols)).collect::<Vec<_>>(), [(0, 2), (1, 2), (0, 1)]);
     }
 }
