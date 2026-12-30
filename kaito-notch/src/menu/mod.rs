@@ -290,7 +290,7 @@ impl View {
         let (wall, now_local) = (wall_ms(), local_ms(wall_ms()));
         let events = isl.events();
         let s = &isl.s;
-        let t = s.tracks.get(s.mus.i);
+        let t = s.tracks.get(s.mus.i).filter(|_| !isl.media_live || isl.np.is_some()); // nothing plays: no sample song
         let media = Media {
             title: t.map(|t| t.t.clone()).unwrap_or_default(),
             artist: t.map(|t| t.a.clone()).unwrap_or_default(),
@@ -490,6 +490,7 @@ mod tests {
         assert!(v.media.live);
         assert_eq!(v.media.sessions.iter().map(|s| s.app.as_str()).collect::<Vec<_>>(), ["Spotify", "Chrome"]);
         assert_eq!(v.media.vol, 40);
+        assert_eq!(v.media.title, "", "nothing plays: no sample song");
     }
 
     #[test]

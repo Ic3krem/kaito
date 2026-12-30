@@ -2,7 +2,7 @@
 //! The Chat page is a web view (crate::chat) laid over the part right of the sidebar, made when that page first shows.
 use super::{event_span, resolve, visible_pages, Page, View, COLUMNS, LENGTHS};
 use crate::notch::RectF;
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::{cell::RefCell, rc::Rc, time::{Duration, Instant}};
 #[cfg(windows)]
 use super::win as sys;
@@ -226,6 +226,12 @@ fn wire_rules(win: &MenuWindow) {
     win.on_project_note(|m| super::ai::project_note(&m).into());
 }
 
+/// `new` as a list; the one shown stays when nothing in it changed. A new list makes its buttons again, and a click that
+/// was half done on one of them is lost.
+fn keep<T: Clone + PartialEq + 'static>(shown: ModelRc<T>, new: Vec<T>) -> ModelRc<T> {
+    if shown.row_count() == new.len() && shown.iter().zip(&new).all(|(a, b)| a == *b) { shown } else { ModelRc::new(VecModel::from(new)) }
+}
+
 fn fill(win: &MenuWindow, v: &View, page: Page) {
     let page = resolve(page, v.ai);
     PAGE.with(|p| p.set(page));
@@ -235,19 +241,19 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
         let g = if p.ai() && std::mem::take(&mut first_ai) { "AI" } else { "" };
         item(p, g)
     }).collect();
-    win.set_nav(ModelRc::new(VecModel::from(nav)));
+    win.set_nav(keep(win.get_nav(), nav));
     win.set_settings_item(item(Page::Settings, ""));
     win.set_ai(v.ai);
     win.set_page(page.id().into());
     win.set_page_title(title(page).into());
     win.set_page_action(if page == Page::Tasks { format!("{} due today", v.due_today).into() } else { SharedString::new() });
     win.set_offline(v.offline);
-    let cols: Vec<TaskColumn> = COLUMNS.iter().zip(&v.columns).map(|((key, name), cards)| TaskColumn {
+    let cols: Vec<TaskColumn> = COLUMNS.iter().zip(&v.columns).enumerate().map(|(i, ((key, name), cards))| TaskColumn {
         key: (*key).into(),
         name: (*name).into(),
-        items: ModelRc::new(VecModel::from(cards.iter().map(|c| TaskRow { idx: c.idx as i32, title: c.title.as_str().into(), tag: c.tag.as_str().into(), due: c.due.as_str().into() }).collect::<Vec<_>>())),
+        items: keep(win.get_task_columns().row_data(i).map(|c| c.items).unwrap_or_default(), cards.iter().map(|c| TaskRow { idx: c.idx as i32, title: c.title.as_str().into(), tag: c.tag.as_str().into(), due: c.due.as_str().into() }).collect()),
     }).collect();
-    win.set_task_columns(ModelRc::new(VecModel::from(cols)));
+    win.set_task_columns(keep(win.get_task_columns(), cols));
     win.set_due_today(v.due_today as i32);
     win.set_doing_count(v.columns[1].len() as i32);
     win.set_done_count(v.columns[2].len() as i32);
@@ -264,14 +270,14 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
     }
     let w = &v.week;
     let ev = |e: &super::WeekEv| WeekEvent { id: e.id.as_str().into(), day: e.day as i32, top: e.top, len: e.len, col: e.col as i32, cols: e.cols as i32, title: e.title.as_str().into(), time: e.time.as_str().into(), kind: e.kind.into(), local: e.local };
-    win.set_week_days(ModelRc::new(VecModel::from(w.days.iter().map(|d| SharedString::from(d.as_str())).collect::<Vec<_>>())));
+    win.set_week_days(keep(win.get_week_days(), w.days.iter().map(|d| SharedString::from(d.as_str())).collect::<Vec<_>>()));
     win.set_week_today(w.today as i32);
     win.set_first_hour(w.first_h as i32);
     win.set_hours((w.last_h - w.first_h) as i32);
-    win.set_week_events(ModelRc::new(VecModel::from(w.events.iter().map(ev).collect::<Vec<_>>())));
-    win.set_all_day(ModelRc::new(VecModel::from(w.all_day.iter().map(ev).collect::<Vec<_>>())));
+    win.set_week_events(keep(win.get_week_events(), w.events.iter().map(ev).collect::<Vec<_>>()));
+    win.set_all_day(keep(win.get_all_day(), w.all_day.iter().map(ev).collect::<Vec<_>>()));
     win.set_now_line(w.now.unwrap_or(-1.0));
-    win.set_lengths(ModelRc::new(VecModel::from(LENGTHS.iter().map(|l| SharedString::from(l.0)).collect::<Vec<_>>())));
+    win.set_lengths(keep(win.get_lengths(), LENGTHS.iter().map(|l| SharedString::from(l.0)).collect::<Vec<_>>()));
     win.set_can_add(!v.offline);
     let m = &v.media;
     let mmss = |s: u32| format!("{}:{:02}", s / 60, s % 60);
@@ -283,17 +289,17 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
     win.set_m_len(mmss(m.len_s).into());
     win.set_m_progress(if m.len_s > 0 { m.pos_s as f32 / m.len_s as f32 } else { 0.0 });
     win.set_m_playing(m.playing);
-    win.set_sessions(ModelRc::new(VecModel::from(m.sessions.iter().map(|s| SessionChip { app: s.app.as_str().into(), title: s.title.as_str().into(), playing: s.playing, current: s.current }).collect::<Vec<_>>())));
+    win.set_sessions(keep(win.get_sessions(), m.sessions.iter().map(|s| SessionChip { app: s.app.as_str().into(), title: s.title.as_str().into(), playing: s.playing, current: s.current }).collect::<Vec<_>>()));
     win.set_volume(m.vol as i32);
-    win.set_outputs(ModelRc::new(VecModel::from(m.outputs.iter().map(|o| SharedString::from(o.as_str())).collect::<Vec<_>>())));
+    win.set_outputs(keep(win.get_outputs(), m.outputs.iter().map(|o| SharedString::from(o.as_str())).collect::<Vec<_>>()));
     win.set_output(m.output as i32);
     win.set_media_live(m.live);
     let pending = PENDING.with(|p| { let mut p = p.borrow_mut(); p.retain(|_, (_, t)| t.elapsed() < Duration::from_secs(45)); p.iter().map(|(k, (at, _))| (k.clone(), *at)).collect() });
-    let conns: Vec<Conn> = super::conn_rows(v, &pending).into_iter().map(|r| Conn {
+    let conns: Vec<Conn> = super::conn_rows(v, &pending).into_iter().enumerate().map(|(i, r)| Conn {
         id: r.id.into(), name: r.name.into(), plan: r.plan.into(), status: r.status.into(), note: r.note.into(), meta: r.meta.into(), busy: r.busy,
-        bars: ModelRc::new(VecModel::from(r.bars.into_iter().map(|(l, p, n)| ConnBar { label: l.into(), pct: p as i32, note: n.into() }).collect::<Vec<_>>())),
+        bars: keep(win.get_conns().row_data(i).map(|c| c.bars).unwrap_or_default(), r.bars.into_iter().map(|(l, p, n)| ConnBar { label: l.into(), pct: p as i32, note: n.into() }).collect()),
     }).collect();
-    win.set_conns(ModelRc::new(VecModel::from(conns)));
+    win.set_conns(keep(win.get_conns(), conns));
     let (big, note) = super::claude_card(v);
     win.set_claude_big(big.into());
     win.set_claude_note(note.into());
@@ -309,25 +315,25 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
     win.set_s_press(match crate::settings_local::long_press(&prefs) { None => 2, Some(ms) if ms >= 800 => 1, _ => 0 });
     win.set_s_edge(crate::settings_local::edge(&prefs).and_then(|e| crate::settings_local::EDGES.iter().position(|(x, _)| *x == e)).unwrap_or(0) as i32);
     win.set_s_game(i32::from(crate::settings_local::game(&prefs) == crate::notch::GameMode::Stats));
-    win.set_ai_agents(ModelRc::new(VecModel::from(v.agents.iter().map(|a| AgentForm { id: a.id.as_str().into(), name: a.name.as_str().into(), slug: a.slug.as_str().into(), good_at: a.good_at.as_str().into(),
+    win.set_ai_agents(keep(win.get_ai_agents(), v.agents.iter().map(|a| AgentForm { id: a.id.as_str().into(), name: a.name.as_str().into(), slug: a.slug.as_str().into(), good_at: a.good_at.as_str().into(),
         runtime: a.runtime.as_str().into(), provider: a.provider.as_str().into(), model: a.model.as_str().into(), auth: a.auth.as_str().into(),
-        instructions: a.instructions.as_str().into(), tools: a.tools.as_str().into(), mode: a.mode.as_str().into(), label: a.label.as_str().into(), note: a.note.as_str().into(), standin: a.standin }).collect::<Vec<_>>())));
+        instructions: a.instructions.as_str().into(), tools: a.tools.as_str().into(), mode: a.mode.as_str().into(), label: a.label.as_str().into(), note: a.note.as_str().into(), standin: a.standin }).collect::<Vec<_>>()));
     win.set_team_simple(v.team_simple);
-    win.set_skills(ModelRc::new(VecModel::from(v.skills.iter().map(|k| SkillUi { id: k.id.as_str().into(), name: k.name.as_str().into(), about: k.about.as_str().into(), from: k.from.as_str().into(), on: k.on, url: k.url.as_str().into() }).collect::<Vec<_>>())));
-    win.set_board(ModelRc::new(VecModel::from(super::board::COLUMNS.iter().zip(&v.board).map(|(name, cards)| BoardColumn { name: (*name).into(),
-        items: ModelRc::new(VecModel::from(cards.iter().map(|c| BoardCard { id: c.id.as_str().into(), chat: c.chat.as_str().into(), title: c.title.as_str().into(), who: c.who.as_str().into(), line: c.line.as_str().into(), dot: c.dot.into() }).collect::<Vec<_>>())) }).collect::<Vec<_>>())));
+    win.set_skills(keep(win.get_skills(), v.skills.iter().map(|k| SkillUi { id: k.id.as_str().into(), name: k.name.as_str().into(), about: k.about.as_str().into(), from: k.from.as_str().into(), on: k.on, url: k.url.as_str().into() }).collect::<Vec<_>>()));
+    win.set_board(keep(win.get_board(), super::board::COLUMNS.iter().zip(&v.board).enumerate().map(|(i, (name, cards))| BoardColumn { name: (*name).into(),
+        items: keep(win.get_board().row_data(i).map(|c| c.items).unwrap_or_default(), cards.iter().map(|c| BoardCard { id: c.id.as_str().into(), chat: c.chat.as_str().into(), title: c.title.as_str().into(), who: c.who.as_str().into(), line: c.line.as_str().into(), dot: c.dot.into() }).collect()) }).collect::<Vec<_>>()));
     let has = |p: &super::ProjectRow, c: &str| p.approve.iter().any(|x| x == c);
-    win.set_projects(ModelRc::new(VecModel::from(v.projects.iter().map(|p| ProjectForm { id: p.id.as_str().into(), name: p.name.as_str().into(), slug: p.slug.as_str().into(), folder: p.folder.as_str().into(),
+    win.set_projects(keep(win.get_projects(), v.projects.iter().map(|p| ProjectForm { id: p.id.as_str().into(), name: p.name.as_str().into(), slug: p.slug.as_str().into(), folder: p.folder.as_str().into(),
         mode: p.mode.as_str().into(), edit: has(p, "edit"), command: has(p, "command"), install: has(p, "install"), git: has(p, "git"), outside: has(p, "outside"), network: has(p, "network"),
-        brain: p.brain.as_str().into(), model: p.model.as_str().into() }).collect::<Vec<_>>())));
-    win.set_api_keys(ModelRc::new(VecModel::from(v.api_keys.iter().map(|k| ApiKeyUi { id: k.id.as_str().into(), name: k.name.as_str().into(), project: k.project.as_str().into(), created: k.created.as_str().into() }).collect::<Vec<_>>())));
+        brain: p.brain.as_str().into(), model: p.model.as_str().into() }).collect::<Vec<_>>()));
+    win.set_api_keys(keep(win.get_api_keys(), v.api_keys.iter().map(|k| ApiKeyUi { id: k.id.as_str().into(), name: k.name.as_str().into(), project: k.project.as_str().into(), created: k.created.as_str().into() }).collect::<Vec<_>>()));
     win.set_api_status(v.api_status.as_str().into());
     win.set_api_address(v.api_address.as_str().into());
-    win.set_project_names(ModelRc::new(VecModel::from(v.projects.iter().map(|p| slint::SharedString::from(p.name.as_str())).collect::<Vec<_>>())));
-    win.set_keys(ModelRc::new(VecModel::from(v.keys.iter().map(|k| KeyRowUi { id: k.id.into(), label: k.label.into(), set: k.set, status: k.status.into() }).collect::<Vec<_>>())));
-    win.set_approvals(ModelRc::new(VecModel::from(v.approvals.iter().map(|(id, w, c)| Approval { id: id.as_str().into(), who: w.as_str().into(), what: c.as_str().into() }).collect::<Vec<_>>())));
-    win.set_ai_sessions(ModelRc::new(VecModel::from(v.ai_sessions.iter().map(|(n, t, line, st)| Job { name: n.as_str().into(), who: t.as_str().into(), status: line.as_str().into(), dot: (match st.as_str() { "waiting" => "r", "quiet" => "w", "working" => "ok", _ => "" }).into() }).collect::<Vec<_>>())));
-    win.set_jobs(ModelRc::new(VecModel::from(v.jobs.iter().map(|(n, t, busy)| Job { name: n.as_str().into(), who: "".into(), status: t.as_str().into(), dot: (if t.contains("waiting") { "w" } else if *busy { "ok" } else { "" }).into() }).collect::<Vec<_>>())));
+    win.set_project_names(keep(win.get_project_names(), v.projects.iter().map(|p| slint::SharedString::from(p.name.as_str())).collect::<Vec<_>>()));
+    win.set_keys(keep(win.get_keys(), v.keys.iter().map(|k| KeyRowUi { id: k.id.into(), label: k.label.into(), set: k.set, status: k.status.into() }).collect::<Vec<_>>()));
+    win.set_approvals(keep(win.get_approvals(), v.approvals.iter().map(|(id, w, c)| Approval { id: id.as_str().into(), who: w.as_str().into(), what: c.as_str().into() }).collect::<Vec<_>>()));
+    win.set_ai_sessions(keep(win.get_ai_sessions(), v.ai_sessions.iter().map(|(n, t, line, st)| Job { name: n.as_str().into(), who: t.as_str().into(), status: line.as_str().into(), dot: (match st.as_str() { "waiting" => "r", "quiet" => "w", "working" => "ok", _ => "" }).into() }).collect::<Vec<_>>()));
+    win.set_jobs(keep(win.get_jobs(), v.jobs.iter().map(|(n, t, busy)| Job { name: n.as_str().into(), who: "".into(), status: t.as_str().into(), dot: (if t.contains("waiting") { "w" } else if *busy { "ok" } else { "" }).into() }).collect::<Vec<_>>()));
 }
 
 fn wire(win: &MenuWindow) {
@@ -546,12 +552,12 @@ fn apply_tiles(win: &MenuWindow, t: &crate::system::Tiles) {
     win.set_t_mic(st(t.mic_muted));
     win.set_t_awake(AWAKE.with(|a| a.get()));
     win.set_t_mode(t.mode.map_or(-1, |m| m as i32));
-    win.set_t_bt_devices(ModelRc::new(VecModel::from(t.bt_devices.iter().map(|d| BtDev {
+    win.set_t_bt_devices(keep(win.get_t_bt_devices(), t.bt_devices.iter().map(|d| BtDev {
         name: d.name.as_str().into(),
         connected: d.connected,
         note: if !d.connected { "Not connected".into() } else { d.battery.map_or("Connected".into(), |b| format!("{b}% battery")).into() },
-    }).collect::<Vec<_>>())));
-    win.set_t_displays(ModelRc::new(VecModel::from(t.displays.iter().map(|d| Disp { name: d.name.as_str().into(), pct: d.pct as i32 }).collect::<Vec<_>>())));
+    }).collect::<Vec<_>>()));
+    win.set_t_displays(keep(win.get_t_displays(), t.displays.iter().map(|d| Disp { name: d.name.as_str().into(), pct: d.pct as i32 }).collect::<Vec<_>>()));
 }
 
 /// Run a blocking change off the UI thread, then re-read the tiles; an error becomes the menu's toast.
@@ -628,5 +634,17 @@ fn icon(p: Page) -> String {
         Page::Brain => format!("{}{}{}M8.4 6.4l7.2 1.2M6.6 8.4l2.6 7.2M16.6 10l-4.8 6.4", c(6.0, 6.0, 2.5), c(18.0, 8.0, 2.5), c(10.0, 18.0, 2.5)),
         Page::Automations => format!("{}{}M9 7h3a2 2 0 0 1 2 2v6a2 2 0 0 0 2 2", r(2.0, 4.0, 7.0, 6.0, 1.5), r(15.0, 14.0, 7.0, 6.0, 1.5)),
         Page::Settings => format!("{}M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1", c(12.0, 12.0, 3.0)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_unchanged_list_stays_so_a_click_on_it_is_not_lost() {
+        let a: ModelRc<i32> = ModelRc::new(VecModel::from(vec![1, 2]));
+        assert!(keep(a.clone(), vec![1, 2]) == a);
+        for new in [vec![1, 3], vec![1], vec![]] { let b = keep(a.clone(), new.clone()); assert!(b != a && b.iter().collect::<Vec<_>>() == new); }
     }
 }

@@ -122,7 +122,7 @@ pub struct Island {
     /// `Signal::NoMedia` came.
     pub media_off: bool,
     battery_live: bool,
-    np: Option<NowPlaying>,
+    pub np: Option<NowPlaying>,
     /// Live media sessions for the menu's Media chips (empty = sample or none).
     pub sessions: Vec<MediaSession>,
     /// The drop zone under a dragged file.
