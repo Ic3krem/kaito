@@ -1,5 +1,6 @@
 //! The full menu window (Slint): which pages show, where it opens, when it closes. The window itself is in `ui`.
 pub mod ai;
+pub mod board;
 pub mod brain;
 #[cfg(target_os = "macos")]
 mod mac;
@@ -7,7 +8,7 @@ pub mod ui;
 #[cfg(windows)]
 mod win;
 
-pub use ai::{agent_form_fields, validate_agent, AgentRow, Field, KeyRow, ProjectRow};
+pub use ai::{agent_form_fields, validate_agent, AgentRow, Field, KeyRow, ProjectRow, SkillRow};
 
 use crate::calendar::{iso_ms, local_ms, ms_iso, next_card, wall_ms, CalEvent, NextCard};
 use crate::signals::MediaSession;
@@ -20,19 +21,17 @@ pub const H: f32 = 560.0;
 /// Gap between the island and the menu, and the menu and the work-area border.
 const GAP: f32 = 12.0;
 const MARGIN: f32 = 8.0;
-/// No input for this long closes the menu.
-pub const IDLE_MS: u64 = 60_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Page { Home, Media, Controls, Calendar, Tasks, Connections, Brain, Agents, Automations, Scheduler, Settings }
+pub enum Page { Home, Chat, Media, Controls, Calendar, Tasks, Connections, Brain, Agents, Automations, Scheduler, Settings }
 
 impl Page {
-    pub const ALL: [Page; 11] = [Page::Home, Page::Media, Page::Controls, Page::Calendar, Page::Tasks,
+    pub const ALL: [Page; 12] = [Page::Home, Page::Media, Page::Controls, Page::Calendar, Page::Tasks, Page::Chat,
         Page::Connections, Page::Brain, Page::Agents, Page::Automations, Page::Scheduler, Page::Settings];
 
     pub fn id(self) -> &'static str {
         match self {
-            Page::Home => "home", Page::Media => "media", Page::Controls => "controls", Page::Calendar => "calendar",
+            Page::Home => "home", Page::Chat => "chat", Page::Media => "media", Page::Controls => "controls", Page::Calendar => "calendar",
             Page::Tasks => "tasks", Page::Connections => "connections", Page::Brain => "brain", Page::Agents => "agents",
             Page::Automations => "automations", Page::Scheduler => "scheduler", Page::Settings => "settings",
         }
@@ -41,7 +40,7 @@ impl Page {
     pub fn from_id(id: &str) -> Option<Page> { Page::ALL.into_iter().find(|p| p.id() == id) }
 
     /// Pages that only exist while the AI layer is on.
-    pub fn ai(self) -> bool { matches!(self, Page::Connections | Page::Brain | Page::Agents | Page::Automations | Page::Scheduler) }
+    pub fn ai(self) -> bool { matches!(self, Page::Chat | Page::Connections | Page::Brain | Page::Agents | Page::Automations | Page::Scheduler) }
 
     /// Sample-only pages, hidden until they are built.
     pub fn preview(self) -> bool { matches!(self, Page::Automations | Page::Scheduler) || (matches!(self, Page::Agents | Page::Brain) && !crate::AGENTS_READY) }
@@ -74,8 +73,6 @@ pub fn menu_rect(island: RectF, work: RectF, edge: Edge) -> RectF {
         w, h,
     }
 }
-
-pub fn idle_expired(last_input: u64, now: u64) -> bool { now.saturating_sub(last_input) >= IDLE_MS }
 
 /// One kanban card; `idx` is its index in the island's task list.
 #[derive(Clone, Debug, PartialEq)]
@@ -113,6 +110,10 @@ pub struct View {
     pub api_keys: Vec<ai::ApiKeyRow>,
     pub api_status: String,
     pub api_address: String,
+    /// Kaito's suggested team (Simple), not the owner's own list; the starter skills; the agents' board.
+    pub team_simple: bool,
+    pub skills: Vec<SkillRow>,
+    pub board: [Vec<board::Card>; 5],
 }
 
 /// The Media page and the Sound card. `sessions` has one chip per app Windows lists.
@@ -306,7 +307,10 @@ impl View {
             live: isl.media_live,
             off: isl.media_off,
         };
+        let ai_sessions: Vec<_> = isl.ai_sessions.iter().flatten().map(|s| (s.name.clone(), s.tool.clone(), s.line(wall), s.state.clone())).collect();
         View {
+            board: board::columns(&isl.board, &ai_sessions),
+            team_simple: isl.team["mode"] == "simple", skills: ai::skill_rows(&isl.skills),
             camera: isl.camera.is_some(),
             ai: isl.ai(), offline: isl.live == Some(false), columns: task_columns(&s.tasks, &today), due_today: due_today(&s.tasks, &today),
             date: long_date(now_local),
@@ -315,7 +319,7 @@ impl View {
             media,
             approvals: s.apps.iter().map(|a| (a.id.clone().unwrap_or_default(), a.who.clone(), a.what())).collect(),
             jobs: s.agents.iter().map(|a| (a.n.clone(), a.t.clone(), a.busy)).collect(),
-            ai_sessions: isl.ai_sessions.iter().flatten().map(|s| (s.name.clone(), s.tool.clone(), s.line(wall), s.state.clone())).collect(),
+            ai_sessions,
             limits: isl.limits.clone(),
             now_ms: wall,
             pomo: s.pomo.run.then_some((s.pomo.focus, s.pomo.left)),
@@ -379,11 +383,12 @@ mod tests {
     #[test]
     fn nav_ai_on_shows_ai_pages() {
         let v = visible_pages(true);
-        assert_eq!(v.len(), 9, "automations and scheduler are not built yet");
-        assert_eq!(v[5], Page::Connections);
-        assert_eq!(v[6], Page::Brain);
-        assert_eq!(v[7], Page::Agents);
-        assert_eq!(v[8], Page::Settings);
+        assert_eq!(v.len(), 10, "automations and scheduler are not built yet");
+        assert_eq!(v[5], Page::Chat);
+        assert_eq!(v[6], Page::Connections);
+        assert_eq!(v[7], Page::Brain);
+        assert_eq!(v[8], Page::Agents);
+        assert_eq!(v[9], Page::Settings);
         assert_eq!(resolve(Page::Agents, true), Page::Agents);
         assert_eq!(resolve(Page::Scheduler, true), Page::Home);
         assert!(Page::ALL.iter().all(|p| Page::from_id(p.id()) == Some(*p)));
@@ -500,12 +505,6 @@ mod tests {
         assert_eq!(event_span(mon, 3, "9:30", 1), Ok((mon + 3 * DAY + 570 * 60_000, mon + 3 * DAY + 600 * 60_000, false)));
         assert_eq!(event_span(mon, 6, "", 6), Ok((mon + 6 * DAY, mon + 7 * DAY, true)));
         assert!(event_span(mon, 0, "later", 0).is_err());
-    }
-
-    #[test]
-    fn idle_60s_closes() {
-        assert!(!idle_expired(1_000, 60_999));
-        assert!(idle_expired(1_000, 61_000));
     }
 
     #[test]

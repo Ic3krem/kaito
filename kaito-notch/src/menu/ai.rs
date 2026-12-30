@@ -4,7 +4,17 @@ use serde_json::{json, Value};
 
 /// One agent (agents/store.mjs). `tools` is comma-separated for the form; `mode` "" = the project's mode.
 #[derive(Clone, Debug, PartialEq, Default)]
-pub struct AgentRow { pub id: String, pub name: String, pub slug: String, pub good_at: String, pub runtime: String, pub provider: String, pub model: String, pub auth: String, pub instructions: String, pub tools: String, pub mode: String }
+pub struct AgentRow { pub id: String, pub name: String, pub slug: String, pub good_at: String, pub runtime: String, pub provider: String, pub model: String, pub auth: String, pub instructions: String, pub tools: String, pub mode: String,
+    /// The suggested team only (agents/team.mjs): the model in words, why it was picked, and whether it stands in for another.
+    pub label: String, pub note: String, pub standin: bool }
+
+/// One starter skill (agents/skills.mjs). `url` = a link instead of a switch.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct SkillRow { pub id: String, pub name: String, pub about: String, pub from: String, pub on: bool, pub url: String }
+
+pub fn skill_rows(v: &Value) -> Vec<SkillRow> {
+    v.as_array().into_iter().flatten().map(|k| SkillRow { id: S(k, "id"), name: S(k, "name"), about: S(k, "about"), from: S(k, "from"), on: k["on"] == true, url: S(k, "url") }).collect()
+}
 
 /// One project. `brain` is a chat-window brain id (claude, codex, openai, gemini, openrouter, ollama).
 /// `slug` = its folder in the brain (projects\<slug>); an empty `folder` on save = work in the brain.
@@ -61,6 +71,7 @@ pub fn agent_form_fields(runtime: &str) -> &'static [Field] {
     match runtime {
         "claude" => &[Model, Auth, Instructions, Tools, Mode],
         "codex" => &[Model, Auth, Instructions, Mode],
+        "agy" => &[Model, Instructions], // Gemini by sign-in only looks
         _ => &[Provider, Model, Instructions],
     }
 }
@@ -83,7 +94,7 @@ const S: fn(&Value, &str) -> String = |v, k| v[k].as_str().unwrap_or_default().t
 pub fn agent_rows(v: &Value) -> Vec<AgentRow> {
     v.as_array().into_iter().flatten().map(|a| AgentRow {
         id: S(a, "id"), name: S(a, "name"), slug: S(a, "slug"), good_at: S(a, "goodAt"), runtime: S(a, "runtime"), provider: S(a, "provider"), model: S(a, "model"),
-        auth: S(a, "auth"), instructions: S(a, "instructions"), mode: S(a, "mode"),
+        auth: S(a, "auth"), instructions: S(a, "instructions"), mode: S(a, "mode"), label: S(a, "label"), note: S(a, "note"), standin: a["standin"] == true,
         tools: a["tools"].as_array().into_iter().flatten().filter_map(|t| t.as_str()).collect::<Vec<_>>().join(", "),
     }).collect()
 }
@@ -108,7 +119,8 @@ pub fn agent_json(a: &AgentRow) -> Value {
         "tools": a.tools.split(',').map(str::trim).filter(|t| !t.is_empty()).collect::<Vec<_>>() });
     if !a.id.is_empty() { j["id"] = json!(a.id); }
     if a.runtime == "http" { j["provider"] = json!(a.provider); j["auth"] = json!("key"); } else if !a.auth.is_empty() { j["auth"] = json!(a.auth); }
-    if !a.mode.is_empty() && a.runtime != "http" { j["mode"] = json!(a.mode); }
+    if a.runtime == "agy" { j["mode"] = json!("readonly"); j["auth"] = json!("signin"); }
+    else if !a.mode.is_empty() && a.runtime != "http" { j["mode"] = json!(a.mode); }
     j
 }
 

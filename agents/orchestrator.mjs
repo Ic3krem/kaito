@@ -3,12 +3,14 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { execFile } from 'node:child_process';
+import path from 'node:path';
 import { RpcError, LEADS, CAP, cut } from './store.mjs';
 import { RULES } from './rules.mjs';
 import { TESTS } from './sessions.mjs';
 
 const RANK = { autonomous: 0, approvals: 1, readonly: 2 };
 const HISTORY = 200e3; // characters of earlier chat a brain gets; older messages drop out so a long chat still fits the model
+const EDITS = ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'];
 const MAX_FILES = 500; // changed files listed per step
 const BACK_TO_BRAIN = 8 * 1024; // agent output the brain sees; the step card keeps up to CAP
 const newId = () => crypto.randomBytes(6).toString('hex');
@@ -16,7 +18,7 @@ const newId = () => crypto.randomBytes(6).toString('hex');
 /** The stricter of the project's mode and the agent's own (an agent can tighten, never loosen). */
 export const stricter = (projectMode, agentMode) => (RANK[agentMode] ?? -1) > RANK[projectMode] ? agentMode : projectMode;
 
-// ponytail: lists every dirty file in the repo, including ones changed before the step; diff against a pre-step snapshot if that misleads.
+// Lists every dirty file in the repo: delegate() compares before and after. ponytail: a file a command changed again is missed.
 const gitFiles = cwd => new Promise(ok => execFile('git', ['status', '--porcelain'], { cwd, windowsHide: true, timeout: 10e3 },
   (err, out) => ok(err ? [] : out.split('\n').filter(Boolean).map(l => l.slice(3).replace(/^"|"$/g, '')))));
 
@@ -76,8 +78,9 @@ export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw
     async function delegate(agent, task) {
       const stepId = newId();
       let step = { chatId, runId, stepId, agent: agent.name, model: agent.label || agent.model || agent.runtime };
-      board?.add({ id: stepId, chatId, projectId: project.id, project: project.name, agent: agent.name, model: step.model, title: task, state: 'working' });
+      board?.add({ id: stepId, chatId, projectId: project.id, project: project.name, agent: agent.name, model: step.model, title: task, state: 'working', look: stricter(project.mode, agent.mode) === 'readonly' });
       let asking = 0, acted = false;
+      const wrote = new Set(); // files its edit tools touched: also right in a folder without git
       const askUser = async req => {
         asking++; board?.update(stepId, { state: 'needs', note: `Wants to ${req.cls === 'command' ? 'run' : req.cls}: ${String(req.detail).slice(0, 120)}` });
         try { return await approvals.ask({ chatId, agent: agent.name, ...req }); }
@@ -93,11 +96,17 @@ export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw
           approve: project.approve, agentTools: agent.tools, resumeId: a === agent ? resume[agent.id] ?? null : null, signal: ac.signal,
           ask: req => auto ? (refused.push(req.detail), Promise.resolve(false)) : askUser(req),
           onEvent: e => {
-            if (e.kind === 'tool') { acted = true; if (TESTS.test(String(e.args?.command ?? ''))) board?.update(stepId, { tests: true }); }
+            if (e.kind === 'tool') {
+              acted = true;
+              const f = EDITS.includes(e.name) && (e.args?.file_path ?? e.args?.notebook_path);
+              if (f) wrote.add(path.relative(project.folder, path.resolve(project.folder, f)).replaceAll('\\', '/'));
+              if (TESTS.test(String(e.args?.command ?? ''))) board?.update(stepId, { tests: true }); }
             if (e.kind === 'delta') { out = cut(out + e.text); emit('chat.step', { ...step, status: 'running', delta: e.text }, { log: false }); }
             else if (e.kind === 'tool') emit('chat.step', { ...step, status: 'running', tool: e.name }, { log: false });
           },
         });
+        const before = new Set(await files(project.folder));
+        if (ac.signal.aborted) throw new RpcError('cancelled');
         let r, standin = '';
         try { r = await runAs(agent); }
         catch (e) {
@@ -111,7 +120,7 @@ export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw
           r = { ...await runAs(agent.fallback), resumeId: null }; // its session belongs to another maker
         }
         if (r.resumeId) { resume[agent.id] = r.resumeId; store.chats.append(chatId, { kind: 'resume', agentId: agent.id, resumeId: r.resumeId }); }
-        const changed = (r.files ?? await files(project.folder)).slice(0, MAX_FILES);
+        const changed = (r.files ?? [...new Set([...(await files(project.folder)).filter(f => !before.has(f)), ...wrote])]).slice(0, MAX_FILES);
         const note = refused.length ? `\n\nKaito refused: ${refused.join('; ').slice(0, 2000)}. ${agent.name} asks first, and an API run has nobody to ask.` : '';
         const result = cut((r.text || out) + note + (standin ? `\n\n(${standin}.)` : ''));
         board?.update(stepId, { state: 'done', files: changed.length, note: standin });
@@ -213,6 +222,7 @@ export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw
       }
       approvals.denyChat(chatId);
     },
+    brainOf,
     setBrain(chatId, b) {
       if (!b || !LEADS.includes(b.runtime)) throw new RpcError('bad_request', 'brain runtime');
       if (!store.chats.meta(chatId)) throw new RpcError('not_found');

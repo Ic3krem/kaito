@@ -75,13 +75,13 @@ test('skills: four on from the start, switchable, links have no switch', () => {
   assert.throws(() => s.set('rea', true), e => e.code === 'bad_request');
 });
 
-async function run(runtimeFor, act, { mode = 'approvals' } = {}) {
+async function run(runtimeFor, act, { mode = 'approvals', files = async () => [] } = {}) {
   const mind = openBrain(tmp()); mind.init();
   const store = openStore(tmp(), mind), emit = () => {}, approvals = createApprovals(emit);
   const project = store.projects.save({ name: 'p', folder: tmp(), mode, approve: ['command'] });
   const board = openBoard(path.join(tmp(), 'b.json')), seen = [];
   const team = { list: () => suggest(ALL), main: () => suggest(ALL)[0] };
-  const orch = createOrchestrator({ store, approvals, emit, brain: mind, team, board, skills: openSkills(path.join(tmp(), 's.json')), files: async () => ['x'],
+  const orch = createOrchestrator({ store, approvals, emit, brain: mind, team, board, skills: openSkills(path.join(tmp(), 's.json')), files,
     runtimeFor: spec => ({ async run(o) { seen.push({ spec, o }); return o.tools?.length ? { text: await act(o, { board, approvals }), resumeId: null } : runtimeFor(spec, o); } }) });
   await orch.send(store.chats.create(project.id), 'go');
   while (orch.running().length) await new Promise(r => setTimeout(r, 5));
@@ -139,4 +139,11 @@ test('agy: look only, answer, and a refused command is a failure, not an empty s
   await assert.rejects(go(agy([{ event: 'result', result: { status: 'SUCCESS', response: '', denied_actions: [{ display_name: 'Bash' }] } }])), /may not use: Bash/);
   await assert.rejects(go(agy([{ event: 'result', result: { status: 'ERROR', error: 'not authenticated' } }])), e => e.code === 'needs_signin');
   await assert.rejects(go(agy([])), /no answer/);
+});
+
+test('files changed: only what this step changed, also without git', async () => {
+  let look = 0;
+  const { board } = await run(async (spec, o) => { o.onEvent({ kind: 'tool', name: 'Write', args: { file_path: 'src/new.js' } }); return { text: 'ok', resumeId: null }; }, o => hand(o, 'main', 'build'),
+    { files: async () => look++ ? ['old.js', 'made-by-command.js'] : ['old.js'] });
+  assert.equal(board.list()[0].files, 2);
 });

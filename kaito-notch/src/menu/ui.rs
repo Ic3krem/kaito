@@ -1,6 +1,6 @@
-//! The Slint menu window: built on open, dropped on close (memory goes back to the notch-only baseline).
-//! Closes on Esc, ✕, a press outside (a mouse hook while open, or another window taking the foreground) and 60 s without input.
-use super::{event_span, idle_expired, resolve, visible_pages, Page, View, COLUMNS, LENGTHS};
+//! Kaito's window (Slint): an ordinary window, built on open, dropped on close (memory goes back to the notch-only baseline).
+//! The Chat page is a web view (crate::chat) laid over the part right of the sidebar, made when that page first shows.
+use super::{event_span, resolve, visible_pages, Page, View, COLUMNS, LENGTHS};
 use crate::notch::RectF;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::{cell::RefCell, rc::Rc, time::{Duration, Instant}};
@@ -16,10 +16,6 @@ const POLL: Duration = Duration::from_millis(250);
 struct Open { stale: bool, filled: Instant,
     win: MenuWindow,
     _poll: slint::Timer,
-    front: sys::Front,
-    last_input: Instant,
-    cursor: (i32, i32),
-    seen_front: bool,
     stats: crate::system::Sampler,
     stats_at: Option<Instant>,
     tiles_at: Option<Instant>,
@@ -29,8 +25,10 @@ thread_local! {
     static OPEN: RefCell<Option<Open>> = const { RefCell::new(None) };
     static PAGE: std::cell::Cell<Page> = const { std::cell::Cell::new(Page::Home) };
     static VIEW: RefCell<Option<View>> = const { RefCell::new(None) };
-    /// The folder picker is up: it takes the foreground, which must not close the menu under it.
-    static PICKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// What the chat page is opened for: (text to send, chat to show).
+    static ASK: RefCell<Option<(String, Option<String>)>> = const { RefCell::new(None) };
+    /// Where the window was (px position, px size), for the next time it opens.
+    static LAST: std::cell::Cell<Option<(slint::PhysicalPosition, slint::PhysicalSize)>> = const { std::cell::Cell::new(None) };
 }
 
 /// Hooks into the host, so this module does not depend on it (set once by `host::run`).
@@ -42,15 +40,12 @@ pub struct Hooks {
     pub media: Box<dyn Fn(crate::ui::island::Hit)>,
     pub set_volume: Box<dyn Fn(u8)>,
     pub set_output: Box<dyn Fn(usize)>,
-    /// Open the chat window, sending this text when it is not empty.
-    pub chat: Box<dyn Fn(String)>,
     /// Approve (true) or deny the first waiting request.
     pub decide: Box<dyn Fn(&str, bool)>,
     /// Read one AI source again (Some(id)) or all that are stale (None).
     pub refresh_limits: Box<dyn Fn(Option<String>)>,
     pub add_task: Box<dyn Fn(String)>,
     pub move_task: Box<dyn Fn(usize, String)>,
-    pub closed: Box<dyn Fn()>,
     /// A request to kaito-core / kaito-agents (agents, projects and keys saves, removals and lists).
     pub core: Box<dyn Fn(&str, serde_json::Value)>,
     /// Settings page: (key, value) -> applied and saved, or text for the toast. Keys: startup, quit, ics, github, longPress, edge, game.
@@ -70,25 +65,69 @@ pub fn is_open() -> bool { OPEN.with(|o| o.borrow().is_some()) }
 /// Opens (or raises) the menu at `rect` (DIP on the monitor whose top-left is `origin` px, at `scale`).
 pub fn open(rect: RectF, origin: (i32, i32), scale: f32, view: &View) {
     VIEW.with(|v| *v.borrow_mut() = Some(view.clone()));
-    if is_open() { refresh(view); return; }
+    if is_open() {
+        refresh(view);
+        OPEN.with(|o| if let Some(m) = o.borrow().as_ref() { m.win.window().set_minimized(false); sys::front(&m.win); });
+        show_chat();
+        return;
+    }
     let t0 = Instant::now();
     let Ok(win) = MenuWindow::new() else { eprintln!("menu: window failed"); return };
     win.set_version(env!("CARGO_PKG_VERSION").into());
     win.set_offline_text(crate::core_client::OFFLINE_TEXT.into());
-    win.window().set_position(slint::PhysicalPosition::new(origin.0 + (rect.x * scale) as i32, origin.1 + (rect.y * scale) as i32));
-    win.window().set_size(slint::LogicalSize::new(rect.w, rect.h));
+    match LAST.with(|l| l.get()) {
+        Some((p, s)) => { win.window().set_position(p); win.window().set_size(s); }
+        None => {
+            win.window().set_position(slint::PhysicalPosition::new(origin.0 + (rect.x * scale) as i32, origin.1 + (rect.y * scale) as i32));
+            win.window().set_size(slint::LogicalSize::new(rect.w, rect.h));
+        }
+    }
+    win.window().on_close_requested(|| { close_soon(); slint::CloseRequestResponse::KeepWindowShown });
     wire(&win);
     fill(&win, view, PAGE.with(|p| p.get()));
     TILES.with(|t| if let Some(t) = t.borrow().as_ref() { apply_tiles(&win, t); });
     if win.show().is_err() { eprintln!("menu: show failed"); return; }
     // ponytail: the skia-software renderer has no rendering notifier; the first loop pass after show (which paints) stands in
     slint::Timer::single_shot(Duration::ZERO, move || eprintln!("menu: first loop pass {} ms", t0.elapsed().as_millis()));
-    let front = sys::Front::new(&win);
+    sys::front(&win);
     let poll = slint::Timer::default();
     poll.start(slint::TimerMode::Repeated, POLL, check);
-    OPEN.with(|o| *o.borrow_mut() = Some(Open { stale: false, filled: Instant::now(), win, _poll: poll, front, last_input: Instant::now(), cursor: crate::host::cursor(), seen_front: false, stats: Default::default(), stats_at: None, tiles_at: None }));
+    OPEN.with(|o| *o.borrow_mut() = Some(Open { stale: false, filled: Instant::now(), win, _poll: poll, stats: Default::default(), stats_at: None, tiles_at: None }));
     eprintln!("menu: shown in {} ms", t0.elapsed().as_millis());
+    // a moment later: the web view needs the shown window's size
+    slint::Timer::single_shot(Duration::ZERO, show_chat);
 }
+
+/// The next `open` shows the chat page, sends `ask` when it is not empty, and shows `chat` when given.
+pub fn ask_chat(ask: String, chat: Option<String>) {
+    ASK.with(|a| *a.borrow_mut() = Some((ask, chat)));
+    set_page("chat");
+}
+
+/// On the chat page: the web view over the window's right part (made the first time). Elsewhere: hidden, so a half-written
+/// message is still there on return. It goes with the window.
+fn show_chat() {
+    OPEN.with(|o| {
+        let o = o.borrow();
+        let Some(m) = o.as_ref() else { return };
+        if PAGE.with(|p| p.get()) != Page::Chat { crate::chat::hide(); return; }
+        let (ask, chat) = ASK.with(|a| a.borrow_mut().take()).unwrap_or_default();
+        let r = match crate::core_client::read_core_json(&crate::core_client::default_core_json()) {
+            Some(core) => crate::chat::open(m.win.window(), chat_area(&m.win), &core, &ask, chat.as_deref()),
+            None => Err("Kaito core is not running.".into()),
+        };
+        m.win.set_chat_note(match r { Ok(()) => "Opening the chat…".into(), Err(e) => format!("The chat could not open. {e}").into() });
+    });
+}
+
+/// Right of the 184 px sidebar, in the window's own px.
+fn chat_area(win: &MenuWindow) -> crate::chat::Area {
+    let (s, side) = (win.window().size(), (184.0 * win.window().scale_factor()).round() as i32);
+    crate::chat::Area { x: side, y: 0, w: (s.width as i32 - side).max(1), h: (s.height as i32).max(1) }
+}
+
+/// The web view could not start: say why on its page.
+pub fn chat_failed(why: &str) { OPEN.with(|o| if let Some(m) = o.borrow().as_ref() { m.win.set_chat_note(why.into()); }); }
 
 /// The page the menu opens on next (or shows now, if open), by id.
 pub fn set_page(id: &str) {
@@ -99,11 +138,12 @@ pub fn set_page(id: &str) {
 
 /// Hide now, drop on the next loop turn (a callback of the window may still be running).
 pub fn close() {
-    let Some(mut m) = OPEN.with(|o| o.borrow_mut().take()) else { return };
-    m.front.release();
+    let Some(m) = OPEN.with(|o| o.borrow_mut().take()) else { return };
+    LAST.with(|l| l.set(Some((m.win.window().position(), m.win.window().size()))));
+    crate::chat::close();
     let _ = m.win.hide();
+    sys::closed();
     slint::Timer::single_shot(Duration::ZERO, move || drop(m));
-    if let Some(h) = hooks() { (h.closed)(); }
 }
 
 /// New island state for an open menu.
@@ -117,6 +157,7 @@ impl Open {
     fn fill(&mut self, view: &View) {
         (self.stale, self.filled) = (false, Instant::now());
         fill(&self.win, view, PAGE.with(|p| p.get()));
+        if PAGE.with(|p| p.get()) != Page::Chat { crate::chat::hide(); } // AI went off: the page is gone
     }
 }
 
@@ -270,7 +311,11 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
     win.set_s_game(i32::from(crate::settings_local::game(&prefs) == crate::notch::GameMode::Stats));
     win.set_ai_agents(ModelRc::new(VecModel::from(v.agents.iter().map(|a| AgentForm { id: a.id.as_str().into(), name: a.name.as_str().into(), slug: a.slug.as_str().into(), good_at: a.good_at.as_str().into(),
         runtime: a.runtime.as_str().into(), provider: a.provider.as_str().into(), model: a.model.as_str().into(), auth: a.auth.as_str().into(),
-        instructions: a.instructions.as_str().into(), tools: a.tools.as_str().into(), mode: a.mode.as_str().into() }).collect::<Vec<_>>())));
+        instructions: a.instructions.as_str().into(), tools: a.tools.as_str().into(), mode: a.mode.as_str().into(), label: a.label.as_str().into(), note: a.note.as_str().into(), standin: a.standin }).collect::<Vec<_>>())));
+    win.set_team_simple(v.team_simple);
+    win.set_skills(ModelRc::new(VecModel::from(v.skills.iter().map(|k| SkillUi { id: k.id.as_str().into(), name: k.name.as_str().into(), about: k.about.as_str().into(), from: k.from.as_str().into(), on: k.on, url: k.url.as_str().into() }).collect::<Vec<_>>())));
+    win.set_board(ModelRc::new(VecModel::from(super::board::COLUMNS.iter().zip(&v.board).map(|(name, cards)| BoardColumn { name: (*name).into(),
+        items: ModelRc::new(VecModel::from(cards.iter().map(|c| BoardCard { id: c.id.as_str().into(), chat: c.chat.as_str().into(), title: c.title.as_str().into(), who: c.who.as_str().into(), line: c.line.as_str().into(), dot: c.dot.into() }).collect::<Vec<_>>())) }).collect::<Vec<_>>())));
     let has = |p: &super::ProjectRow, c: &str| p.approve.iter().any(|x| x == c);
     win.set_projects(ModelRc::new(VecModel::from(v.projects.iter().map(|p| ProjectForm { id: p.id.as_str().into(), name: p.name.as_str().into(), slug: p.slug.as_str().into(), folder: p.folder.as_str().into(),
         mode: p.mode.as_str().into(), edit: has(p, "edit"), command: has(p, "command"), install: has(p, "install"), git: has(p, "git"), outside: has(p, "outside"), network: has(p, "network"),
@@ -291,16 +336,17 @@ fn wire(win: &MenuWindow) {
     win.on_go(move |id| {
         let Some(p) = Page::from_id(&id) else { return };
         PAGE.with(|c| c.set(p));
-        touched();
         if p == Page::Connections { if let Some(h) = hooks() { (h.refresh_limits)(None); } }
         if let (Some(w), Some(v)) = (weak.upgrade(), VIEW.with(|v| v.borrow().clone())) {
             fill(&w, &v, p);
             if p == Page::Brain { load_brain(&w, &super::brain::root()); }
         }
+        show_chat();
     });
     let weak = win.as_weak();
+    win.on_resized(move || if let Some(w) = weak.upgrade() { crate::chat::place(chat_area(&w)); });
+    let weak = win.as_weak();
     win.on_brain_select(move |i| {
-        touched();
         let Some(w) = weak.upgrade() else { return };
         let pick = brain_pick(&w, i);
         BRAIN.with(|b| if let Some(b) = b.borrow_mut().as_mut() { b.sel = pick; });
@@ -308,7 +354,6 @@ fn wire(win: &MenuWindow) {
     });
     let weak = win.as_weak();
     win.on_brain_search(move |q| {
-        touched();
         BRAIN.with(|b| if let Some(b) = b.borrow_mut().as_mut() { b.hits = super::brain::search(&b.root, &b.graph, &q); });
         if let Some(w) = weak.upgrade() { show_brain(&w); }
     });
@@ -316,7 +361,6 @@ fn wire(win: &MenuWindow) {
     win.on_brain_files_toggled(move || { if let Some(w) = weak.upgrade() { show_brain(&w); } });
     let weak = win.as_weak();
     win.on_brain_edit(move || {
-        touched();
         let target = BRAIN.with(|b| b.borrow().as_ref().and_then(|b| b.sel.map(|s| {
             let n = &b.graph.notes[s];
             if n.kind == super::brain::Kind::Project { b.root.join(&n.path).join("spec.md") } else { b.root.join(&n.path) }
@@ -325,7 +369,6 @@ fn wire(win: &MenuWindow) {
     });
     let weak = win.as_weak();
     win.on_brain_new(move || {
-        touched();
         let Some(w) = weak.upgrade() else { return };
         let root = super::brain::root();
         match super::brain::new_note(&root) {
@@ -335,26 +378,23 @@ fn wire(win: &MenuWindow) {
     });
     let weak = win.as_weak();
     win.on_brain_obsidian(move || {
-        touched();
         let root = super::brain::root();
         // no Obsidian: the folder in Explorer instead
         let r = super::brain::open_in_obsidian(&root).or_else(|_| super::brain::open(&root));
         if let (Err(e), Some(w)) = (r, weak.upgrade()) { w.set_toast(e.into()); }
     });
     win.on_close_menu(close_soon);
-    win.on_touched(touched);
-    let send = |kind: &str, data: serde_json::Value| { touched(); if let Some(h) = hooks() { (h.core)(kind, data); } };
+    let send = |kind: &str, data: serde_json::Value| { if let Some(h) = hooks() { (h.core)(kind, data); } };
     win.on_browse(|cur| pick_folder(&cur).into());
     let weak = win.as_weak();
     win.on_open_brain(move |slug, what| {
-        touched();
         let r = super::brain::project_target(&super::brain::root(), &slug, &what).ok_or_else(|| "Kaito could not find that note.".to_string()).and_then(|t| super::brain::open(&t));
         if let (Err(e), Some(w)) = (r, weak.upgrade()) { w.set_toast(e.into()); }
     });
     let weak = win.as_weak();
     win.on_save_agent(move |f| {
         let a = super::AgentRow { id: f.id.into(), name: f.name.into(), slug: f.slug.into(), good_at: f.good_at.into(), runtime: f.runtime.into(), provider: f.provider.into(),
-            model: f.model.into(), auth: f.auth.into(), instructions: f.instructions.into(), tools: f.tools.into(), mode: f.mode.into() };
+            model: f.model.into(), auth: f.auth.into(), instructions: f.instructions.into(), tools: f.tools.into(), mode: f.mode.into(), ..Default::default() };
         let all = VIEW.with(|v| v.borrow().as_ref().map(|v| v.agents.clone()).unwrap_or_default());
         if let Err(e) = super::validate_agent(&a, &all) { if let Some(w) = weak.upgrade() { w.set_agent_error(e.into()); } return false; }
         send("agents.save", super::ai::agent_json(&a));
@@ -386,11 +426,10 @@ fn wire(win: &MenuWindow) {
     // the key goes straight to kaito-core (Credential Manager); nothing here keeps it
     win.on_save_key(move |p, v| send("keys.set", serde_json::json!({"provider": p.as_str(), "value": v.trim()})));
     win.on_remove_key(move |p| send("keys.remove", serde_json::json!({"provider": p.as_str()})));
-    win.on_set_ai(|on| { touched(); if let Some(h) = hooks() { (h.set_ai)(on); } });
-    win.on_add_task(|s| { touched(); if let Some(h) = hooks() { (h.add_task)(s.to_string()); } });
+    win.on_set_ai(|on| { if let Some(h) = hooks() { (h.set_ai)(on); } });
+    win.on_add_task(|s| { if let Some(h) = hooks() { (h.add_task)(s.to_string()); } });
     let weak = win.as_weak();
     win.on_add_event(move |title, day, time, length, join| {
-        touched();
         let (Some(w), Some(v)) = (weak.upgrade(), VIEW.with(|v| v.borrow().clone())) else { return false };
         let r = event_span(v.week.monday, day.max(0) as usize, &time, length.max(0) as usize).map_err(str::to_string).and_then(|(s, e, all)| {
             let h = hooks().ok_or_else(|| "Not ready".to_string())?;
@@ -399,18 +438,16 @@ fn wire(win: &MenuWindow) {
         w.set_cal_error(r.as_ref().err().map(|e| e.as_str()).unwrap_or("").into());
         r.is_ok()
     });
-    win.on_remove_event(|id| { touched(); if let Some(h) = hooks() { (h.remove_event)(id.to_string()); } });
+    win.on_remove_event(|id| { if let Some(h) = hooks() { (h.remove_event)(id.to_string()); } });
     win.on_media(|c| {
-        touched();
         use crate::ui::island::Hit;
         let hit = match c.as_str() { "prev" => Hit::MPrev, "next" => Hit::MNext, _ => Hit::MPlay };
         if let Some(h) = hooks() { (h.media)(hit); }
     });
-    win.on_set_volume(|v| { touched(); if let Some(h) = hooks() { (h.set_volume)(v.clamp(0, 100) as u8); } });
-    win.on_set_output(|i| { touched(); if let Some(h) = hooks() { (h.set_output)(i.max(0) as usize); } });
+    win.on_set_volume(|v| { if let Some(h) = hooks() { (h.set_volume)(v.clamp(0, 100) as u8); } });
+    win.on_set_output(|i| { if let Some(h) = hooks() { (h.set_output)(i.max(0) as usize); } });
     let weak = win.as_weak();
     win.on_refresh_limits(move |id| {
-        touched();
         let at = VIEW.with(|v| v.borrow().as_ref().and_then(|v| v.limits.iter().find(|l| l.id == id.as_str()).map(|l| l.at))).unwrap_or(0);
         PENDING.with(|p| p.borrow_mut().insert(id.to_string(), (at, Instant::now())));
         if let Some(h) = hooks() { (h.refresh_limits)(Some(id.to_string())); }
@@ -418,13 +455,11 @@ fn wire(win: &MenuWindow) {
     });
     let weak = win.as_weak();
     win.on_power(move |id| {
-        touched();
         let Some(a) = crate::system::Action::from_id(&id) else { return };
         if let Err(e) = crate::system::power::run(a) { if let Some(w) = weak.upgrade() { w.set_toast(e.into()); } }
         else if a != crate::system::Action::Lock { close_soon(); }
     });
     win.on_tile(|id, on| {
-        touched();
         use crate::system::tiles;
         use crate::system::Radio;
         match id.as_str() {
@@ -441,11 +476,10 @@ fn wire(win: &MenuWindow) {
             _ => {}
         }
     });
-    win.on_set_mode(|i| { touched(); change(move || crate::system::tiles::set_power_mode(i.max(0) as usize)); });
-    win.on_set_brightness(|i, p| { touched(); change(move || crate::system::tiles::set_brightness(i.max(0) as usize, p.clamp(0, 100) as u8)); });
+    win.on_set_mode(|i| { change(move || crate::system::tiles::set_power_mode(i.max(0) as usize)); });
+    win.on_set_brightness(|i, p| { change(move || crate::system::tiles::set_brightness(i.max(0) as usize, p.clamp(0, 100) as u8)); });
     let weak = win.as_weak();
     win.on_setting(move |key, val| {
-        touched();
         let v = match key.as_str() {
             "startup" | "cameraEyes" | "sounds" => serde_json::json!(val == "on"),
             "longPress" => serde_json::json!(match val.as_str() { "0" => 500, "1" => 800, _ => 0 }),
@@ -467,16 +501,21 @@ fn wire(win: &MenuWindow) {
     });
     let weak = win.as_weak();
     win.on_tool(move |id| {
-        touched();
         let Some(h) = hooks() else { return };
         match (h.tool)(&id) {
             Err(e) => if let Some(w) = weak.upgrade() { w.set_toast(e.into()); },
             Ok(()) => close_soon(), // out of the way of the snip, the recorder, the pixel or Settings
         }
     });
-    win.on_chat(|t| { touched(); if let Some(h) = hooks() { (h.chat)(t.to_string()); } });
-    win.on_decide(|id, ok| { touched(); if let Some(h) = hooks() { (h.decide)(&id, ok); } });
-    win.on_move_task(|i, c| { touched(); if let Some(h) = hooks() { (h.move_task)(i.max(0) as usize, c.to_string()); } });
+    win.on_chat(|t| { ask_chat(t.to_string(), None); show_chat(); });
+    win.on_open_chat(|c| { ask_chat(String::new(), Some(c.to_string())); show_chat(); });
+    win.on_check_card(move |id, on| send("agents.board.check", serde_json::json!({"id": id.as_str(), "on": on})));
+    win.on_clear_board(move || send("agents.board.clear", serde_json::json!({})));
+    win.on_set_team(move |mode| send("agents.setTeam", serde_json::json!({"mode": mode.as_str()})));
+    win.on_set_skill(move |id, on| send("agents.skills", serde_json::json!({"id": id.as_str(), "on": on})));
+    win.on_open_link(|u| if u.starts_with("https://") { crate::system::shell(u.as_ref()); });
+    win.on_decide(|id, ok| { if let Some(h) = hooks() { (h.decide)(&id, ok); } });
+    win.on_move_task(|i, c| { if let Some(h) = hooks() { (h.move_task)(i.max(0) as usize, c.to_string()); } });
 }
 
 // ---------- quick tiles: WinRT/WMI/DDC calls block, so they run on a worker and land back on the UI loop ----------
@@ -531,25 +570,19 @@ pub fn toast(text: &str) { OPEN.with(|o| if let Some(m) = o.borrow().as_ref() { 
 
 /// The system's folder picker over the menu; the current text when cancelled.
 fn pick_folder(current: &str) -> String {
-    PICKING.with(|p| p.set(true));
-    let pick = OPEN.with(|o| o.borrow().as_ref().map(|m| m.front.picker()));
+    // it blocks: run it after letting go of OPEN
+    let pick = OPEN.with(|o| o.borrow().as_ref().map(|m| sys::picker(&m.win)));
     let picked = pick.and_then(|p| p());
-    PICKING.with(|p| p.set(false));
-    touched();
     picked.unwrap_or_else(|| current.to_string())
 }
 
 pub(super) fn close_soon() { slint::Timer::single_shot(Duration::ZERO, close); }
 
-fn touched() { OPEN.with(|o| if let Some(m) = o.borrow_mut().as_mut() { m.last_input = Instant::now(); }); }
-
-/// Every 250 ms while open: input keeps it alive; another window in front (a press outside, Alt+Tab) closes it.
+/// Every 250 ms while open: live numbers on the Controls page, and new content that was held back.
 fn check() {
-    let close_now = OPEN.with(|o| {
+    OPEN.with(|o| {
         let mut o = o.borrow_mut();
-        let Some(m) = o.as_mut() else { return false };
-        let c = crate::host::cursor();
-        if c != m.cursor { m.cursor = c; m.last_input = Instant::now(); }
+        let Some(m) = o.as_mut() else { return };
         // live system stats, once a second, only while the Controls page shows them
         if PAGE.with(|p| p.get()) == Page::Controls && m.stats_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
             m.stats_at = Some(Instant::now());
@@ -567,19 +600,12 @@ fn check() {
         if m.stale && m.filled.elapsed() >= Duration::from_secs(1) {
             if let Some(v) = VIEW.with(|v| v.borrow().clone()) { m.fill(&v); }
         }
-        if let Some(front) = m.front.has() {
-            if front { m.seen_front = true; }
-            // ponytail: if the system never gives us the foreground (focus-stealing rules), only Esc/✕/idle close it.
-            if m.seen_front && !front && !PICKING.with(|p| p.get()) { return true; }
-        }
-        idle_expired(0, m.last_input.elapsed().as_millis() as u64)
     });
-    if close_now { close(); }
 }
 
 fn title(p: Page) -> &'static str {
     match p {
-        Page::Home => "Home", Page::Media => "Media", Page::Controls => "Controls", Page::Calendar => "Calendar",
+        Page::Home => "Home", Page::Chat => "Chat", Page::Media => "Media", Page::Controls => "Controls", Page::Calendar => "Calendar",
         Page::Tasks => "Tasks", Page::Connections => "AI connections", Page::Brain => "Brain", Page::Agents => "Agents",
         Page::Automations => "Automations", Page::Scheduler => "Scheduler", Page::Settings => "Settings",
     }
@@ -591,6 +617,7 @@ fn icon(p: Page) -> String {
     let r = |x: f32, y: f32, w: f32, h: f32, k: f32| format!("M{} {y}h{}a{k} {k} 0 0 1 {k} {k}v{}a{k} {k} 0 0 1 -{k} {k}h-{}a{k} {k} 0 0 1 -{k} -{k}v-{}a{k} {k} 0 0 1 {k} -{k}z", x + k, w - 2.0 * k, h - 2.0 * k, w - 2.0 * k, h - 2.0 * k);
     match p {
         Page::Home => "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z".into(),
+        Page::Chat => "M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z".into(),
         Page::Media => format!("{}{}M10 17V5l11-2v12", c(7.0, 17.0, 3.0), c(18.0, 15.0, 3.0)),
         Page::Controls => format!("M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12{}{}{}", c(16.0, 6.0, 2.0), c(10.0, 12.0, 2.0), c(18.0, 18.0, 2.0)),
         Page::Calendar => format!("{}M3 10h18M8 3v4M16 3v4", r(3.0, 5.0, 18.0, 16.0, 2.0)),

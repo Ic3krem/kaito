@@ -1,4 +1,5 @@
-//! The AI chat window: the page in the repo's `chat/` (shipped beside the app) in the system's own web view, which talks
+//! The AI chat page: the page in the repo's `chat/` (shipped beside the app) in the system's own web view, laid over the menu
+//! window (menu/ui.rs) and made only when that page is opened, so its memory is used only then. It talks
 //! to kaito-core itself with the core token from the URL hash.
 use std::path::PathBuf;
 
@@ -10,7 +11,11 @@ mod sys;
 #[cfg(windows)]
 #[path = "win.rs"]
 mod sys;
-pub use sys::{close, is_open, open};
+pub use sys::{close, hide, open, place};
+
+/// Where the web view sits in its window, in px from the top left.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Area { pub x: i32, pub y: i32, pub w: i32, pub h: i32 }
 
 /// Must match kaito-core's CoreServer.ChatOrigin: the only browser origin core accepts.
 const ORIGIN: &str = if cfg!(target_os = "macos") { "kaito-chat://app" } else { "https://kaito-chat.example" };

@@ -90,7 +90,7 @@ async function openProject(id) {
 async function openChat() {
   const r = await call('chat.open', { chatId });
   readonly = r.readonly;
-  const brain = r.brain ?? r.project?.brain ?? { runtime: 'claude' };
+  const brain = r.lead ?? r.brain ?? r.project?.brain ?? { runtime: 'claude' };
   $('brain').value = Object.keys(BRAINS).find(k => BRAINS[k].runtime === brain.runtime && (BRAINS[k].provider ?? '') === (brain.provider ?? (brain.runtime === 'http' ? 'openai' : ''))) ?? 'claude';
   $('model').value = brain.model ?? '';
   $('log').innerHTML = earlier(r.from) + r.events.map(renderMessage).join('');

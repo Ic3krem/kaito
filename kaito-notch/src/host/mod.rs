@@ -362,9 +362,7 @@ pub fn run(on_event: Box<dyn FnMut(Event)>, dev: bool) -> Result<(), String> {
         set_output: Box::new(|idx| { update(|_, i, _| { i.set_output(idx); String::new() }); }),
         refresh_limits: Box::new(|id| { update(|_, i, _| { i.refresh_limits(id.as_deref()); String::new() }); }),
         core: Box::new(|kind, data| { let kind = kind.to_string(); update(move |_, i, _| { i.core_out.push((kind, data)); String::new() }); }),
-        chat: Box::new(|text| { update(|_, i, _| { i.chat_out = Some(ChatOpen { ask: text, chat: None }); String::new() }); }),
         decide: Box::new(|id, ok| { let id = id.to_string(); update(move |_, i, _| { i.answer(&id, ok); String::new() }); }),
-        closed: Box::new(|| {}),
         tool: Box::new(|id| {
             use crate::system::tools;
             match id {
@@ -504,7 +502,7 @@ impl App {
                     if *on {
                         self.island.core_out.push(("ai.limits".into(), serde_json::json!({})));
                         // ai_off replies while AI is off: harmless; agents.online repeats these once kaito-agents is up
-                        for kind in ["approval.list", "agents.list", "projects.list", "projects.keys.list", "keys.status", "chat.latest", "agents.sessions"] { self.island.core_out.push((kind.into(), serde_json::json!({}))); }
+                        for kind in ["approval.list", "agents.list", "projects.list", "projects.keys.list", "keys.status", "chat.latest", "agents.sessions", "agents.skills", "agents.board"] { self.island.core_out.push((kind.into(), serde_json::json!({}))); }
                     }
                 }
                 // first: a chat reply's fields must not be read as calendar events or lists
@@ -515,6 +513,9 @@ impl App {
                 CoreMsg::Reply { ok: true, body, id } => {
                     self.menu_writes.remove(id);
                     if let Some(v) = body.get("agents") { self.island.ai_agents = v.clone(); }
+                    if let Some(v) = body.get("team") { self.island.team = v.clone(); }
+                    if let Some(v) = body.get("skills") { self.island.skills = v.clone(); }
+                    if let Some(v) = body.get("board") { self.island.board = v.clone(); }
                     if let Some(v) = body.get("projects") { self.island.projects = v.clone(); }
                     if let Some(v) = body.get("keys") { self.island.keys = v.clone(); }
                     if let Some(v) = body.get("apiKeys") { self.island.api_keys = v.clone(); }
@@ -552,16 +553,18 @@ impl App {
                     "agents.online" => {
                         self.island.ai_sessions = None; // its first list raises nothing
                         self.island.thread.restarted();
-                        for kind in ["approval.list", "agents.list", "projects.list", "projects.keys.list", "chat.latest"] { self.island.core_out.push((kind.into(), serde_json::json!({}))); }
+                        for kind in ["approval.list", "agents.list", "projects.list", "projects.keys.list", "chat.latest", "agents.skills", "agents.board"] { self.island.core_out.push((kind.into(), serde_json::json!({}))); }
                     }
                     "sessions.changed" => if let Some(l) = data.get("aiSessions") { let now = self.now(); if self.island.apply_sessions(l, now) { self.notch.wake(now); } },
+                    "team.changed" => { self.island.ai_agents = data["agents"].clone(); self.island.team = data["team"].clone(); }
+                    "board.changed" => self.island.board = data["board"].clone(),
                     "keys.changed" => if let Some(k) = data.get("keys") { self.island.keys = k.clone(); },
                     "tasks.changed" => self.island.core_out.push(("tasks.list".into(), serde_json::json!({}))),
                     "calendar.changed" => self.island.request_calendar(crate::calendar::wall_ms()),
                     "ai.limits.changed" => if let Some(l) = data.get("limits") { self.island.limits = crate::limits::parse(l); },
                     "settings.changed" => if let Some(ai) = data.get("ai").and_then(|v| v.as_bool()) {
                         self.island.set_ai(ai);
-                        // AI off = v1 weight: no WebView2 left running
+                        // AI off = v1 weight: no web view left running
                         if !ai { slint::Timer::single_shot(std::time::Duration::ZERO, crate::chat::close); }
                         // kaito-agents starts a moment later; its pending approvals (after a restart) arrive with this
                         if ai { self.island.core_out.push(("approval.list".into(), serde_json::json!({}))); }
@@ -587,7 +590,6 @@ fn quit() {
     // outside the menu's own callback, which called this
     slint::Timer::single_shot(std::time::Duration::ZERO, || {
         crate::menu::ui::close();
-        crate::chat::close();
         let online = with(|a| { a.quitting = true; a.island.live == Some(true) }).unwrap_or(false);
         if !online { end(); }
         update(|_, i, _| { i.core_out.push(("core.quit".into(), serde_json::json!({}))); String::new() });
@@ -602,15 +604,13 @@ fn end() -> ! {
     std::process::exit(0)
 }
 
-/// Change the notch from outside the window procedure (the dev panel), then lay out, redraw and re-arm timers.
+/// The chat is a page of the menu window.
 fn open_chat(o: &ChatOpen) {
-    let r = match core_client::read_core_json(&core_client::default_core_json()) {
-        Some(core) => crate::chat::open(&core, &o.ask, o.chat.as_deref()),
-        None => Err("Kaito core is not running".into()),
-    };
-    if let Err(e) = r { update(|_, i, now| { i.toast(crate::ui::island::TopKind::Low, &format!("Chat: {e}"), 4000, None, now); String::new() }); }
+    crate::menu::ui::ask_chat(o.ask.clone(), o.chat.clone());
+    with(|a| a.open_menu());
 }
 
+/// Change the notch from outside the window procedure (the dev panel), then lay out, redraw and re-arm timers.
 pub fn update(f: impl FnOnce(&mut Notch, &mut Island, u64) -> String) -> String {
     with(|a| {
         let now = a.now();

@@ -42,7 +42,7 @@ fn menu_pages_render() {
         put(&format!("logs/{d} {t}.md"), &format!("chat: 0\nproject: {p}\n\n# {t}\n"));
     }
     unsafe { std::env::set_var("APPDATA", &appdata) };
-    for (page, ai) in [(Page::Tasks, false), (Page::Settings, true), (Page::Home, true), (Page::Calendar, false), (Page::Media, false), (Page::Controls, false), (Page::Connections, true), (Page::Brain, true), (Page::Agents, true), (Page::Automations, true), (Page::Scheduler, true)] {
+    for (page, ai, tab) in [(Page::Tasks, false, 0), (Page::Tasks, true, 1), (Page::Agents, true, 3), (Page::Chat, true, 0), (Page::Settings, true, 0), (Page::Home, true, 0), (Page::Calendar, false, 0), (Page::Media, false, 0), (Page::Controls, false, 0), (Page::Connections, true, 0), (Page::Brain, true, 0), (Page::Agents, true, 0), (Page::Automations, true, 0), (Page::Scheduler, true, 0)] {
         let view = View {
             camera: true,
             ai, offline: false, columns: task_columns(&tasks, "2026-12-10"), due_today: 1, date: "Thursday, December 10".into(),
@@ -60,24 +60,36 @@ fn menu_pages_render() {
             now_ms: now,
             pomo: Some((true, 18 * 60 + 5)),
             agents: kaito_notch::menu::ai::agent_rows(&serde_json::json!([
-                {"id":"a1","name":"Planner","slug":"planner","goodAt":"Breaks work into steps and writes plans.","runtime":"claude","mode":"readonly"},
+                {"id":"a0","name":"Main","slug":"main","goodAt":"Builds: writes and changes files, runs commands and tests.","runtime":"claude","label":"Claude Opus 5.6","note":"Claude is signed in"},
+                {"id":"a1","name":"Planner","slug":"planner","goodAt":"Breaks big jobs into clear steps and spots risks before building.","runtime":"claude","mode":"readonly","label":"Claude Fable 5.2","note":"ChatGPT is not signed in, so Claude Fable 5.2 steps in for GPT-6.3 Astra","standin":true},
                 {"id":"a2","name":"Coder","slug":"coder","goodAt":"Implements code changes and runs tests.","runtime":"codex"},
                 {"id":"a3","name":"Cheap","slug":"cheap","goodAt":"Quick answers.","runtime":"http","provider":"openrouter"}])),
             projects: kaito_notch::menu::ai::project_rows(&serde_json::json!([
                 {"id":"p1","name":"Kaito","slug":"kaito","folder":"C:\\code\\kaito","mode":"approvals","approve":["install","git"],"brain":{"runtime":"claude"}},
                 {"id":"p2","name":"Scratch","folder":"C:\\code\\scratch","mode":"autonomous","approve":[],"brain":{"runtime":"codex"}}])),
             keys: kaito_notch::menu::ai::key_rows(&serde_json::json!({"anthropic": true, "openai": false})),
+            team_simple: true,
+            skills: kaito_notch::menu::ai::skill_rows(&serde_json::json!([{"id":"plan-first","name":"Plan first","about":"Agrees on what you want before building it.","from":"Superpowers","on":true},{"id":"rea","name":"Look inside apps","about":"Studies how finished programs work. Needs its own install.","from":"REA","url":"https://github.com/morluto/rea"}])),
+            board: kaito_notch::menu::board::columns(&serde_json::json!([
+                {"id":"1","chatId":"c","state":"todo","title":"Write the release notes","project":"Kaito","at":5},
+                {"id":"2","chatId":"c","state":"working","title":"Compare three invoice tools","agent":"Researcher","model":"Gemini Neon","project":"Kaito","at":4},
+                {"id":"3","chatId":"c","state":"needs","title":"Build the settings page","agent":"Main","model":"Claude Opus 5.6","project":"Kaito","note":"Wants to run: npm install","at":3},
+                {"id":"4","chatId":"c","state":"done","title":"Fix the login page","agent":"Main","model":"Claude Opus 5.6","project":"Kaito","files":3,"tests":true,"at":2},
+                {"id":"5","chatId":"c","state":"checked","title":"Plan the week","agent":"Planner","model":"GPT-6.3 Astra","project":"Kaito","at":1}]),
+                &[("site".into(), "Codex".into(), "No result from Bash · 12 min".into(), "quiet".into())]),
             api_keys: vec![], api_status: String::new(), api_address: String::new(),
         };
         let win = preview(&view, page).unwrap();
         // the Agents page scrolls: render it tall to see it all
         win.window().set_size(slint::LogicalSize::new(880.0, if page == Page::Agents { 1500.0 } else { 560.0 }));
+        win.set_task_tab(tab);
+        win.set_agents_tab(tab);
         win.show().unwrap();
         let px = win.window().take_snapshot().unwrap();
         win.hide().unwrap();
         let info = skia_safe::ImageInfo::new((px.width() as i32, px.height() as i32), skia_safe::ColorType::RGBA8888, skia_safe::AlphaType::Unpremul, None);
         let img = skia_safe::images::raster_from_data(&info, skia_safe::Data::new_copy(px.as_bytes()), px.width() as usize * 4).unwrap();
         let png = img.encode(None, skia_safe::EncodedImageFormat::PNG, None).unwrap();
-        std::fs::write(out.join(format!("menu-{}.png", page.id())), png.as_bytes()).unwrap();
+        std::fs::write(out.join(format!("menu-{}{}.png", page.id(), if tab > 0 { "-tab" } else { "" })), png.as_bytes()).unwrap();
     }
 }

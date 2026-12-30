@@ -1,26 +1,18 @@
-//! The AI chat window: a plain top-level window hosting WebView2, created on open and destroyed on close (so the
-//! ~120 MB of browser processes exist only while it is open). The page (repo `chat/`, shipped beside kaito.exe) is
-//! served from a virtual host and talks to kaito-core itself with the core token from the URL hash.
-use super::{folder, url};
+//! The chat page in WebView2 (~120 MB of browser processes, only once the page was opened). It is served from a virtual host.
+use super::{folder, url, Area};
 use std::{cell::RefCell, path::PathBuf};
 
 use webview2_com::{
     CoTaskMemPWSTR, CreateCoreWebView2ControllerCompletedHandler, CreateCoreWebView2EnvironmentCompletedHandler,
     NavigationStartingEventHandler, NewWindowRequestedEventHandler,
     Microsoft::Web::WebView2::Win32::{
-        CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2Controller, ICoreWebView2_3, COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY,
+        CreateCoreWebView2EnvironmentWithOptions, ICoreWebView2Controller, ICoreWebView2_3, COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY, COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC,
     },
 };
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::{
-    core::{w, Interface, HSTRING, PCWSTR, PWSTR},
-    Win32::{
-        Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
-        System::LibraryLoader::GetModuleHandleW,
-        UI::{
-            Shell::ShellExecuteW,
-            WindowsAndMessaging::*,
-        },
-    },
+    core::{w, Interface, BOOL, HSTRING, PCWSTR, PWSTR},
+    Win32::{Foundation::{HWND, RECT}, UI::{Input::KeyboardAndMouse::SetFocus, Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL}},
 };
 
 use crate::core_client::CoreInfo;
@@ -28,29 +20,29 @@ use crate::core_client::CoreInfo;
 /// The host of `super::ORIGIN`.
 const HOST: &str = "kaito-chat.example";
 
-struct Chat { hwnd: HWND, controller: Option<ICoreWebView2Controller> }
+struct Chat { hwnd: HWND, area: Area, controller: Option<ICoreWebView2Controller> }
 
 thread_local! { static CHAT: RefCell<Option<Chat>> = const { RefCell::new(None) }; }
 
-pub fn is_open() -> bool { CHAT.with(|c| c.borrow().is_some()) }
-
-/// Opens the window, or brings it forward when it is already open. `ask` is sent as a message; `chat` is shown.
-pub fn open(core: &CoreInfo, ask: &str, chat: Option<&str>) -> Result<(), String> {
-    if let Some((hwnd, ctl)) = CHAT.with(|c| c.borrow().as_ref().map(|c| (c.hwnd, c.controller.clone()))) {
-        unsafe {
-            let _ = ShowWindow(hwnd, SW_RESTORE);
-            let _ = SetForegroundWindow(hwnd);
+/// Shows the page over `area` of the window. `ask` is sent as a message; `chat` is shown.
+pub fn open(parent: &slint::Window, area: Area, core: &CoreInfo, ask: &str, chat: Option<&str>) -> Result<(), String> {
+    place(area);
+    if let Some(ctl) = CHAT.with(|c| c.borrow().as_ref().map(|c| c.controller.clone())) {
+        // None: it is still starting, with what it was opened for
+        if let Some(ctl) = ctl { unsafe {
+            let _ = ctl.SetIsVisible(true);
+            let _ = ctl.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
             // chat.js listens for these: text to send, {chat} to show
-            if let Some(Ok(wv)) = ctl.map(|c| c.CoreWebView2()) {
+            if let Ok(wv) = ctl.CoreWebView2() {
                 if let Some(c) = chat { let _ = wv.PostWebMessageAsJson(&HSTRING::from(serde_json::json!({ "chat": c }).to_string())); }
                 if !ask.trim().is_empty() { let _ = wv.PostWebMessageAsString(&HSTRING::from(ask)); }
             }
-        }
+        } }
         return Ok(());
     }
+    let hwnd = match parent.window_handle().window_handle().map(|h| h.as_raw()) { Ok(RawWindowHandle::Win32(h)) => HWND(h.hwnd.get() as *mut _), _ => return Err("No window to show it in.".into()) };
     let dir = folder().ok_or("chat files missing")?;
-    let hwnd = create_window().map_err(|e| e.to_string())?;
-    CHAT.with(|c| *c.borrow_mut() = Some(Chat { hwnd, controller: None }));
+    CHAT.with(|c| *c.borrow_mut() = Some(Chat { hwnd, area, controller: None }));
     let url = url(core, ask, chat);
     let data = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("Kaito").join("WebView2");
     let started = unsafe {
@@ -75,7 +67,7 @@ pub fn open(core: &CoreInfo, ask: &str, chat: Option<&str>) -> Result<(), String
 }
 
 fn setup(hwnd: HWND, ctl: &ICoreWebView2Controller, dir: &std::path::Path, url: &str) -> windows::core::Result<()> {
-    // the user may have closed the window while WebView2 was starting
+    // the page may have been closed while WebView2 was starting
     if !CHAT.with(|c| c.borrow().as_ref().is_some_and(|c| c.hwnd == hwnd)) { unsafe { ctl.Close()? }; return Ok(()); }
     unsafe {
         let wv = ctl.CoreWebView2()?;
@@ -104,96 +96,40 @@ fn setup(hwnd: HWND, ctl: &ICoreWebView2Controller, dir: &std::path::Path, url: 
             }
             Ok(())
         })), &mut tok)?;
-        resize(hwnd, ctl);
-        ctl.SetIsVisible(true)?;
         wv.Navigate(&HSTRING::from(url))?;
     }
-    CHAT.with(|c| if let Some(c) = c.borrow_mut().as_mut() { c.controller = Some(ctl.clone()); });
+    let area = CHAT.with(|c| c.borrow_mut().as_mut().map(|c| { c.controller = Some(ctl.clone()); c.area }));
+    if let Some(a) = area { place(a); }
+    unsafe { ctl.SetIsVisible(true)?; let _ = ctl.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); }
     Ok(())
 }
 
 fn fail() {
     close();
-    unsafe { MessageBoxW(None, w!("Kaito's chat needs the Microsoft Edge WebView2 Runtime. Install it from microsoft.com/edge/webview2 and try again."), w!("Kaito chat"), MB_OK | MB_ICONINFORMATION); }
+    crate::menu::ui::chat_failed("The chat needs the Microsoft Edge WebView2 Runtime. Install it from microsoft.com/edge/webview2 and open this page again.");
 }
 
-/// Destroys WebView2 and the window. Runs that are going on in kaito-agents keep going (the notch shows them).
+/// Moves the web view with its window.
+pub fn place(a: Area) {
+    CHAT.with(|c| if let Some(c) = c.borrow_mut().as_mut() {
+        c.area = a;
+        if let Some(ctl) = &c.controller { unsafe {
+            let _ = ctl.SetBounds(RECT { left: a.x, top: a.y, right: a.x + a.w, bottom: a.y + a.h });
+            let _ = ctl.NotifyParentWindowPositionChanged();
+        } }
+    });
+}
+
+/// Another page is shown: the web view stays, with what was being written.
+pub fn hide() {
+    CHAT.with(|c| if let Some(Chat { hwnd, controller: Some(ctl), .. }) = c.borrow().as_ref() {
+        let mut on = BOOL::default();
+        unsafe { if ctl.IsVisible(&mut on).is_ok() && on.as_bool() { let _ = ctl.SetIsVisible(false); let _ = SetFocus(Some(*hwnd)); } }
+    });
+}
+
+/// Ends the web view. Runs that are going on in kaito-agents keep going (the notch shows them).
 pub fn close() {
     let Some(c) = CHAT.with(|c| c.borrow_mut().take()) else { return };
-    unsafe {
-        if let Some(ctl) = c.controller { let _ = ctl.Close(); }
-        let _ = DestroyWindow(c.hwnd);
-    }
-}
-
-fn resize(hwnd: HWND, ctl: &ICoreWebView2Controller) {
-    let mut r = RECT::default();
-    unsafe { let _ = GetClientRect(hwnd, &mut r); let _ = ctl.SetBounds(r); }
-}
-
-fn create_window() -> windows::core::Result<HWND> {
-    unsafe {
-        let inst = GetModuleHandleW(None)?;
-        let wc = WNDCLASSW {
-            lpfnWndProc: Some(wndproc),
-            hInstance: inst.into(),
-            lpszClassName: w!("KaitoChat"),
-            hCursor: LoadCursorW(None, IDC_ARROW)?,
-            hIcon: LoadIconW(Some(inst.into()), PCWSTR(1 as _)).unwrap_or_default(), // kaito.rc: 1 ICON
-            ..Default::default()
-        };
-        RegisterClassW(&wc); // a second call fails harmlessly: the class exists
-        let hwnd = CreateWindowExW(Default::default(), w!("KaitoChat"), w!("Kaito chat"), WS_OVERLAPPEDWINDOW,
-            CW_USEDEFAULT, CW_USEDEFAULT, 980, 760, None, None, Some(inst.into()), None)?;
-        let _ = ShowWindow(hwnd, SW_SHOW);
-        let _ = SetForegroundWindow(hwnd);
-        Ok(hwnd)
-    }
-}
-
-extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    match msg {
-        WM_SIZE => {
-            if let Some(ctl) = CHAT.with(|c| c.borrow().as_ref().and_then(|c| c.controller.clone())) { resize(hwnd, &ctl); }
-            LRESULT(0)
-        }
-        WM_CLOSE => { close(); LRESULT(0) }
-        _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Opens the real window against a running core (KAITO_CHAT_LIVE = its core.json), reads the page back, closes it.
-    #[test]
-    #[ignore]
-    fn live_chat_window_renders() {
-        use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
-        let pump = |ms: u64| {
-            let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
-            let mut m = MSG::default();
-            while std::time::Instant::now() < end {
-                unsafe { while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() { let _ = TranslateMessage(&m); DispatchMessageW(&m); } }
-                std::thread::sleep(std::time::Duration::from_millis(10));
-            }
-        };
-        unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
-        let core = crate::core_client::read_core_json(std::path::Path::new(&std::env::var("KAITO_CHAT_LIVE").unwrap())).expect("core.json");
-        open(&core, &std::env::var("KAITO_CHAT_ASK").unwrap_or_default(), std::env::var("KAITO_CHAT_ID").ok().as_deref()).unwrap();
-        pump(12_000);
-        let ctl = CHAT.with(|c| c.borrow().as_ref().and_then(|c| c.controller.clone())).expect("webview up");
-        let out = std::rc::Rc::new(RefCell::new(None::<String>));
-        let o = out.clone();
-        let js = "JSON.stringify({status: document.getElementById('status').hidden ? '' : document.getElementById('status').textContent, projects: [...document.querySelectorAll('#project option')].map(o => o.textContent), mode: document.getElementById('mode').textContent, log: document.getElementById('log').innerText.slice(-300), send: !document.getElementById('send').disabled})";
-        unsafe {
-            ctl.CoreWebView2().unwrap().ExecuteScript(&HSTRING::from(js), &webview2_com::ExecuteScriptCompletedHandler::create(Box::new(move |_, r| { *o.borrow_mut() = Some(r); Ok(()) }))).unwrap();
-        }
-        for _ in 0..100 { if out.borrow().is_some() { break; } pump(50); }
-        println!("PAGE {}", out.borrow().clone().unwrap_or_default());
-        close();
-        pump(500);
-        assert!(!is_open());
-    }
+    unsafe { if let Some(ctl) = c.controller { let _ = ctl.Close(); let _ = SetFocus(Some(c.hwnd)); } }
 }

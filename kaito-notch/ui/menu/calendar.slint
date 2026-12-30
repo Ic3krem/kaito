@@ -19,7 +19,6 @@ export component CalendarPage inherits Rectangle {
     in-out property <string> selected-title;
     callback add(string, int, string, int, string) -> bool;
     callback remove(string);
-    callback touched();
 
     property <length> hour-h: 36px;
     property <length> gutter: 44px;
@@ -45,7 +44,6 @@ export component CalendarPage inherits Rectangle {
                 height: 32px;
                 primary: true;
                 clicked => {
-                    root.touched();
                     if (root.add(title.text, day.current-index, start-at.text, length.current-index, link.text)) {
                         title.text = "";
                         link.text = "";

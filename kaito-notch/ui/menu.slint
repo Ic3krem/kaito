@@ -1,16 +1,16 @@
-// The Kaito menu window (the HTML prototype menu): sidebar + page. Created on open, dropped on close.
+// The Kaito window (the HTML prototype menu): sidebar + page. An ordinary window, created on open, dropped on close.
 import { ScrollView } from "std-widgets.slint";
 import { T, Heading, Sub, Icon, Btn, Switch } from "menu/theme.slint";
-import { TasksPage, TaskRow, TaskColumn } from "menu/tasks.slint";
+import { TasksPage, TaskRow, TaskColumn, BoardCard, BoardColumn } from "menu/tasks.slint";
 import { SettingsPage } from "menu/settings.slint";
 import { HomePage } from "menu/home.slint";
 import { MediaPage, SessionChip } from "menu/media.slint";
 import { CalendarPage, WeekEvent } from "menu/calendar.slint";
 import { BrainPage, BrainNode } from "menu/brain.slint";
 import { ControlsPage, Disp, BtDev } from "menu/controls.slint";
-import { ConnectionsPage, AgentsPage, AutomationsPage, SchedulerPage, Approval, Job, Conn, ConnBar, AgentForm, ProjectForm, KeyRowUi, ApiKeyUi } from "menu/ai.slint";
+import { ConnectionsPage, AgentsPage, AutomationsPage, SchedulerPage, Approval, Job, Conn, ConnBar, AgentForm, ProjectForm, KeyRowUi, ApiKeyUi, SkillUi } from "menu/ai.slint";
 
-export { TaskRow, TaskColumn, SessionChip, WeekEvent, Approval, Job }
+export { TaskRow, TaskColumn, BoardCard, BoardColumn, SkillUi, SessionChip, WeekEvent, Approval, Job }
 
 export struct NavItem { id: string, label: string, icon: string, badge: int, group: string }
 
@@ -47,10 +47,13 @@ component NavBtn inherits Rectangle {
 }
 
 export component MenuWindow inherits Window {
-    title: "Kaito menu";
-    no-frame: true;
-    always-on-top: true;
-    background: transparent;
+    title: "Kaito";
+    icon: @image-url("../../assets/kaito.png");
+    background: T.win;
+    min-width: 880px;
+    min-height: 560px;
+    preferred-width: 880px;
+    preferred-height: 560px;
     default-font-family: "Inter";
     default-font-size: 14px;
 
@@ -153,7 +156,23 @@ export component MenuWindow inherits Window {
     callback set-ai(bool);
     callback add-task(string);
     callback move-task(int, string);
-    callback touched();
+    // the chat page: a web view the host lays over this part of the window
+    in property <string> chat-note;
+    callback resized();
+    changed width => { root.resized(); }
+    changed height => { root.resized(); }
+    in property <[BoardColumn]> board;
+    // the open tab of the Tasks and Agents pages: kept here, since a page is made anew when you come back to it
+    in-out property <int> task-tab;
+    in-out property <int> agents-tab;
+    callback check-card(string, bool);
+    callback open-chat(string);
+    callback clear-board();
+    in property <bool> team-simple;
+    callback set-team(string);
+    in property <[SkillUi]> skills;
+    callback set-skill(string, bool);
+    callback open-link(string);
     callback add-event(string, int, string, int, string) -> bool;
     callback remove-event(string);
     callback media(string);
@@ -194,8 +213,7 @@ export component MenuWindow inherits Window {
     }
     keys := FocusScope {
         key-pressed(e) => {
-            root.touched();
-            if (e.text == Key.Escape) {
+            if (e.modifiers.control && e.text == "w") {
                 root.close-menu();
                 return accept;
             }
@@ -203,8 +221,6 @@ export component MenuWindow inherits Window {
         }
         Rectangle {
             background: T.win;
-            border-radius: 16px;
-            clip: true;
             HorizontalLayout {
                 // sidebar
                 Rectangle {
@@ -275,7 +291,12 @@ export component MenuWindow inherits Window {
                     }
                 }
                 // page
-                VerticalLayout {
+                if root.page == "chat": Rectangle {
+                    horizontal-stretch: 1;
+                    Sub { width: parent.width - 80px; text: root.chat-note; font-size: 14px; horizontal-alignment: center; wrap: word-wrap; }
+                }
+                if root.page != "chat": VerticalLayout {
+                    horizontal-stretch: 1;
                     HorizontalLayout {
                         padding-left: 16px;
                         padding-right: 16px;
@@ -285,20 +306,6 @@ export component MenuWindow inherits Window {
                         height: 52px;
                         Heading { text: root.page-title; font-size: 20px; vertical-alignment: center; horizontal-stretch: 1; }
                         Sub { text: root.page-action; }
-                        Rectangle {
-                            width: 30px;
-                            height: 30px;
-                            border-radius: 15px;
-                            background: xa.has-hover ? #26272b : #1c1d20;
-                            accessible-role: button;
-                            accessible-label: "Close menu";
-                            accessible-action-default => { root.close-menu(); }
-                            Icon { d: "M6 6l12 12M18 6L6 18"; width: 14px; height: 14px; x: 8px; y: 8px; }
-                            xa := TouchArea {
-                                mouse-cursor: pointer;
-                                clicked => { root.close-menu(); }
-                            }
-                        }
                     }
                     Rectangle { height: 1px; background: T.line; }
                     ScrollView {
@@ -312,9 +319,14 @@ export component MenuWindow inherits Window {
                                 columns: root.task-columns;
                                 offline: root.offline;
                                 offline-text: root.offline-text;
+                                ai: root.ai;
+                                board: root.board;
+                                tab <=> root.task-tab;
+                                check(id, on) => { root.check-card(id, on); }
+                                open-chat(c) => { root.open-chat(c); }
+                                clear-board => { root.clear-board(); }
                                 add(s) => { root.add-task(s); }
                                 move(i, c) => { root.move-task(i, c); }
-                                touched => { root.touched(); }
                             }
                             if root.page == "settings": SettingsPage {
                                 ai: root.ai;
@@ -357,7 +369,6 @@ export component MenuWindow inherits Window {
                                 can-add: root.can-add;
                                 add(t, d, s, l, j) => { return root.add-event(t, d, s, l, j); }
                                 remove(id) => { root.remove-event(id); }
-                                touched => { root.touched(); }
                             }
                             if root.page == "media": MediaPage {
                                 title: root.m-title;
@@ -427,6 +438,12 @@ export component MenuWindow inherits Window {
                                 approvals: root.approvals;
                                 jobs: root.jobs;
                                 ai-sessions: root.ai-sessions;
+                                team-simple: root.team-simple;
+                                tab <=> root.agents-tab;
+                                skills: root.skills;
+                                set-team(m) => { root.set-team(m); }
+                                set-skill(id, on) => { root.set-skill(id, on); }
+                                open-link(u) => { root.open-link(u); }
                                 decide(id, ok) => { root.decide(id, ok); }
                                 chat(t) => { root.chat(t); }
                                 agents: root.ai-agents;

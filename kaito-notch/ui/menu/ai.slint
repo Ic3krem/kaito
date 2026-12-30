@@ -2,8 +2,8 @@
 // Agents' "Waiting for you" is the island's approval queue, so Approve/Deny match the notch.
 import { ComboBox } from "std-widgets.slint";
 import { T, Heading, Sub, Btn, Card, Dot, Switch, Field } from "theme.slint";
-import { TeamSection, KeysCard, AgentForm, ProjectForm, KeyRowUi, ApiKeyUi } from "team.slint";
-export { AgentForm, ProjectForm, KeyRowUi, ApiKeyUi }
+import { TeamSection, KeysCard, AgentForm, ProjectForm, KeyRowUi, ApiKeyUi, SkillUi } from "team.slint";
+export { AgentForm, ProjectForm, KeyRowUi, ApiKeyUi, SkillUi }
 
 export struct Approval { id: string, who: string, what: string }
 export struct Job { name: string, who: string, status: string, dot: string }
@@ -109,6 +109,12 @@ export component AgentsPage inherits Rectangle {
     in property <[Job]> ai-sessions;
     callback decide(string, bool);
     callback chat(string);
+    in-out property <int> tab;
+    in property <bool> team-simple;
+    callback set-team(string);
+    in property <[SkillUi]> skills;
+    callback set-skill(string, bool);
+    callback open-link(string);
     in property <[AgentForm]> agents;
     in property <[ProjectForm]> projects;
     in-out property <string> agent-error;
@@ -151,7 +157,28 @@ export component AgentsPage inherits Rectangle {
             Btn { text: "Allow"; label: "Allow " + a.who + " to " + a.what; small: true; primary: true; clicked => { root.decide(a.id, true); } }
             Btn { text: "Deny"; label: "Deny " + a.who + " to " + a.what; small: true; clicked => { root.decide(a.id, false); } }
         }
-        // no empty heading: right above the tabs it reads as their title
+        Rectangle { height: 4px; }
+        TeamSection {
+            tab <=> root.tab;
+            agents: root.agents; projects: root.projects;
+            simple: root.team-simple; skills: root.skills;
+            set-team(m) => { root.set-team(m); }
+            set-skill(id, on) => { root.set-skill(id, on); }
+            open-link(u) => { root.open-link(u); }
+            agent-error <=> root.agent-error; project-error <=> root.project-error;
+            save-agent(a) => { return root.save-agent(a); }
+            remove-agent(id) => { root.remove-agent(id); }
+            save-project(p) => { return root.save-project(p); }
+            remove-project(id) => { root.remove-project(id); }
+            browse(f) => { return root.browse(f); }
+            open-brain(slug, what) => { root.open-brain(slug, what); }
+            api-keys: root.api-keys; api-status: root.api-status; api-address: root.api-address; project-names: root.project-names;
+            copy-api-address => { root.copy-api-address(); }
+            create-api-key(p, n) => { root.create-api-key(p, n); }
+            revoke-api-key(id) => { root.revoke-api-key(id); }
+            shows(r, f) => { return root.shows(r, f); }
+            note(m) => { return root.note(m); }
+        }
         if root.jobs.length > 0: Heading { text: "Jobs"; font-size: 16px; height: 34px; vertical-alignment: bottom; }
         for j in root.jobs: ListRow {
             Dot { kind: j.dot; y: 10px; }
@@ -172,22 +199,6 @@ export component AgentsPage inherits Rectangle {
                 Sub { text: s.who; font-size: 12px; }
             }
             Sub { text: s.status; }
-        }
-        TeamSection {
-            agents: root.agents; projects: root.projects;
-            agent-error <=> root.agent-error; project-error <=> root.project-error;
-            save-agent(a) => { return root.save-agent(a); }
-            remove-agent(id) => { root.remove-agent(id); }
-            save-project(p) => { return root.save-project(p); }
-            remove-project(id) => { root.remove-project(id); }
-            browse(f) => { return root.browse(f); }
-            open-brain(slug, what) => { root.open-brain(slug, what); }
-            api-keys: root.api-keys; api-status: root.api-status; api-address: root.api-address; project-names: root.project-names;
-            copy-api-address => { root.copy-api-address(); }
-            create-api-key(p, n) => { root.create-api-key(p, n); }
-            revoke-api-key(id) => { root.revoke-api-key(id); }
-            shows(r, f) => { return root.shows(r, f); }
-            note(m) => { return root.note(m); }
         }
     }
 }

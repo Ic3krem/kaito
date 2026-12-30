@@ -77,7 +77,7 @@ export async function handle(type, data = {}, { store, approvals, orchestrator, 
       const reason = !project ? 'project_missing' : !folderOk(project.folder) ? 'folder_missing' : null;
       const all = store.chats.read(data.chatId);
       const before = Number.isInteger(data.before) ? Math.min(Math.max(data.before, 0), all.length) : all.length;
-      return { chat, project: project ?? null, ...part(all, before), brain: all.findLast(e => e.kind === 'brain')?.brain ?? null, readonly: !!reason, ...(reason ? { reason } : {}) };
+      return { chat, project: project ?? null, ...part(all, before), brain: all.findLast(e => e.kind === 'brain')?.brain ?? null, ...(project && orchestrator ? { lead: orchestrator.brainOf(data.chatId, project) } : {}), readonly: !!reason, ...(reason ? { reason } : {}) };
     }
     case 'chat.latest': return latest({ store, orchestrator });
     case 'chat.ask': return await ask(data, { store, orchestrator });

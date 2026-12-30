@@ -1,84 +1,92 @@
-//! The chat window: an ordinary window with the Mac's own web view, made on open and gone on close. The page's files are
-//! served under `kaito-chat://app`, an address only this window knows.
-use super::{folder, url, ORIGIN};
+//! The chat page in the Mac's own web view. The page's files are served under `kaito-chat://app`, an address only this view knows.
+use super::{folder, url, Area, ORIGIN};
 use crate::core_client::CoreInfo;
 use block2::DynBlock;
-use dispatch2::DispatchQueue;
-use objc2::{define_class, msg_send, rc::Retained, runtime::ProtocolObject, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2::{define_class, msg_send, rc::Retained, runtime::ProtocolObject, sel, DefinedClass, MainThreadMarker, MainThreadOnly, Message};
 use objc2_app_kit::*;
 use objc2_foundation::{NSData, NSError, NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString, NSURLRequest, NSURLResponse, NSURL};
 use objc2_web_kit::*;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::{cell::RefCell, path::PathBuf};
 
 /// The web view keeps only weak links to `Page`, so it is held here.
-struct Chat { window: Retained<Window>, web: Retained<WKWebView>, _page: Retained<Page> }
+struct Chat { web: Retained<Web>, _page: Retained<Page> }
 
 thread_local! { static CHAT: RefCell<Option<Chat>> = const { RefCell::new(None) }; }
 
-pub fn is_open() -> bool { CHAT.with(|c| c.borrow().is_some()) }
+fn web() -> Option<Retained<Web>> { CHAT.with(|c| c.borrow().as_ref().map(|c| c.web.clone())) }
 
-/// Opens the window, or brings it forward when it is already open. `ask` is sent as a message; `chat` is shown.
-pub fn open(core: &CoreInfo, ask: &str, chat: Option<&str>) -> Result<(), String> {
-    let mtm = MainThreadMarker::new().ok_or("not on the main thread")?;
-    if let Some((window, web)) = CHAT.with(|c| c.borrow().as_ref().map(|c| (c.window.clone(), c.web.clone()))) {
-        front(mtm, &window);
+/// Shows the page over `area` of the window. `ask` is sent as a message; `chat` is shown.
+pub fn open(parent: &slint::Window, area: Area, core: &CoreInfo, ask: &str, chat: Option<&str>) -> Result<(), String> {
+    let mtm = MainThreadMarker::new().ok_or("Not on the main thread.")?;
+    if let Some(web) = web() {
+        place(area);
+        web.setHidden(false);
+        focus(&web);
         // chat.js: text to send, {chat} to show
         let tell = |v: serde_json::Value| unsafe { web.evaluateJavaScript_completionHandler(&NSString::from_str(&format!("window.kaitoMessage?.({v})")), None) };
         if let Some(c) = chat { tell(serde_json::json!({ "chat": c })); }
         if !ask.trim().is_empty() { tell(ask.into()); }
         return Ok(());
     }
-    let dir = folder().ok_or("chat files missing")?;
-    let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(980.0, 760.0));
-    let style = NSWindowStyleMask::Titled | NSWindowStyleMask::Closable | NSWindowStyleMask::Miniaturizable | NSWindowStyleMask::Resizable;
-    let window: Retained<Window> = unsafe { msg_send![super(Window::alloc(mtm).set_ivars(())), initWithContentRect: frame, styleMask: style, backing: NSBackingStoreType::Buffered, defer: false] };
+    let dir = folder().ok_or("Its files are missing.")?;
+    let view = match parent.window_handle().window_handle().map(|h| h.as_raw()) {
+        // the view belongs to the live Slint window
+        Ok(RawWindowHandle::AppKit(h)) => unsafe { h.ns_view.cast::<NSView>().as_ref() }.retain(),
+        _ => return Err("No window to show it in.".into()),
+    };
     let page: Retained<Page> = unsafe { msg_send![super(Page::alloc(mtm).set_ivars(dir)), init] };
     unsafe {
-        window.setReleasedWhenClosed(false);
-        window.setTitle(&NSString::from_str("Kaito chat"));
-        window.setContentMinSize(NSSize::new(420.0, 360.0));
         let config = WKWebViewConfiguration::new(mtm);
         config.setURLSchemeHandler_forURLScheme(Some(ProtocolObject::from_ref(&*page)), &NSString::from_str("kaito-chat"));
-        let web = WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), frame, &config);
+        let web: Retained<Web> = msg_send![super(Web::alloc(mtm).set_ivars(())), initWithFrame: NSRect::ZERO, configuration: &*config];
         web.setNavigationDelegate(Some(ProtocolObject::from_ref(&*page)));
         web.setUIDelegate(Some(ProtocolObject::from_ref(&*page)));
-        window.setContentView(Some(&web));
-        window.center();
-        let address = NSURL::URLWithString(&NSString::from_str(&url(core, ask, chat))).ok_or("bad address")?;
+        view.addSubview(&web);
+        let address = NSURL::URLWithString(&NSString::from_str(&url(core, ask, chat))).ok_or("Bad address.")?;
         web.loadRequest(&NSURLRequest::requestWithURL(&address));
-        front(mtm, &window);
-        CHAT.with(|c| *c.borrow_mut() = Some(Chat { window, web, _page: page }));
+        CHAT.with(|c| *c.borrow_mut() = Some(Chat { web: web.clone(), _page: page }));
+        place(area);
+        focus(&web);
     }
     Ok(())
 }
 
-/// Kaito has no Dock icon, so it must ask to become the app in front for this window to get the keyboard.
-fn front(mtm: MainThreadMarker, w: &Window) {
-    #[allow(deprecated)] // the new call only asks nicely, and only exists since macOS 14
-    NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
-    w.makeKeyAndOrderFront(None);
+fn focus(web: &Web) { if let Some(w) = web.window() { w.makeFirstResponder(Some(web)); } }
+
+/// Moves the web view with its window. `a` is in px from the top left; AppKit counts points, and from the bottom unless flipped.
+pub fn place(a: Area) {
+    let Some(web) = web() else { return };
+    let Some(view) = (unsafe { web.superview() }) else { return };
+    let k = web.window().map_or(1.0, |w| w.backingScaleFactor());
+    let (x, y, w, h) = (a.x as f64 / k, a.y as f64 / k, a.w as f64 / k, a.h as f64 / k);
+    let y = if view.isFlipped() { y } else { view.bounds().size.height - y - h };
+    web.setFrame(NSRect::new(NSPoint::new(x, y), NSSize::new(w, h)));
+}
+
+/// Another page is shown: the web view stays, with what was being written.
+pub fn hide() {
+    let Some(web) = web().filter(|w| !w.isHidden()) else { return };
+    web.setHidden(true);
+    if let (Some(w), Some(v)) = (web.window(), unsafe { web.superview() }) { w.makeFirstResponder(Some(&v)); }
 }
 
 /// Runs that are going on in kaito-agents keep going (the notch shows them).
 pub fn close() {
-    let c = CHAT.with(|c| c.borrow_mut().take());
-    if let Some(c) = c { c.window.close(); }
+    hide();
+    let gone = CHAT.with(|c| c.borrow_mut().take());
+    if let Some(c) = &gone { c.web.removeFromSuperview(); }
+    // a moment later: it may be in the middle of a call
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || drop(gone));
 }
 
 define_class!(
-    #[unsafe(super(NSWindow))]
+    #[unsafe(super(WKWebView))]
     #[thread_kind = MainThreadOnly]
-    #[name = "KaitoChatWindow"]
-    struct Window;
+    #[name = "KaitoChatWeb"]
+    struct Web;
 
-    impl Window {
-        /// Also the red button. The web view goes a moment later: it may be in the middle of a call.
-        #[unsafe(method(close))]
-        fn close_(&self) {
-            let _: () = unsafe { msg_send![super(self), close] };
-            DispatchQueue::main().exec_async(|| { let gone = CHAT.with(|c| c.borrow_mut().take()); drop(gone); });
-        }
-
+    impl Web {
         /// Without a menu bar of its own, Kaito must hand out the usual shortcuts itself.
         #[unsafe(method(performKeyEquivalent:))]
         fn key_equivalent(&self, e: &NSEvent) -> bool {
@@ -88,11 +96,12 @@ define_class!(
         }
     }
 
-    unsafe impl NSObjectProtocol for Window {}
+    unsafe impl NSObjectProtocol for Web {}
 );
 
-impl Window {
+impl Web {
     fn shortcut(&self, e: &NSEvent) -> bool {
+        if self.isHidden() { return false; }
         let mods = e.modifierFlags() & NSEventModifierFlags::DeviceIndependentFlagsMask;
         let (cmd, shift) = (mods.contains(NSEventModifierFlags::Command), mods.contains(NSEventModifierFlags::Shift));
         if !cmd || mods.intersects(NSEventModifierFlags::Control | NSEventModifierFlags::Option) { return false; }
@@ -120,7 +129,7 @@ fn file(dir: &std::path::Path, address: &str) -> Option<(Vec<u8>, &'static str)>
 }
 
 define_class!(
-    /// Serves the page's files and keeps the window on them.
+    /// Serves the page's files and keeps the view on them.
     #[unsafe(super(NSObject))]
     #[thread_kind = MainThreadOnly]
     #[name = "KaitoChatPage"]

@@ -191,3 +191,19 @@ export component SetRow inherits Rectangle {
     }
     Rectangle { y: parent.height - 1px; height: 1px; background: T.line; }
 }
+
+// One tab of a page.
+export component Tab inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked;
+    height: 28px;
+    width: t.preferred-width + 24px;
+    border-radius: 9px;
+    background: selected ? T.btn : ta.has-hover ? T.field : transparent;
+    accessible-role: button;
+    accessible-label: root.text + " tab";
+    accessible-action-default => { root.clicked(); }
+    t := Text { text: root.text; color: root.selected ? T.ink : T.mute; font-size: 13px; font-weight: root.selected ? 600 : 400; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
