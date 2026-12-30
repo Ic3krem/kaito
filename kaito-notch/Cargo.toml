@@ -1,6 +1,6 @@
 [package]
 name = "kaito-notch"
-version = "3.1.0" # the app's own version: the menu shows it, updates compare it, the installers are named after it
+version = "3.1.1" # the app's own version: the menu shows it, updates compare it, the installers are named after it
 edition = "2024"
 
 # The app is called Kaito (the notch is its island); the crate keeps its folder name.
