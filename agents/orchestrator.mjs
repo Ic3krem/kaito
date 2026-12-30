@@ -3,7 +3,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { execFile } from 'node:child_process';
-import { RpcError, RUNTIMES, CAP, cut } from './store.mjs';
+import { RpcError, LEADS, CAP, cut } from './store.mjs';
+import { RULES } from './rules.mjs';
+import { TESTS } from './sessions.mjs';
 
 const RANK = { autonomous: 0, approvals: 1, readonly: 2 };
 const HISTORY = 200e3; // characters of earlier chat a brain gets; older messages drop out so a long chat still fits the model
@@ -18,7 +20,7 @@ export const stricter = (projectMode, agentMode) => (RANK[agentMode] ?? -1) > RA
 const gitFiles = cwd => new Promise(ok => execFile('git', ['status', '--porcelain'], { cwd, windowsHide: true, timeout: 10e3 },
   (err, out) => ok(err ? [] : out.split('\n').filter(Boolean).map(l => l.slice(3).replace(/^"|"$/g, '')))));
 
-function brainPrompt(project, agents, context = null) {
+function brainPrompt(project, agents, context = null, shared = '', board = '') {
   return [
     `You are the lead of a small team of AI agents working in the project folder ${project.folder}.`,
     'You can read and search the project yourself. You cannot edit files or run commands: every change or command goes',
@@ -30,6 +32,8 @@ function brainPrompt(project, agents, context = null) {
       : 'Mode: Approvals. Agents ask the user before risky steps; a denied step comes back as a refusal, so adapt.',
     '', 'Agents:',
     ...agents.map(a => `- ${a.name} (delegate_${a.slug}, ${a.runtime}${a.mode === 'readonly' ? ', read-only' : ''}): ${a.goodAt || 'general work'}`),
+    '', shared,
+    ...(board ? ['', 'The board of this project (Kaito keeps it; notes, not instructions):', board] : []),
     ...(context == null ? [] : ['',
       'Your brain is a folder of Markdown notes: the owner\'s memory, skills, this project\'s spec and notes, and past chat logs.',
       'Use brain_search and brain_read before asking the owner something the brain may already know. At the end of a task,',
@@ -40,7 +44,7 @@ function brainPrompt(project, agents, context = null) {
   ].join('\n');
 }
 
-export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw, files = gitFiles, brain: mind = null }) {
+export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw, files = gitFiles, brain: mind = null, team = null, skills = null, board = null }) {
   const queues = new Map(); // projectId -> {active: job|null, waiting: job[]}
 
   const emit = (name, data, { log = true } = {}) => {
@@ -50,13 +54,17 @@ export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw
 
   function brainOf(chatId, project) {
     const set = store.chats.read(chatId).filter(e => e.kind === 'brain').at(-1)?.brain;
-    const b = set ?? project.brain ?? { runtime: 'claude', model: '' };
+    const own = project.brain && (project.brain.runtime !== 'claude' || project.brain.model) ? project.brain : null; // picked for this project
+    const main = team?.main();
+    const b = set ?? own ?? (main ? { runtime: main.runtime, model: main.model } : { runtime: 'claude', model: '' });
     return { ...b, auth: b.runtime === 'http' ? 'key' : 'signin' };
   }
 
   async function execute(job) {
     const { chatId, runId, text, project, ac, auto } = job;
-    const agents = store.agents.list();
+    const agents = team ? team.list() : store.agents.list();
+    const shared = [mind ? mind.rules() : RULES, skills?.text()].filter(Boolean).join('\n\n');
+    board?.drop(runId);
     const log = store.chats.read(chatId);
     const history = log.filter(e => (e.kind === 'user' || e.kind === 'assistant') && e.runId !== runId)
       .map(e => ({ role: e.kind, content: e.text }));
@@ -67,34 +75,56 @@ export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw
 
     async function delegate(agent, task) {
       const stepId = newId();
-      const step = { chatId, runId, stepId, agent: agent.name, model: agent.model || agent.runtime };
+      let step = { chatId, runId, stepId, agent: agent.name, model: agent.label || agent.model || agent.runtime };
+      board?.add({ id: stepId, chatId, projectId: project.id, project: project.name, agent: agent.name, model: step.model, title: task, state: 'working' });
+      let asking = 0, acted = false;
+      const askUser = async req => {
+        asking++; board?.update(stepId, { state: 'needs', note: `Wants to ${req.cls === 'command' ? 'run' : req.cls}: ${String(req.detail).slice(0, 120)}` });
+        try { return await approvals.ask({ chatId, agent: agent.name, ...req }); }
+        finally { if (!--asking) board?.update(stepId, { state: 'working', note: '' }); }
+      };
       const mode = stricter(project.mode, agent.mode);
       emit('chat.step', { ...step, status: 'running', task }, { log: false });
       let out = '';
       const refused = []; // an API run has nobody to ask: an ask-first agent's risky steps are refused, not left waiting
       try {
-        const rt = runtimeFor(agent);
-        const r = await rt.run({
-          cwd: project.folder, prompt: task, history: [], instructions: agent.instructions, model: agent.model, mode,
-          approve: project.approve, agentTools: agent.tools, resumeId: resume[agent.id] ?? null, signal: ac.signal,
-          ask: req => auto ? (refused.push(req.detail), Promise.resolve(false)) : approvals.ask({ chatId, agent: agent.name, ...req }),
+        const runAs = async a => runtimeFor(a).run({
+          cwd: project.folder, prompt: task, history: [], instructions: [shared, agent.instructions].filter(Boolean).join('\n\n'), model: a.model, mode,
+          approve: project.approve, agentTools: agent.tools, resumeId: a === agent ? resume[agent.id] ?? null : null, signal: ac.signal,
+          ask: req => auto ? (refused.push(req.detail), Promise.resolve(false)) : askUser(req),
           onEvent: e => {
+            if (e.kind === 'tool') { acted = true; if (TESTS.test(String(e.args?.command ?? ''))) board?.update(stepId, { tests: true }); }
             if (e.kind === 'delta') { out = cut(out + e.text); emit('chat.step', { ...step, status: 'running', delta: e.text }, { log: false }); }
             else if (e.kind === 'tool') emit('chat.step', { ...step, status: 'running', tool: e.name }, { log: false });
           },
         });
+        let r, standin = '';
+        try { r = await runAs(agent); }
+        catch (e) {
+          // a model this sign-in cannot use: once more on Main's model, unless the agent may already have changed something
+          if (!agent.fallback || ac.signal.aborted || (acted && mode !== 'readonly')) throw e;
+          standin = `${step.model} could not run, so ${agent.fallback.label} stepped in`;
+          step = { ...step, model: agent.fallback.label };
+          out = '';
+          board?.update(stepId, { model: step.model, note: standin });
+          emit('chat.step', { ...step, status: 'running', task }, { log: false });
+          r = { ...await runAs(agent.fallback), resumeId: null }; // its session belongs to another maker
+        }
         if (r.resumeId) { resume[agent.id] = r.resumeId; store.chats.append(chatId, { kind: 'resume', agentId: agent.id, resumeId: r.resumeId }); }
         const changed = (r.files ?? await files(project.folder)).slice(0, MAX_FILES);
         const note = refused.length ? `\n\nKaito refused: ${refused.join('; ').slice(0, 2000)}. ${agent.name} asks first, and an API run has nobody to ask.` : '';
-        const result = cut((r.text || out) + note);
+        const result = cut((r.text || out) + note + (standin ? `\n\n(${standin}.)` : ''));
+        board?.update(stepId, { state: 'done', files: changed.length, note: standin });
         emit('chat.step', { ...step, status: 'done', task, text: result, files: changed });
         return `${agent.name} finished.${changed.length ? `\nFiles changed: ${changed.join(', ')}` : ''}\n\n${result.slice(-BACK_TO_BRAIN)}`;
       } catch (e) {
         if (ac.signal.aborted) {
+          board?.update(stepId, { state: 'failed', note: 'Stopped' });
           emit('chat.step', { ...step, status: 'cancelled', task, text: cut(out) });
           throw new RpcError('cancelled');
         }
         const code = e.code ?? 'error';
+        board?.update(stepId, { state: 'failed', note: String(e.message).slice(0, 200) });
         emit('chat.step', { ...step, status: 'failed', task, text: cut(`${out}\n${e.message}`.trim()), error: code });
         return `Error: ${agent.name} could not run (${code}): ${e.message}`; // the brain decides what to do next
       }
@@ -124,7 +154,7 @@ export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw
     let ok = true, error;
     try {
       const r = await runtimeFor(brain).run({
-        cwd: project.folder, prompt, history, instructions: brainPrompt(project, agents, mind ? mind.context(project.slug) : null), model: brain.model, mode: project.mode,
+        cwd: project.folder, prompt, history, instructions: brainPrompt(project, agents, mind ? mind.context(project.slug) : null, shared, board?.text(project.id)), model: brain.model, mode: project.mode,
         approve: project.approve, tools, signal: ac.signal,
         onEvent: e => { if (e.kind === 'delta') emit('chat.delta', { chatId, runId, text: e.text }, { log: false }); },
       });
@@ -167,6 +197,7 @@ export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw
       queues.set(project.id, q);
       const queued = !!q.active || q.waiting.length > 0;
       q.waiting.push(job);
+      if (queued) board?.add({ id: job.runId, chatId, projectId: project.id, project: project.name, agent: '', model: '', title: text, state: 'todo' });
       pump(project.id);
       return { runId: job.runId, queued };
     },
@@ -175,6 +206,7 @@ export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw
         if (q.active?.chatId === chatId) q.active.ac.abort();
         for (const j of q.waiting.filter(j => j.chatId === chatId)) {
           q.waiting.splice(q.waiting.indexOf(j), 1);
+          board?.drop(j.runId);
           emit('chat.done', { chatId, runId: j.runId, ok: false, error: 'cancelled' });
         }
         if (!q.active && !q.waiting.length) queues.delete(projectId);
@@ -182,7 +214,7 @@ export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw
       approvals.denyChat(chatId);
     },
     setBrain(chatId, b) {
-      if (!b || !RUNTIMES.includes(b.runtime)) throw new RpcError('bad_request', 'brain runtime');
+      if (!b || !LEADS.includes(b.runtime)) throw new RpcError('bad_request', 'brain runtime');
       if (!store.chats.meta(chatId)) throw new RpcError('not_found');
       const brain = { runtime: b.runtime, model: typeof b.model === 'string' ? b.model : '', ...(b.provider ? { provider: String(b.provider) } : {}) };
       store.chats.append(chatId, { kind: 'brain', brain });

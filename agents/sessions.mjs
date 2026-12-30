@@ -9,7 +9,7 @@ const CODEX_SHOWN = 60 * 60e3;        // Codex has no process list: shown this l
 const JOB_SHOWN = 24 * 60 * 60e3;
 const CLOSED_SHOWN = 10 * 60e3;
 const TAIL = 2 << 20;
-const TESTS = /\b(npm (run )?test|(pnpm|yarn|bun) (run )?test|node --test|pytest|unittest|cargo (test|nextest)|dotnet test|go test|vitest|jest|playwright test|mvn test|gradlew? test|ctest)\b/;
+export const TESTS = /\b(npm (run )?test|(pnpm|yarn|bun) (run )?test|node --test|pytest|unittest|cargo (test|nextest)|dotnet test|go test|vitest|jest|playwright test|mvn test|gradlew? test|ctest)\b/;
 const ASKS = new Set(['AskUserQuestion', 'ExitPlanMode', 'request_user_input']);
 const EDITS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 

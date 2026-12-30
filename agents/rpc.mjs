@@ -50,7 +50,7 @@ async function ask({ chatId, text, fresh }, { store, orchestrator }) {
   return { chatId: id, project: store.projects.get(projectId).name, ...await orchestrator.send(id, text) };
 }
 
-export async function handle(type, data = {}, { store, approvals, orchestrator, api, sessions }) {
+export async function handle(type, data = {}, { store, approvals, orchestrator, api, sessions, team, skills, board }) {
   switch (type) {
     case 'agents.sessions': return { aiSessions: sessions.read() };
     case 'projects.list': return { projects: store.projects.list() };
@@ -60,7 +60,12 @@ export async function handle(type, data = {}, { store, approvals, orchestrator, 
     case 'projects.keys.list': return { apiKeys: api.keys.list(), api: api.status() };
     case 'projects.keys.create': { const created = api.keys.create(data); return { created, api: await api.sync() }; }
     case 'projects.keys.revoke': api.keys.revoke(data.id); return { api: await api.sync() };
-    case 'agents.list': return { agents: store.agents.list() };
+    case 'agents.list': return team.reply();
+    case 'agents.setTeam': store.team.setMode(data.mode, team.suggested()); return team.reply();
+    case 'agents.skills': if (data.id) skills.set(data.id, data.on); return { skills: skills.list() };
+    case 'agents.board': return { board: board.list() };
+    case 'agents.board.check': board.check(data.id, data.on ?? true); return {};
+    case 'agents.board.clear': board.clear(); return {};
     case 'agents.save': return { agent: store.agents.save(data) };
     case 'agents.remove': store.agents.remove(data.id); return {};
     case 'chat.list': return { chats: store.chats.list(data.projectId) };

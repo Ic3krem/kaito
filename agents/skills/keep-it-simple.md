@@ -1,0 +1,2 @@
+## Skill: Keep it simple
+Solve the whole task with the least new code. In this order: is it needed at all; does the project already have it; does the language or system already do it; is it in a library already installed. Only then write the smallest version that works. No options or layers nobody asked for. Never cut checks on input, error handling that protects data, security or accessibility. Say what you left out.

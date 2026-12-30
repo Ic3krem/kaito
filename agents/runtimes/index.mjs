@@ -5,6 +5,7 @@ import { RpcError } from '../store.mjs';
 import { which } from '../limits.mjs';
 import { createClaudeRuntime } from './claude.mjs';
 import { createCodexRuntime } from './codex.mjs';
+import { createAgyRuntime, findAgy } from './agy.mjs';
 import { createHttpRuntime, baseUrlFor } from './http.mjs';
 
 export function makeRuntimeFor(keys, { find = which } = {}) {
@@ -17,6 +18,7 @@ export function makeRuntimeFor(keys, { find = which } = {}) {
       return createClaudeRuntime({ claudePath, home: os.homedir(), apiKey: byKey ? key('anthropic', 'Anthropic') : undefined });
     }
     if (spec.runtime === 'codex') return createCodexRuntime({ exe: find('codex'), apiKey: byKey ? key('openai', 'OpenAI') : undefined });
+    if (spec.runtime === 'agy') return createAgyRuntime({ exe: findAgy(find) });
     if (spec.runtime === 'http') {
       const provider = spec.provider || 'openai';
       return createHttpRuntime({ baseUrl: baseUrlFor(provider, keys), key: provider === 'ollama' ? keys.ollama : key(provider, provider) });
