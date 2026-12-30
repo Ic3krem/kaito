@@ -51,7 +51,7 @@ async function load() {
   [{ projects }, { agents }] = await Promise.all([call('projects.list'), call('agents.list')]);
   const sel = $('project');
   sel.innerHTML = projects.map(p => `<option value="${escape(p.id)}">${escape(p.name)}</option>`).join('');
-  if (!projects.length) { status('No projects yet. Add one in the Kaito menu (Agents → Projects).'); setRunning(false); return; }
+  if (!projects.length) { status('No projects yet. Add one in the Kaito menu (Team → Projects).'); setRunning(false); return; }
   const last = localStorage.getItem('project');
   sel.value = projects.some(p => p.id === last) ? last : projects[0].id;
   const want = hash.get('chat'); // the chat the notch was showing
