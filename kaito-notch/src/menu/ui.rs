@@ -37,9 +37,11 @@ thread_local! {
 /// Hooks into the host, so this module does not depend on it (set once by `host::run`).
 pub struct Hooks {
     pub set_ai: Box<dyn Fn(bool)>,
-    /// (title, start, end, all day, join link) in Unix ms; Err = text for the form.
+    /// (title, start, end, all day, join link) in local ms; Err = text for the form.
     pub add_event: Box<dyn Fn(String, i64, i64, bool, String) -> Result<(), String>>,
     pub remove_event: Box<dyn Fn(String)>,
+    /// Weeks to move the calendar by; 0 = back to today.
+    pub move_week: Box<dyn Fn(i32)>,
     pub media: Box<dyn Fn(crate::ui::island::Hit)>,
     pub set_volume: Box<dyn Fn(u8)>,
     pub set_output: Box<dyn Fn(usize)>,
@@ -65,12 +67,17 @@ fn hooks() -> Option<Rc<Hooks>> { HOOKS.with(|x| x.borrow().clone()) }
 
 pub fn is_open() -> bool { OPEN.with(|o| o.borrow().is_some()) }
 
+/// The open window, with OPEN let go: showing, hiding or focusing a window sends messages that come straight back here
+/// (the notch loses the keyboard and refreshes this menu), so nothing may hold OPEN while it calls the system.
+fn window() -> Option<MenuWindow> { OPEN.with(|o| o.borrow().as_ref().map(|m| m.win.clone_strong())) }
+
 /// Opens (or raises) the menu at `rect` (DIP on the monitor whose top-left is `origin` px, at `scale`).
 pub fn open(rect: RectF, origin: (i32, i32), scale: f32, view: &View) {
     VIEW.with(|v| *v.borrow_mut() = Some(view.clone()));
-    if is_open() {
+    if let Some(win) = window() {
         refresh(view);
-        OPEN.with(|o| if let Some(m) = o.borrow().as_ref() { m.win.window().set_minimized(false); sys::front(&m.win); });
+        win.window().set_minimized(false);
+        sys::front(&win);
         show_chat();
         return;
     }
@@ -112,17 +119,14 @@ pub fn ask_chat(ask: String, chat: Option<String>) {
 /// On the chat page: the web view over the window's right part (made the first time). Elsewhere: hidden, so a half-written
 /// message is still there on return. It goes with the window.
 fn show_chat() {
-    OPEN.with(|o| {
-        let o = o.borrow();
-        let Some(m) = o.as_ref() else { return };
-        if PAGE.with(|p| p.get()) != Page::Chat { crate::chat::hide(); return; }
-        let (ask, chat) = ASK.with(|a| a.borrow_mut().take()).unwrap_or_default();
-        let r = match crate::core_client::read_core_json(&crate::core_client::default_core_json()) {
-            Some(core) => crate::chat::open(m.win.window(), chat_area(&m.win), &core, &ask, chat.as_deref()),
-            None => Err("Kaito core is not running.".into()),
-        };
-        m.win.set_chat_note(match r { Ok(()) => "Opening the chat…".into(), Err(e) => format!("The chat could not open. {e}").into() });
-    });
+    let Some(win) = window() else { return };
+    if PAGE.with(|p| p.get()) != Page::Chat { crate::chat::hide(); return; }
+    let (ask, chat) = ASK.with(|a| a.borrow_mut().take()).unwrap_or_default();
+    let r = match crate::core_client::read_core_json(&crate::core_client::default_core_json()) {
+        Some(core) => crate::chat::open(win.window(), chat_area(&win), &core, &ask, chat.as_deref()),
+        None => Err("Kaito core is not running.".into()),
+    };
+    win.set_chat_note(match r { Ok(()) => "Opening the chat…".into(), Err(e) => format!("The chat could not open. {e}").into() });
 }
 
 /// Right of the sidebar, in the window's own px.
@@ -132,13 +136,13 @@ fn chat_area(win: &MenuWindow) -> crate::chat::Area {
 }
 
 /// The web view could not start: say why on its page.
-pub fn chat_failed(why: &str) { OPEN.with(|o| if let Some(m) = o.borrow().as_ref() { m.win.set_chat_note(why.into()); }); }
+pub fn chat_failed(why: &str) { if let Some(w) = window() { w.set_chat_note(why.into()); } }
 
 /// The page the menu opens on next (or shows now, if open), by id.
 pub fn set_page(id: &str) {
     let Some(p) = Page::from_id(id) else { return };
     PAGE.with(|c| c.set(p));
-    if let Some(v) = VIEW.with(|v| v.borrow().clone()) { OPEN.with(|o| if let Some(m) = o.borrow().as_ref() { fill(&m.win, &v, p); }); }
+    if let (Some(v), Some(w)) = (VIEW.with(|v| v.borrow().clone()), window()) { fill(&w, &v, p); }
 }
 
 /// Hide now, drop on the next loop turn (a callback of the window may still be running).
@@ -157,15 +161,15 @@ pub fn close() {
 pub fn refresh(view: &View) {
     let same = VIEW.with(|v| v.borrow_mut().replace(view.clone())).is_some_and(|old| old.same(view));
     // the notch calls this on every eye move: the same content waits for `check`, which fills at most once a second
-    OPEN.with(|o| if let Some(m) = o.borrow_mut().as_mut() { m.stale = true; if !same { m.fill(view); } });
+    OPEN.with(|o| if let Some(m) = o.borrow_mut().as_mut() { m.stale = true; });
+    if !same { refill(view); }
 }
 
-impl Open {
-    fn fill(&mut self, view: &View) {
-        (self.stale, self.filled) = (false, Instant::now());
-        fill(&self.win, view, PAGE.with(|p| p.get()));
-        if PAGE.with(|p| p.get()) != Page::Chat { crate::chat::hide(); } // AI went off: the page is gone
-    }
+fn refill(view: &View) {
+    let Some(win) = window() else { return };
+    OPEN.with(|o| if let Some(m) = o.borrow_mut().as_mut() { (m.stale, m.filled) = (false, Instant::now()); });
+    fill(&win, view, PAGE.with(|p| p.get()));
+    if PAGE.with(|p| p.get()) != Page::Chat { crate::chat::hide(); } // AI went off: the page is gone
 }
 
 /// A menu window filled with `view` on `page`, not shown and not wired (look checks).
@@ -254,7 +258,7 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
     win.set_ai(v.ai);
     win.set_page(page.id().into());
     win.set_page_title(title(page).into());
-    win.set_page_action(if page == Page::Tasks { format!("{} due today", v.due_today).into() } else if page == Page::Home { v.date.as_str().into() } else { SharedString::new() });
+    win.set_page_action(if page == Page::Tasks { format!("{} due today", v.due_today).into() } else if page == Page::Home { v.date.as_str().into() } else if page == Page::Calendar { v.week.span().into() } else { SharedString::new() });
     win.set_offline(v.offline);
     let cols: Vec<TaskColumn> = COLUMNS.iter().zip(&v.columns).enumerate().map(|(i, ((key, name), cards))| TaskColumn {
         key: (*key).into(),
@@ -278,7 +282,8 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
     let w = &v.week;
     let ev = |e: &super::WeekEv| WeekEvent { id: e.id.as_str().into(), day: e.day as i32, top: e.top, len: e.len, col: e.col as i32, cols: e.cols as i32, title: e.title.as_str().into(), time: e.time.as_str().into(), kind: e.kind.into(), local: e.local };
     win.set_week_days(keep(win.get_week_days(), w.days.iter().map(|d| SharedString::from(d.as_str())).collect::<Vec<_>>()));
-    win.set_week_today(w.today as i32);
+    win.set_week_today(w.today.map_or(-1, |d| d as i32));
+    win.set_week_sel(w.sel as i32);
     win.set_first_hour(w.first_h as i32);
     win.set_hours((w.last_h - w.first_h) as i32);
     win.set_week_events(keep(win.get_week_events(), w.events.iter().map(ev).collect::<Vec<_>>()));
@@ -432,10 +437,8 @@ fn wire(win: &MenuWindow) {
     win.on_revoke_api_key(move |id| { send("projects.keys.revoke", serde_json::json!({"id": id.as_str()})); send("projects.keys.list", serde_json::json!({})); });
     win.on_copy_api_address(|| {
         let address = VIEW.with(|v| v.borrow().as_ref().map(|v| v.api_address.clone()).unwrap_or_default());
-        OPEN.with(|o| if let Some(m) = o.borrow().as_ref() {
-            crate::host::clipboard::set(&address);
-            m.win.set_toast("Address copied".into());
-        });
+        crate::host::clipboard::set(&address);
+        toast("Address copied");
     });
     // the key goes straight to kaito-core (Credential Manager); nothing here keeps it
     win.on_save_key(move |p, v| send("keys.set", serde_json::json!({"provider": p.as_str(), "value": v.trim()})));
@@ -447,11 +450,12 @@ fn wire(win: &MenuWindow) {
         let (Some(w), Some(v)) = (weak.upgrade(), VIEW.with(|v| v.borrow().clone())) else { return false };
         let r = event_span(v.week.monday, day.max(0) as usize, &time, length.max(0) as usize).map_err(str::to_string).and_then(|(s, e, all)| {
             let h = hooks().ok_or_else(|| "Not ready".to_string())?;
-            (h.add_event)(title.to_string(), crate::calendar::utc_ms(s), crate::calendar::utc_ms(e), all, join.to_string())
+            (h.add_event)(title.to_string(), s, e, all, join.to_string())
         });
         w.set_cal_error(r.as_ref().err().map(|e| e.as_str()).unwrap_or("").into());
         r.is_ok()
     });
+    win.on_move_week(|by| { if let Some(h) = hooks() { (h.move_week)(by); } });
     win.on_remove_event(|id| { if let Some(h) = hooks() { (h.remove_event)(id.to_string()); } });
     win.on_media(|c| {
         use crate::ui::island::Hit;
@@ -485,7 +489,7 @@ fn wire(win: &MenuWindow) {
                 // on the UI thread: the request lasts as long as this thread, i.e. while Kaito runs
                 tiles::keep_awake(on);
                 AWAKE.with(|a| a.set(on));
-                OPEN.with(|o| if let Some(m) = o.borrow().as_ref() { m.win.set_t_awake(on); });
+                if let Some(w) = window() { w.set_t_awake(on); }
             }
             _ => {}
         }
@@ -545,7 +549,7 @@ fn read_tiles() {
         let t = crate::system::tiles::read();
         TILES_BUSY.store(false, std::sync::atomic::Ordering::SeqCst);
         let _ = slint::invoke_from_event_loop(move || {
-            OPEN.with(|o| if let Some(m) = o.borrow().as_ref() { apply_tiles(&m.win, &t); });
+            if let Some(w) = window() { apply_tiles(&w, &t); }
             TILES.with(|x| *x.borrow_mut() = Some(t));
         });
     });
@@ -573,7 +577,7 @@ fn change(f: impl FnOnce() -> Result<(), String> + Send + 'static) {
     std::thread::spawn(move || {
         let err = f().err();
         let _ = slint::invoke_from_event_loop(move || {
-            if let Some(e) = err { OPEN.with(|o| if let Some(m) = o.borrow().as_ref() { m.win.set_toast(e.into()); }); }
+            if let Some(e) = err { toast(&e); }
             read_tiles();
         });
     });
@@ -582,7 +586,7 @@ fn change(f: impl FnOnce() -> Result<(), String> + Send + 'static) {
 /// Where the update stands, for the Settings row and the sidebar.
 pub fn set_update(s: crate::update::State) {
     UPDATE.with(|u| *u.borrow_mut() = s);
-    OPEN.with(|o| if let Some(m) = o.borrow().as_ref() { show_update(&m.win); });
+    if let Some(w) = window() { show_update(&w); }
 }
 
 fn show_update(win: &MenuWindow) {
@@ -593,13 +597,11 @@ fn show_update(win: &MenuWindow) {
 }
 
 /// A line on the open menu's toast (a refused save).
-pub fn toast(text: &str) { OPEN.with(|o| if let Some(m) = o.borrow().as_ref() { m.win.set_toast(text.into()); }); }
+pub fn toast(text: &str) { if let Some(w) = window() { w.set_toast(text.into()); } }
 
 /// The system's folder picker over the menu; the current text when cancelled.
 fn pick_folder(current: &str) -> String {
-    // it blocks: run it after letting go of OPEN
-    let pick = OPEN.with(|o| o.borrow().as_ref().map(|m| sys::picker(&m.win)));
-    let picked = pick.and_then(|p| p());
+    let picked = window().and_then(|w| sys::picker(&w)());
     picked.unwrap_or_else(|| current.to_string())
 }
 
@@ -607,9 +609,9 @@ pub(super) fn close_soon() { slint::Timer::single_shot(Duration::ZERO, close); }
 
 /// Every 250 ms while open: live numbers on the Controls page, and new content that was held back.
 fn check() {
-    OPEN.with(|o| {
+    let late = OPEN.with(|o| {
         let mut o = o.borrow_mut();
-        let Some(m) = o.as_mut() else { return };
+        let Some(m) = o.as_mut() else { return false };
         // live system stats, once a second, only while the Controls page shows them
         if PAGE.with(|p| p.get()) == Page::Controls && m.stats_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
             m.stats_at = Some(Instant::now());
@@ -624,10 +626,9 @@ fn check() {
             m.tiles_at = Some(Instant::now());
             read_tiles();
         }
-        if m.stale && m.filled.elapsed() >= Duration::from_secs(1) {
-            if let Some(v) = VIEW.with(|v| v.borrow().clone()) { m.fill(&v); }
-        }
+        m.stale && m.filled.elapsed() >= Duration::from_secs(1)
     });
+    if late { if let Some(v) = VIEW.with(|v| v.borrow().clone()) { refill(&v); } }
 }
 
 fn title(p: Page) -> &'static str {

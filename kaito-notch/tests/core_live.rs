@@ -156,16 +156,16 @@ fn live_menu_add_and_remove_event() {
     };
 
     let today = View::of(&isl).week;
-    let (s, e, all) = event_span(today.monday, today.today, "14:30", 1).unwrap();
-    assert!(isl.add_event("Dentist", utc_ms(s), utc_ms(e), all, "").is_ok());
-    assert!(isl.add_event("Bad link", utc_ms(s), utc_ms(e), all, "http://x").is_err());
+    let (s, e, all) = event_span(today.monday, today.sel, "14:30", 1).unwrap();
+    assert!(isl.add_event("Dentist", s, e, all, "").is_ok());
+    assert!(isl.add_event("Bad link", s, e, all, "http://x").is_err());
     pump(&mut isl);
     isl.request_calendar(wall_ms());
     pump(&mut isl);
     let w = View::of(&isl).week;
     let ev = w.events.iter().find(|e| e.title == "Dentist").expect("in the week grid").clone();
     println!("{ev:?}");
-    assert_eq!((ev.day, ev.time.as_str(), ev.local, ev.len), (today.today, "14:30", true, 0.5));
+    assert_eq!((ev.day, ev.time.as_str(), ev.local, ev.len), (today.sel, "14:30", true, 0.5));
     assert_eq!(local_ms(utc_ms(s)), s);
 
     isl.remove_event(&ev.id);

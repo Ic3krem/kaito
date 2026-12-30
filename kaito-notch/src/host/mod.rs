@@ -296,7 +296,8 @@ impl App {
             Action::Focus(_) => { self.relayout(); sys::focus(); }
             Action::OpenUrl(u) => {
                 // only web links from calendar data are opened
-                if u.starts_with("https://") { crate::system::shell(u.as_ref()); }
+                // outside this borrow of the app: starting a browser can run other messages first
+                if u.starts_with("https://") { slint::Timer::single_shot(std::time::Duration::ZERO, move || { crate::system::shell(u.as_ref()); }); }
                 self.relayout();
             }
         }
@@ -355,6 +356,7 @@ pub fn run(on_event: Box<dyn FnMut(Event)>, dev: bool) -> Result<(), String> {
             update(|_, i, _| { r = i.add_event(&t, s, e, all, &j).map_err(str::to_string); String::new() });
             r
         }),
+        move_week: Box::new(|by| { update(|_, i, now| { i.click(if by == 0 { Hit::CalToday } else { Hit::CalDay(i.cal_day() + 7 * i64::from(by)) }, 0.0, now); String::new() }); }),
         remove_event: Box::new(|id| { update(|_, i, _| { i.remove_event(&id); String::new() }); }),
         media: Box::new(|hit| { update(|_, i, now| { i.click(hit, 0.0, now); String::new() }); }),
         set_volume: Box::new(|v| {
@@ -559,7 +561,12 @@ impl App {
                 }
                 CoreMsg::Reply { ok: false, id, body } => {
                     eprintln!("kaito-core refused {id}: {body}");
-                    if self.menu_writes.remove(id) { crate::menu::ui::toast(&crate::menu::ai::refusal(body.as_str().unwrap_or_default())); }
+                    if self.menu_writes.remove(id) {
+                        let why = crate::menu::ai::refusal(body.as_str().unwrap_or_default());
+                        // a task added on the notch: the menu may not be open
+                        if crate::menu::ui::is_open() { crate::menu::ui::toast(&why); }
+                        else { let now = self.now(); if self.island.toast(crate::ui::island::TopKind::Low, &why, 4000, None, now) { self.notch.wake(now); } }
+                    }
                     // ponytail: replies are not matched to requests by id; the one ICS add in flight owns the next refusal
                     if std::mem::take(&mut self.ics_pending) {
                         let now = self.now();
@@ -801,7 +808,7 @@ impl App {
         let now = self.now();
         let z = self.island.drag_over(x, y);
         match z {
-            Some(z) if !files.is_empty() => self.island.drop_files(z, files, now),
+            Some(z) if !files.is_empty() => { self.island.drop_files(z, files, now); if self.island.focus.is_some() { sys::focus(); } }
             _ => self.island.drag_leave(),
         }
         self.refresh();
@@ -843,7 +850,7 @@ impl App {
             TIMER_FRAME => self.frame(),
             TIMER_SECOND => {
                 let now = self.now();
-                self.island.second(now);
+                if self.island.second(now) { self.notch.wake(now); }
                 if self.island.refresh_meeting(crate::calendar::wall_ms()) { self.notch.wake(now); }
                 self.island.clock = clock();
                 sys::kill_timer(TIMER_SECOND);

@@ -15,6 +15,9 @@ use crate::sound::Sound;
 use skia_safe::{Canvas, Paint, PaintStyle};
 use std::{cell::RefCell, time::Instant};
 
+/// Characters the chat box takes (dropped files put their paths in it).
+const ASK_MAX: usize = 2000;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TopKind { None, Stats, Vol, Meet, Focus, Done, Dl, Chg, Low }
 
@@ -33,7 +36,7 @@ pub enum Hit { Tab(Tab), Gear,
     Thread, NewChat, FullChat,
     /// GitHub tab: the repository, its latest release, an activity row (index into the items).
     GitRepo, GitRelease, GitItem(usize),
-    LyricsYes, LyricsNo, LyricsView, Pact, PPlay, PReset, TAdd, Task(usize), Join, MPrev, MPlay, MNext, Dev, Vol(RectF), Allow, Deny, Input(InputId), Send, Give(usize), Unpark(usize), Zone(Zone),
+    LyricsYes, LyricsNo, LyricsView, Pact, PPlay, PReset, TAdd, Task(usize), Join, NewEvent, CalToday, MPrev, MPlay, MNext, Dev, Vol(RectF), Allow, Deny, Input(InputId), Send, Give(usize), Unpark(usize), Zone(Zone),
     /// Calendar tab: month arrows, a day (local day number), Day/Week, + Event, an event's Join (index into the events).
     CalPrev, CalNext, CalDay(i64), CalView, CalAdd, CalJoin(usize) }
 
@@ -157,7 +160,7 @@ pub struct Island {
 impl Island {
     pub fn sample() -> Self {
         Island {
-            s: State::sample(), camera: None, tab: Tab::Today, ai: true, ask: TextInput::new(500), add: TextInput::new(500), add_open: false,
+            s: State::sample(), camera: None, tab: Tab::Today, ai: true, ask: TextInput::new(ASK_MAX), add: TextInput::new(500), add_open: false,
             focus: None, clock: String::new(), live: None, core_out: Vec::new(), chat_out: None, thread: Thread::default(), open: false, unread: false, git: Default::default(), git_new: false, ai_agents: serde_json::Value::Null, projects: serde_json::Value::Null, team: serde_json::Value::Null, skills: serde_json::Value::Null, board: serde_json::Value::Null, keys: serde_json::Value::Null, api_keys: serde_json::Value::Null, api: serde_json::Value::Null, limits: Vec::new(), ai_sessions: None, sound_out: None, media_live: false, media_off: false, battery_live: false, np: None, sessions: Vec::new(), hot: None, cover: None, media_out: Vec::new(), lyrics_pref: None, lyrics_out: Vec::new(), pref_out: None, lyrics: None, lyrics_asked: String::new(), lyrics_view: false, sent_until: 0, cal: None, cal_view: None, cal_sel: None, cal_week_on: false, meet_skip: None, cal_err: false, runs: Vec::new(), ai_off_ask: None, fade: [0.0; 3], hits: RefCell::new(Vec::new()),
         }
     }
@@ -406,8 +409,8 @@ impl Island {
         moving
     }
 
-    /// Drop expired toasts; tick the sample clocks once a second (artifact setInterval 1000).
-    pub fn second(&mut self, now: u64) {
+    /// Drop expired toasts; tick the clocks once a second. True when it raised a toast that should wake the pill.
+    pub fn second(&mut self, now: u64) -> bool {
         if matches!(&self.s.toast, Some(t) if now >= t.until) { self.s.toast = None; }
         if self.media_live {
             if let Some(np) = &self.np { self.s.mus.pos = (np.position_now(Instant::now()) / 1000) as u32; }
@@ -421,13 +424,24 @@ impl Island {
         if s.pomo.run {
             s.pomo.left = s.pomo.left.saturating_sub(1);
             if s.pomo.left == 0 {
-                if s.pomo.focus { self.release_held(now); }
-                let s = &mut self.s;
-                s.pomo.focus = !s.pomo.focus;
-                s.pomo.len = if s.pomo.focus { 25 * 60 } else { 5 * 60 };
-                s.pomo.left = s.pomo.len;
+                // said while it is a break: focus time is silent and holds messages back
+                let over = s.pomo.focus;
+                s.pomo.focus = false;
+                let text = match (over, std::mem::take(&mut s.held).len()) {
+                    (false, _) => "Break is over: back to focus".into(),
+                    (true, 0) => "Focus is over: take a break".into(),
+                    (true, n) => format!("Focus is over · {n} update{} waited", if n > 1 { "s" } else { "" }),
+                };
+                self.chime(Sound::Done);
+                let woke = self.toast(TopKind::Done, &text, 6000, None, now);
+                let p = &mut self.s.pomo;
+                p.focus = !over;
+                p.len = if p.focus { 25 * 60 } else { 5 * 60 };
+                p.left = p.len;
+                return woke;
             }
         }
+        false
     }
 
     /// Shows a toast; false when focus mode held it back (then nothing should wake).
@@ -471,11 +485,14 @@ impl Island {
             Hit::CalDay(d) => {
                 self.cal_sel = Some(d);
                 let (y, m, _) = cal::ymd(d);
-                if (y, m) != self.cal_month() { self.cal_view = Some((y, m)); self.request_calendar(cal::wall_ms()); }
+                self.cal_view = Some((y, m));
+                self.request_calendar(cal::wall_ms());
                 Action::Relayout
             }
+            Hit::CalToday => { (self.cal_sel, self.cal_view) = (None, None); self.request_calendar(cal::wall_ms()); Action::Relayout }
             Hit::CalView => { self.cal_week_on = !self.cal_week_on; Action::Relayout }
             Hit::CalAdd => Action::OpenMenuPage("calendar"),
+            Hit::NewEvent => { (self.cal_sel, self.cal_view) = (None, None); Action::OpenMenuPage("calendar") }
             Hit::CalJoin(i) => match self.cal.as_ref().and_then(|e| e.get(i)).and_then(|e| e.join.clone()) {
                 Some(u) => Action::OpenUrl(u),
                 None => Action::None,
@@ -541,12 +558,10 @@ impl Island {
             }
             Hit::Give(_) if !self.ai => { self.toast(TopKind::Low, "Turn on AI agents to give files to Kaito", 3000, None, now); Action::Relayout }
             Hit::Give(i) => {
-                if i < s.shelf.len() {
-                    let f = shelf_name(&s.shelf.remove(i)).to_string();
-                    if let Some(a) = s.agents.first_mut() { a.t = format!("reading {f}"); a.busy = true; }
-                    self.toast(TopKind::Done, &format!("Kaito got {f}"), 2500, None, now);
-                }
-                Action::Relayout
+                if i >= s.shelf.len() { return Action::Relayout; }
+                let f = s.shelf[i].clone();
+                if self.give(&[f], now) == 1 { self.s.shelf.remove(i); }
+                Action::Focus(InputId::Ask)
             }
             Hit::Unpark(i) => { if i < s.shelf.len() { s.shelf.remove(i); } Action::Relayout }
             Hit::Zone(_) => Action::None,
@@ -820,14 +835,16 @@ impl Island {
         self.refresh_meeting(wall)
     }
 
-    /// The menu's Add event / Remove: only kaito-core keeps events. Times are Unix ms.
+    /// The menu's Add event / Remove: only kaito-core keeps events. Times are local ms.
     pub fn add_event(&mut self, title: &str, start: i64, end: i64, all_day: bool, join: &str) -> Result<(), &'static str> {
         if self.live != Some(true) { return Err("Kaito core is not running, so events cannot be saved."); }
         let title = title.trim();
         if title.is_empty() { return Err("Give the event a title"); }
+        if title.encode_utf16().count() > 500 { return Err("Make the title shorter: 500 characters at most"); } // kaito-core's limit
         let join = join.trim();
         if !join.is_empty() && !join.starts_with("https://") { return Err("The join link must start with https://"); }
-        let mut d = serde_json::json!({"title": title, "start": cal::ms_iso(start), "end": cal::ms_iso(end), "allDay": all_day});
+        let iso = |t| cal::ms_iso(if all_day { t } else { cal::utc_ms(t) }); // an all-day event is a date, not a moment
+        let mut d = serde_json::json!({"title": title, "start": iso(start), "end": iso(end), "allDay": all_day});
         if !join.is_empty() { d["joinUrl"] = join.into(); }
         self.core_out.push(("calendar.add".into(), d));
         Ok(())
@@ -849,7 +866,23 @@ impl Island {
 
     pub fn drag_leave(&mut self) { self.s.dropping = false; self.hot = None; }
 
-    /// Files dropped on a zone. Park keeps their paths (the files never move); Give hands the names to the agents,
+    /// Puts file paths into the chat box, ready for what to do with them. Returns how many fit.
+    fn give(&mut self, paths: &[String], now: u64) -> usize {
+        self.show_chat();
+        self.focus = Some(InputId::Ask);
+        self.ask.end();
+        let mut n = 0;
+        for p in paths {
+            let t = format!("{}\"{p}\" ", if self.ask.is_empty() || self.ask.text().ends_with(' ') { "" } else { " " });
+            if self.ask.text().chars().count() + t.chars().count() > ASK_MAX { break; }
+            self.ask.insert(&t);
+            n += 1;
+        }
+        if n < paths.len() { self.toast(TopKind::Low, &format!("Only {n} of {} files fit in one message", paths.len()), 4000, None, now); }
+        n
+    }
+
+    /// Files dropped on a zone. Park keeps their paths (the files never move); Give puts them in the chat box,
     /// or with AI off says so and keeps nothing.
     pub fn drop_files(&mut self, zone: Zone, paths: Vec<std::path::PathBuf>, now: u64) {
         self.drag_leave();
@@ -858,9 +891,7 @@ impl Island {
             Zone::Park => { self.s.shelf.extend(paths.iter().map(|p| p.display().to_string())); self.tab = Tab::Today; }
             Zone::Kaito if !self.ai => { self.toast(TopKind::Low, "Turn on AI agents to give files to Kaito", 3000, None, now); }
             Zone::Kaito => {
-                let name = shelf_name(&paths[0].display().to_string()).to_string();
-                if let Some(a) = self.s.agents.first_mut() { a.t = format!("reading {name}"); a.busy = true; }
-                self.toast(TopKind::Done, &format!("Kaito got {name}"), 2500, None, now);
+                self.give(&paths.iter().map(|p| p.display().to_string()).collect::<Vec<_>>(), now);
             }
         }
     }
@@ -907,10 +938,11 @@ impl Island {
     /// Ask kaito-core for yesterday to two days ahead, and the accounts' status.
     pub fn request_calendar(&mut self, wall: i64) {
         if self.live != Some(true) { return; }
-        // covers the menu's Monday-to-Sunday week, the island's next day, and the Calendar tab's month grid
+        // covers the menu's Monday-to-Sunday week (today's and the picked one), the island's next day, and the Calendar tab's month grid
         let (y, m) = self.cal_month();
         let cells = cal::month_cells(y, m);
-        let (from, to) = (cal::utc_ms(cells[0] * DAY_MS).min(wall - 8 * DAY_MS), cal::utc_ms((cells[41] + 1) * DAY_MS).max(wall + 8 * DAY_MS));
+        let sel = self.cal_day();
+        let (from, to) = (cal::utc_ms(cells[0].min(sel - 7) * DAY_MS).min(wall - 8 * DAY_MS), cal::utc_ms((cells[41] + 1).max(sel + 7) * DAY_MS).max(wall + 8 * DAY_MS));
         self.core_out.push(("calendar.range".into(), serde_json::json!({"from": cal::ms_iso(from), "to": cal::ms_iso(to)})));
         self.core_out.push(("calendar.accounts".into(), serde_json::json!({})));
     }
@@ -1393,7 +1425,7 @@ impl Island {
             let add = RectF { x: nc.x + 10.0, y: nc.y + nc.h - 8.0 - 20.0, w: 92.0, h: 20.0 };
             rrect(cv, add, 10.0, white(0.14));
             text_center(cv, "Add an event", add, &font(W::Semibold, 10.5), white(1.0));
-            self.push(add, Hit::Gear); // opens the menu (its Calendar page comes with the menu task)
+            self.push(add, Hit::NewEvent);
             return;
         };
         text(cv, &c.range, nc.x + 10.0, y + 7.0, &font(W::Regular, 11.0), white(0.5), nc.w - 20.0);

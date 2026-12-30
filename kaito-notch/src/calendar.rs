@@ -25,6 +25,8 @@ pub fn parse(events: &Value) -> Vec<CalEvent> {
         join: e.get("joinUrl").and_then(Value::as_str).filter(|u| u.starts_with("https://")).map(str::to_string),
         provider: e.get("provider").and_then(Value::as_str).unwrap_or("").to_string(),
     })).collect();
+    // all-day events are dates (UTC midnights); Kaito 3.1 and older saved its own as local midnights
+    for e in v.iter_mut().filter(|e| e.all_day && e.start.rem_euclid(DAY_MS) != 0) { (e.start, e.end) = (local_ms(e.start), local_ms(e.end)); }
     v.sort_by_key(|e| e.start);
     v
 }

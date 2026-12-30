@@ -142,13 +142,16 @@ pub struct Media {
 #[derive(Clone, Debug, PartialEq)]
 pub struct WeekEv { pub id: String, pub day: usize, pub top: f32, pub len: f32, pub col: usize, pub cols: usize, pub title: String, pub time: String, pub kind: &'static str, pub local: bool }
 
-/// Monday to Sunday of this week (local). `first_h..last_h` is the visible part of the day.
+/// Monday to Sunday of the picked week (local). `first_h..last_h` is the visible part of the day.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Week {
     /// Local midnight of Monday, in `local_ms` terms.
     pub monday: i64,
     pub days: Vec<String>,
-    pub today: usize,
+    /// None: another week.
+    pub today: Option<usize>,
+    /// The picked day.
+    pub sel: usize,
     pub first_h: u32,
     pub last_h: u32,
     pub events: Vec<WeekEv>,
@@ -158,6 +161,15 @@ pub struct Week {
 }
 
 const DAY: i64 = 86_400_000;
+
+impl Week {
+    /// "Dec 28 – Jan 3"
+    pub fn span(&self) -> String {
+        let at = |d: i64| { let (_, m, day) = crate::calendar::ymd(d); (&MO_LONG[(m - 1).clamp(0, 11) as usize][..3], day) };
+        let (a, b) = (at(self.monday.div_euclid(DAY)), at(self.monday.div_euclid(DAY) + 6));
+        if a.0 == b.0 { format!("{} {} – {}", a.0, a.1, b.1) } else { format!("{} {} – {} {}", a.0, a.1, b.0, b.1) }
+    }
+}
 const WD: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const WD_LONG: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const MO_LONG: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -171,6 +183,7 @@ pub const LENGTHS: [(&str, Option<i64>); 7] = [("15 min", Some(15)), ("30 min", 
 /// "9", "9:30", "09:30", "930", "2:15 pm" → minutes after midnight.
 pub fn parse_time(s: &str) -> Option<i64> {
     let s = s.trim().to_ascii_lowercase();
+    if !s.is_ascii() { return None; } // it is cut by bytes below
     let (s, pm) = match s.strip_suffix("pm").or_else(|| s.strip_suffix("p")) {
         Some(r) => (r.trim().to_string(), Some(true)),
         None => match s.strip_suffix("am").or_else(|| s.strip_suffix("a")) { Some(r) => (r.trim().to_string(), Some(false)), None => (s, None) },
@@ -202,22 +215,27 @@ pub fn hm(local: i64) -> String { let m = local.rem_euclid(DAY) / 60_000; format
 /// An event is drawn at least 20 px high (calendar.slint, 36 px an hour), so it takes up this long beside the next one.
 const MIN_SHOWN: i64 = 35 * 60_000;
 
-/// The week grid for `events` around `now_local` (local ms). `local` maps Unix ms to local ms.
-pub fn week(events: &[CalEvent], now_local: i64, local: impl Fn(i64) -> i64) -> Week {
+/// The grid of the week that has the local day number `sel`. `now_local` is local ms, `local` maps Unix ms to local ms.
+pub fn week(events: &[CalEvent], now_local: i64, sel: i64, local: impl Fn(i64) -> i64) -> Week {
     let today_day = now_local.div_euclid(DAY);
-    let today = weekday(today_day);
-    let monday = (today_day - today as i64) * DAY;
+    let monday = (sel - weekday(sel) as i64) * DAY;
+    let today = usize::try_from(today_day - monday / DAY).ok().filter(|d| *d < 7);
     let days = (0..7).map(|i| format!("{} {}", WD[i], ms_iso(monday + i as i64 * DAY)[8..10].trim_start_matches('0'))).collect();
     let (mut first_h, mut last_h) = (8u32, 18u32);
     let mut timed: Vec<(usize, i64, i64, &CalEvent)> = Vec::new();
     let mut all_day = Vec::new();
     for e in events {
+        if e.all_day {
+            let kind = match e.provider.as_str() { "microsoft" => "m", "google" => "g", "local" => "l", _ => "i" };
+            let (first, last) = crate::calendar::event_days(e, &local);
+            for day in (first - monday / DAY).max(0)..=(last - monday / DAY).min(6) {
+                all_day.push(WeekEv { id: e.id.clone(), day: day as usize, top: 0.0, len: 0.0, col: 0, cols: 1, title: e.title.clone(), time: String::new(), kind, local: e.provider == "local" });
+            }
+            continue;
+        }
         let (s, en) = (local(e.start), local(e.end));
         let day = (s - monday).div_euclid(DAY);
         if !(0..7).contains(&day) { continue; }
-        let kind = match e.provider.as_str() { "microsoft" => "m", "google" => "g", "local" => "l", _ => "i" };
-        let ev = WeekEv { id: e.id.clone(), day: day as usize, top: 0.0, len: 0.0, col: 0, cols: 1, title: e.title.clone(), time: String::new(), kind, local: e.provider == "local" };
-        if e.all_day { all_day.push(ev); continue; }
         // ponytail: an event past midnight is cut at the end of its first day
         let (sm, em) = (s - monday - day * DAY, (en - monday - day * DAY).min(DAY).max(s - monday - day * DAY + 15 * 60_000));
         first_h = first_h.min((sm / 3_600_000) as u32);
@@ -248,7 +266,7 @@ pub fn week(events: &[CalEvent], now_local: i64, local: impl Fn(i64) -> i64) -> 
     }
     close(&mut out, &mut cluster, &mut ends);
     let into_day = now_local.rem_euclid(DAY) as f32 / 3_600_000.0;
-    Week { monday, days, today, first_h, last_h, events: out, all_day, now: (into_day >= first_h as f32 && into_day < last_h as f32).then(|| into_day - first_h as f32) }
+    Week { monday, days, today, sel: weekday(sel), first_h, last_h, events: out, all_day, now: (today.is_some() && into_day >= first_h as f32 && into_day < last_h as f32).then(|| into_day - first_h as f32) }
 }
 
 pub const COLUMNS: [(&str, &str); 3] = [("todo", "To do"), ("doing", "Doing"), ("done", "Done")];
@@ -331,7 +349,7 @@ impl View {
             ai: isl.ai(), offline: isl.live == Some(false), columns: task_columns(&s.tasks, &today), due_today: due_today(&s.tasks, &today),
             date: long_date(now_local),
             next: events.and_then(|e| next_card(e, wall, local_ms)),
-            week: week(events.unwrap_or(&[]), now_local, local_ms),
+            week: week(events.unwrap_or(&[]), now_local, isl.cal_day(), local_ms),
             media,
             approvals: s.apps.iter().map(|a| (a.id.clone().unwrap_or_default(), a.who.clone(), a.what())).collect(),
             jobs: s.agents.iter().map(|a| (a.n.clone(), a.t.clone(), a.busy)).collect(),
@@ -471,9 +489,14 @@ mod tests {
             ev("e", "2026-12-07T07:00:00Z", "2026-12-07T08:00:00Z", "ics"),
             ev("x", "2026-12-14T09:00:00Z", "2026-12-14T10:00:00Z", "local"),
         ];
-        let w = week(&evs, now, |t| t);
+        let w = week(&evs, now, now / DAY, |t| t);
         assert_eq!(w.days[0], "Mon 7");
-        assert_eq!((w.today, w.first_h, w.last_h), (3, 7, 18));
+        assert_eq!((w.today, w.sel, w.first_h, w.last_h), (Some(3), 3, 7, 18));
+        let next = week(&evs, now, now / DAY + 7, |t| t);
+        assert_eq!((next.days[0].as_str(), next.today, next.now, next.events.len(), next.span().as_str()), ("Mon 14", None, None, 1, "Dec 14 – 20"));
+        let holiday = CalEvent { all_day: true, ..ev("h", "2026-12-06T00:00:00Z", "2026-12-09T00:00:00Z", "google") };
+        let west = week(&[holiday], now, now / DAY, |t| t - 5 * 3_600_000);
+        assert_eq!(west.all_day.iter().map(|e| e.day).collect::<Vec<_>>(), [0, 1], "a date is not moved to local time; Sunday to Tuesday");
         let by = |id: &str| w.events.iter().find(|e| e.id == id).unwrap().clone();
         assert!(w.events.iter().all(|e| e.id != "x"), "next week is left out");
         let (a, b, c, d) = (by("a"), by("b"), by("c"), by("d"));
@@ -564,7 +587,7 @@ mod tests {
     #[test]
     fn short_events_do_not_cover_the_next_one() {
         let now = iso_ms("2026-12-10T12:00:00Z").unwrap();
-        let w = week(&[ev("a", "2026-12-10T09:00:00Z", "2026-12-10T09:15:00Z", "local"), ev("b", "2026-12-10T09:15:00Z", "2026-12-10T10:00:00Z", "local"), ev("c", "2026-12-10T10:00:00Z", "2026-12-10T11:00:00Z", "local")], now, |t| t);
+        let w = week(&[ev("a", "2026-12-10T09:00:00Z", "2026-12-10T09:15:00Z", "local"), ev("b", "2026-12-10T09:15:00Z", "2026-12-10T10:00:00Z", "local"), ev("c", "2026-12-10T10:00:00Z", "2026-12-10T11:00:00Z", "local")], now, now / DAY, |t| t);
         assert_eq!(w.events.iter().map(|e| (e.col, e.cols)).collect::<Vec<_>>(), [(0, 2), (1, 2), (0, 1)]);
     }
 }

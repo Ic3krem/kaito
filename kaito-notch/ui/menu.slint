@@ -90,6 +90,7 @@ export component MenuWindow inherits Window {
     // calendar
     in property <[string]> week-days;
     in property <int> week-today;
+    in property <int> week-sel;
     in property <int> first-hour;
     in property <int> hours;
     in property <[WeekEvent]> week-events;
@@ -189,6 +190,7 @@ export component MenuWindow inherits Window {
     callback open-link(string);
     callback add-event(string, int, string, int, string) -> bool;
     callback remove-event(string);
+    callback move-week(int);
     callback media(string);
     callback set-volume(int);
     callback set-output(int);
@@ -413,6 +415,7 @@ export component MenuWindow inherits Window {
                                 room: page-box.room;
                                 days: root.week-days;
                                 today: root.week-today;
+                                sel: root.week-sel;
                                 first-hour: root.first-hour;
                                 hours: root.hours;
                                 events: root.week-events;
@@ -423,6 +426,7 @@ export component MenuWindow inherits Window {
                                 can-add: root.can-add;
                                 add(t, d, s, l, j) => { return root.add-event(t, d, s, l, j); }
                                 remove(id) => { root.remove-event(id); }
+                                move-week(by) => { root.move-week(by); }
                             }
                             if root.page == "media": MediaPage {
                                 title: root.m-title;

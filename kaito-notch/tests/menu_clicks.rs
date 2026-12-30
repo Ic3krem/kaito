@@ -76,6 +76,13 @@ fn menu_controls_answer() {
     assert_eq!(took(), ["ai false", "ai false"], "still on after the first click was refused");
     w.hide().unwrap();
 
+    let w = open(Page::Calendar);
+    let l = log.clone(); w.on_move_week(move |by| l.borrow_mut().push(format!("week {by}")));
+    click(&w, 210.0, 121.0);
+    click(&w, 231.0, 121.0);
+    assert_eq!(took(), ["week -1", "week 1"], "the arrows beside the day names");
+    w.hide().unwrap();
+
     let w = open(Page::Media);
     let y = 368.0;
     click(&w, 320.0 + 474.0 / 2.0, y);

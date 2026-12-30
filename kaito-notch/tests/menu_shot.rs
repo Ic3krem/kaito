@@ -46,7 +46,7 @@ fn menu_pages_render() {
         let view = View {
             camera: true,
             ai, offline: false, columns: task_columns(&tasks, "2026-12-10"), due_today: 1, date: "Thursday, December 10".into(),
-            next: next_card(&evs, now, |t| t), week: week(&evs, now, |t| t), media: media.clone(),
+            next: next_card(&evs, now, |t| t), week: week(&evs, now, now / 86_400_000, |t| t), media: media.clone(),
             approvals: vec![("a1".into(), "Claude".into(), "run npm install in kaito-notch".into()), ("a2".into(), "Codex".into(), "run cargo test".into())],
             jobs: vec![("Refactor scheduler tests".into(), "Running · 4 min".into(), true), ("Summarise inbox".into(), "waiting on you".into(), false)],
             ai_sessions: [("Weekly numbers", "Claude", "No result from Bash · 12 min", "quiet"), ("Fix login page", "Claude", "Running Bash", "working"), ("site", "Codex", "Says done · 3 files edited, no test run seen · 2 min ago", "done")]
