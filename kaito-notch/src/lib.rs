@@ -21,3 +21,4 @@ pub mod signals;
 pub mod sound;
 pub mod system;
 pub mod ui;
+pub mod update;

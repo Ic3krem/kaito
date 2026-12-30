@@ -154,6 +154,8 @@ export component Field inherits Rectangle {
     forward-focus: ti;
     Text {
         x: 8px;
+        width: parent.width - 16px;
+        overflow: elide;
         text: root.placeholder;
         visible: ti.text == "";
         color: #85868b; // 5.2:1 on the field

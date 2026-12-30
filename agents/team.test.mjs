@@ -94,7 +94,7 @@ test('everyone gets the rules and skills; a refused model falls back to Main and
   const { seen, board } = await run((spec, o) => { if (spec.runtime === 'agy') throw new RpcError('agy_error', 'model not found'); return { text: 'found it', resumeId: null, files: [] }; },
     async o => back = await hand(o, 'researcher', 'look this up'));
   assert.equal(seen[0].o.model, 'claude-opus-5-6', 'Main leads');
-  for (const s of seen) { assert.match(s.o.instructions, /# Shared rules/); assert.match(s.o.instructions, /Skill: Plan first/); }
+  for (const s of seen) { assert.match(s.o.instructions, /# Shared rules/); assert.match(s.o.instructions, /# How to lay out an answer/); assert.match(s.o.instructions, /Skill: Plan first/); }
   assert.match(back, /Gemini Neon could not run, so Claude Opus 5\.6 stepped in/);
   const [card] = board.list();
   assert.deepEqual([card.state, card.model], ['done', 'Claude Opus 5.6']);

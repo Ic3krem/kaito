@@ -47,8 +47,15 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\kaito.exe"; WorkingDir: "{app}"; Description: "Start Kaito"; Flags: postinstall nowait skipifsilent
+; Kaito's own update (kaito-notch/src/update.rs) installs silently and wants Kaito back
+Filename: "{app}\kaito.exe"; WorkingDir: "{app}"; Flags: nowait; Check: Relaunch
 
 [Code]
+function Relaunch(): Boolean;
+begin
+  Result := WizardSilent() and (ExpandConstant('{param:relaunch|0}') = '1');
+end;
+
 // Files in use can't be replaced: stop the notch and core (and core's agents child) first. Data in %APPDATA%\Kaito stays.
 procedure StopKaito();
 var Code: Integer;

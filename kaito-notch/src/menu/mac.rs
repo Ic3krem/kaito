@@ -18,6 +18,9 @@ pub fn closed() {
     if let Some(m) = MainThreadMarker::new() { NSApplication::sharedApplication(m).setActivationPolicy(NSApplicationActivationPolicy::Accessory); }
 }
 
+/// macOS moves a window that would be off every screen by itself.
+pub fn on_screen(_: slint::PhysicalPosition, _: slint::PhysicalSize) -> bool { true }
+
 /// Asks for a folder; None when cancelled. Run it after letting go of the menu's state: it blocks.
 pub fn picker(_: &MenuWindow) -> impl FnOnce() -> Option<String> + use<> {
     || {

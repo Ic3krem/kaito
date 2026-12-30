@@ -285,6 +285,7 @@ export component TeamPage inherits Rectangle {
     property <string> confirm; // id waiting for a second click on Remove
     in-out property <int> tab; // 0 the agents, 1 the projects
     in property <bool> simple; // the suggested team
+    in property <length> page-w;
     callback set-team(string);
 
     if root.tab == 1: VerticalLayout {
@@ -317,9 +318,9 @@ export component TeamPage inherits Rectangle {
                         Text { text: p.name; color: T.ink; font-size: 14px; font-weight: 600; }
                         Sub { text: p.folder; font-size: 12px; overflow: elide; }
                         if p.slug != "": HorizontalLayout {
-                            spacing: 6px;
+                            spacing: root.page-w >= 600px ? 6px : 3px;
                             alignment: start;
-                            Sub { text: "Brain:"; font-size: 12px; vertical-alignment: center; }
+                            if root.page-w >= 600px: Sub { text: "Brain:"; font-size: 12px; vertical-alignment: center; }
                             Chip { text: "spec.md"; clicked => { root.open-brain(p.slug, "spec"); } }
                             Chip { text: "notes.md"; clicked => { root.open-brain(p.slug, "notes"); } }
                             Chip { text: "skills"; clicked => { root.open-brain(p.slug, "skills"); } }
@@ -352,10 +353,12 @@ export component TeamPage inherits Rectangle {
             save(a) => { if root.save-agent(a) { root.agent-open = false; } }
         }
         if root.agents.length == 0: Sub { text: "Waiting for kaito-agents. It runs while AI agents is on and needs Node.js."; font-size: 12px; }
-        // cards: two a row for the suggested team (they say why each model was picked), else three
+        // cards
         Rectangle {
             property <length> gap: 10px;
-            property <int> per: root.simple ? 2 : 3;
+            // by width: a card is at least 200 px, 290 for the suggested team (they say why each model was picked)
+            property <int> fit: max(1, min(4, floor((self.width + self.gap) / ((root.simple ? 290px : 200px) + self.gap))));
+            property <int> per: fit == 3 && root.agents.length == 4 ? 2 : fit; // not three and one
             property <length> cw: (self.width - (self.per - 1) * self.gap) / self.per;
             property <length> ch: root.simple ? 128px : 152px;
             height: ceil(root.agents.length / self.per) * (self.ch + self.gap) - (root.agents.length > 0 ? self.gap : 0px);
@@ -474,6 +477,7 @@ export component ApiCard inherits Card {
 
 export component KeysCard inherits Card {
     in property <[KeyRowUi]> keys;
+    in property <bool> tight;
     callback save-key(string, string);
     callback remove-key(string);
     VerticalLayout {
@@ -484,7 +488,7 @@ export component KeysCard inherits Card {
         for k[i] in root.keys: Row {
             last: i == root.keys.length - 1;
             VerticalLayout {
-                width: 190px;
+                width: root.tight ? 140px : 190px;
                 alignment: center;
                 Text { text: k.label; color: T.ink; font-size: 14px; }
                 Sub { text: k.status; font-size: 12px; color: k.set ? #63d9a0 : #9a9b9f; }

@@ -8,7 +8,8 @@ component HomeCard inherits Card {
     in property <string> note;
     in property <bool> opens: true; // a click opens a page
     callback clicked;
-    min-height: max(104px, l.min-height);
+    in property <length> low: 104px; // at least this high
+    min-height: max(low, l.min-height);
     preferred-width: 0px;
     horizontal-stretch: 1;
     background: root.opens && ta.has-hover ? #1f2024 : T.card;
@@ -19,7 +20,7 @@ component HomeCard inherits Card {
         spacing: 4px;
         alignment: start;
         Heading { text: root.title; font-size: 14px; }
-        Heading { text: root.big; font-size: 24px; wrap: word-wrap; }
+        Heading { text: root.big; font-size: root.low > 130px ? 32px : 24px; wrap: word-wrap; }
         Sub { text: root.note; font-size: 12px; wrap: word-wrap; }
     }
     ta := TouchArea { clicked => { root.clicked(); } }
@@ -30,6 +31,7 @@ component ListCard inherits Card {
     in property <string> title;
     callback clicked;
     preferred-width: 0px;
+    vertical-stretch: 1;
     background: ta.has-hover ? #1f2024 : T.card;
     accessible-role: groupbox;
     accessible-label: title;
@@ -45,6 +47,7 @@ component ListCard inherits Card {
 }
 
 export component HomePage inherits Rectangle {
+    in property <length> room; // the height to fill
     in property <string> next-title;
     in property <string> next-note;
     in property <int> due;
@@ -62,15 +65,17 @@ export component HomePage inherits Rectangle {
 
     VerticalLayout {
         spacing: 10px;
-        alignment: start;
         if root.ai && root.approvals.length > 0: WaitingCard { approvals: root.approvals; decide(id, ok) => { root.decide(id, ok); } }
         HorizontalLayout {
+            property <length> low: max(104px, root.room / 6);
+            vertical-stretch: 0;
             spacing: 10px;
-            HomeCard { title: "Next meeting"; big: root.next-title; note: root.next-note; clicked => { root.go("calendar"); } }
-            HomeCard { title: "Tasks"; big: root.due + " due today"; note: root.doing + " in progress · " + root.done + " done"; clicked => { root.go("tasks"); } }
-            HomeCard { title: "Focus"; opens: false; big: root.focus-big; note: root.focus-note; }
+            HomeCard { low: parent.low; title: "Next meeting"; big: root.next-title; note: root.next-note; clicked => { root.go("calendar"); } }
+            HomeCard { low: parent.low; title: "Tasks"; big: root.due + " due today"; note: root.doing + " in progress · " + root.done + " done"; clicked => { root.go("tasks"); } }
+            HomeCard { low: parent.low; title: "Focus"; opens: false; big: root.focus-big; note: root.focus-note; }
         }
         if root.ai: HorizontalLayout {
+            vertical-stretch: 1;
             spacing: 10px;
             ListCard {
                 horizontal-stretch: 3;
@@ -87,5 +92,6 @@ export component HomePage inherits Rectangle {
                 for b in root.claude-bars: VerticalLayout { padding-top: 6px; Bar { name: b.label; used: b.pct; note: b.note; } }
             }
         }
+        if !root.ai: Rectangle { vertical-stretch: 1; }
     }
 }

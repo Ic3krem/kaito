@@ -50,9 +50,15 @@ fn menu_controls_answer() {
     w.hide().unwrap();
 
     let w = open(Page::Settings);
-    click(&w, 780.0, 366.0); // the Edge dropdown (no camera row in this view) opens
+    w.window().set_size(slint::LogicalSize::new(880.0, 720.0));
+    w.window().take_snapshot().unwrap();
+    click(&w, 825.0, 121.0);
+    click(&w, 829.0, 171.0);
+    let t = took();
+    assert!(t[0] == "update=" && t[1].starts_with("autoUpdate="), "Check, and the daily look: {t:?}");
+    click(&w, 780.0, 511.0); // the Edge dropdown (no camera row in this view) opens
     assert!(took().is_empty(), "opening it changes nothing");
-    click(&w, 740.0, 366.0 + 20.0 + 4.0 + 75.0); // its third choice
+    click(&w, 740.0, 511.0 + 20.0 + 4.0 + 75.0); // its third choice
     assert_eq!(took(), ["edge=2"], "Left");
     key(&w, Key::DownArrow);
     assert_eq!(took(), ["edge=3"], "Down moves on to Right");

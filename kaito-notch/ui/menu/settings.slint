@@ -10,8 +10,16 @@ component Group inherits VerticalLayout {
 }
 
 export component SettingsPage inherits Rectangle {
+    // The page's width comes from the window, never from the layout: columns that depend on it cannot loop.
+    in property <length> page-w;
+    property <bool> wide: page-w >= 1000px;
+    property <length> col-w: wide ? (page-w - 20px) / 2 : page-w;
     in property <bool> ai;
     in property <string> version;
+    in property <string> up-text;
+    in property <string> up-button;
+    in property <bool> up-new;
+    in property <bool> auto-update;
     callback set-ai(bool);
     in property <bool> startup;
     // the eyes row shows only on a screen with a camera notch
@@ -22,12 +30,26 @@ export component SettingsPage inherits Rectangle {
     in property <int> press;
     in property <int> edge;
     in property <int> game;
-    // (key, value): startup, sounds and cameraEyes on|off, longPress/edge/game = index, ics = the link, github = owner/name or empty, quit = empty
+    // (key, value): startup, sounds, cameraEyes and autoUpdate on|off, longPress/edge/game = index, ics = the link, github = owner/name or empty, quit and update = empty
     callback setting(string, string);
 
     VerticalLayout {
         alignment: start;
         spacing: 16px;
+        Rectangle {
+        height: root.wide ? max(left.preferred-height, right.preferred-height) : left.preferred-height + 16px + right.preferred-height;
+        left := VerticalLayout {
+        x: 0;
+        y: 0;
+        width: root.col-w;
+        height: self.preferred-height;
+        alignment: start;
+        spacing: 16px;
+        Group {
+            text: "Updates";
+            SetRow { label: "Kaito " + root.version; note: root.up-text; if root.up-button != "": Btn { text: root.up-button; label: root.up-button + ", Kaito updates"; small: true; primary: root.up-new; clicked => { root.setting("update", ""); } } }
+            SetRow { last: true; label: "Look for updates once a day"; note: "Asks GitHub. Nothing is downloaded until you press Update."; Switch { checked: root.auto-update; label: "Look for updates once a day"; toggled(on) => { root.setting("autoUpdate", on ? "on" : "off"); } } }
+        }
         Group {
             text: "General";
             SetRow { label: T.mac ? "Open Kaito at login" : "Start Kaito when Windows starts"; Switch { checked: root.startup; label: "Start at sign-in"; toggled(on) => { root.setting("startup", on ? "on" : "off"); } } }
@@ -42,6 +64,14 @@ export component SettingsPage inherits Rectangle {
             SetRow { label: "When a full-screen app or game runs"; Pick { label: "When a full-screen app or game runs"; model: ["Hide Kaito", T.mac ? "Show CPU and RAM" : "Show CPU, GPU, RAM"]; current-index: root.game; width: 200px; selected => { root.setting("game", self.current-index); } } }
             SetRow { last: true; label: "Tabs on the notch"; Sub { text: "Today, Music, and what you connect"; } }
         }
+        }
+        right := VerticalLayout {
+        x: root.wide ? root.col-w + 20px : 0;
+        y: root.wide ? 0 : left.preferred-height + 16px;
+        width: root.col-w;
+        height: self.preferred-height;
+        alignment: start;
+        spacing: 16px;
         Group {
             text: "Integrations";
             SetRow { label: "Microsoft 365 calendar"; Sub { text: "Coming later"; } }
@@ -75,12 +105,10 @@ export component SettingsPage inherits Rectangle {
         }
         Group {
             text: "Privacy";
-            SetRow { last: true; label: "Everything stays on this " + T.pc; note: "Kaito has no cloud. Calendars and AI tools you connect talk to their own services."; Sub { text: "Always"; } }
+            SetRow { last: true; label: "Everything stays on this " + T.pc; note: "Kaito has no cloud. Calendars and AI tools you connect talk to their own services; the update check only asks GitHub for the newest version."; Sub { text: "Always"; } }
         }
-        Group {
-            text: "About";
-            SetRow { last: true; label: "Kaito " + root.version; Sub { text: "Made with Slint"; } }
         }
-        Sub { text: "Fonts: Inter and Space Grotesk, SIL Open Font License 1.1."; font-size: 12px; height: 32px; }
+        }
+        Sub { text: "Made with Slint. Fonts: Inter and Space Grotesk, SIL Open Font License 1.1."; font-size: 12px; height: 32px; }
     }
 }

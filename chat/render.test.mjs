@@ -18,6 +18,23 @@ test('renders_code_fence', () => {
   assert.match(markdown('# Title\n- one\n- two'), /<h3>Title<\/h3><ul><li>one<\/li><li>two<\/li><\/ul>/);
 });
 
+test('renders_structured_answers', () => {
+  const eq = (md, html) => assert.equal(markdown(md), html);
+  // a blank line or a code block between the steps keeps the numbers
+  eq('1. a\n\n2. b', '<ol><li>a</li><li>b</li></ol>');
+  eq('1. a\n```sh\nx\n```\n2. b', '<ol><li>a</li></ol><pre><code class="lang-sh">x</code></pre><ol start="2"><li>b</li></ol>');
+  eq('1. a\n   ```sh\n   x\n\n     y\n   ```\n2. b', '<ol><li>a<pre><code class="lang-sh">x\n\n  y</code></pre></li><li>b</li></ol>');
+  eq('- a\n  - b\n\t- c\n- [x] d\n- [ ] e\nend', '<ul><li>a<ul><li>b</li><li>c</li></ul></li><li>☑ d</li><li>☐ e</li></ul><p>end</p>');
+  eq('- a\n\n  more\n\nend', '<ul><li>a<p>more</p></li></ul><p>end</p>');
+  eq('| A | B |\n|---|--:|\n| **x** | 1<br>2 |\n| `a\\|b` |\nend', '<div class="table"><table><thead><tr><th>A</th><th class="end">B</th></tr></thead><tbody>'
+    + '<tr><td><strong>x</strong></td><td class="end">1<br>2</td></tr><tr><td><code>a|b</code></td><td class="end"></td></tr></tbody></table></div><p>end</p>');
+  eq('> a\n> - b\n\n---\n### T', '<blockquote><p>a</p><ul><li>b</li></ul></blockquote><hr><h4>T</h4>');
+  eq('a | b\nc', '<p>a | b<br>c</p>'); // a pipe alone is not a table
+  eq('**a *b* c** 2 * 3', '<p><strong>a <em>b</em> c</strong> 2 * 3</p>');
+  // half-streamed and hostile input
+  for (const t of ['| A | B |\n|--', '```', '1.', '- ', '>', '\u00000\u0000 `\u00000\u0000`', '> '.repeat(20000), '- '.repeat(20000), '**'.repeat(30000), '| a |\n|---|\n| <script> |']) assert.ok(!markdown(t).includes('<script'));
+});
+
 test('rejects_javascript_links', () => {
   assert.ok(!markdown('[x](javascript:alert(1))').includes('<a'));
   assert.ok(!markdown('[x](http://plain.example)').includes('<a'));

@@ -17,6 +17,9 @@ Runs on Windows 10 1809+ and Windows 11 (x64). Idle use is about 20 MB of RAM an
 2. Optional, for AI: install [Node.js](https://nodejs.org) 20+; the agents' packages ship with Kaito. The Chat
    page needs the Microsoft Edge WebView2 Runtime (already on Windows 11 and most Windows 10 PCs).
 
+**Updates:** from 3.1.0 on, Kaito asks GitHub once a day for a newer version (Settings → Updates turns that off).
+Press **Update** and it downloads the installer, checks its SHA-256, closes, installs and opens again.
+
 Uninstall from Windows Settings → Apps. Your data in `%APPDATA%\Kaito` is kept.
 
 **On a Mac** (macOS 14 or later, Apple or Intel chip): open `Kaito-<version>.dmg` and drag Kaito to Applications. Apple has

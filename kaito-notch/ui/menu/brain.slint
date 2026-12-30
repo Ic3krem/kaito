@@ -18,6 +18,12 @@ export component BrainPage inherits VerticalLayout {
     callback edit();
     callback new-note();
     callback obsidian();
+    in property <length> room; // the height and width to fill
+    in property <length> page-w;
+    property <length> box-h: max(300px, root.room - 42px);
+    // the graph's square, and its size against the one Rust laid out
+    property <length> side: min(root.box-h, max(200px, (root.page-w - 12px) * 0.55));
+    property <float> k: root.side / 390px;
     spacing: 10px;
 
     function tint(kind: string) -> color {
@@ -34,8 +40,8 @@ export component BrainPage inherits VerticalLayout {
     HorizontalLayout {
         spacing: 12px;
         Rectangle {
-            width: 390px;
-            height: 390px;
+            width: root.side;
+            height: root.box-h;
             border-radius: 12px;
             background: #0b0c0e;
             border-width: 1px;
@@ -48,8 +54,8 @@ export component BrainPage inherits VerticalLayout {
                 horizontal-alignment: center;
             }
             if !root.files-view: Path {
-                width: 390px;
-                height: 390px;
+                width: root.side;
+                height: root.side;
                 viewbox-width: 390;
                 viewbox-height: 390;
                 commands: root.edges;
@@ -57,13 +63,13 @@ export component BrainPage inherits VerticalLayout {
                 stroke-width: 1px;
             }
             if !root.files-view: Rectangle {
-                width: 390px;
-                height: 390px;
+                width: root.side;
+                height: root.side;
                 for n[i] in root.nodes: Rectangle {
                     property <length> r: n.kind == "project" || n.kind == "memory" ? 8px : 5px;
-                    x: n.x * 1px - self.width / 2;
-                    y: n.y * 1px - self.r;
-                    width: min(max(lbl.preferred-width, 2 * self.r), 110px);
+                    x: n.x * root.k * 1px - self.width / 2;
+                    y: n.y * root.k * 1px - self.r;
+                    width: min(max(lbl.preferred-width, 2 * self.r), 110px * max(root.k, 0.7));
                     height: 2 * self.r + 16px;
                     Rectangle {
                         x: (parent.width - self.width) / 2;
@@ -116,7 +122,7 @@ export component BrainPage inherits VerticalLayout {
         }
         Rectangle {
             horizontal-stretch: 1;
-            height: 390px;
+            height: root.box-h;
             border-radius: 12px;
             background: T.card;
             border-width: 1px;

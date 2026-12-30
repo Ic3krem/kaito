@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { RpcError, LEADS, CAP, cut } from './store.mjs';
-import { RULES } from './rules.mjs';
+import { FORMAT, RULES } from './rules.mjs';
 import { TESTS } from './sessions.mjs';
 
 const RANK = { autonomous: 0, approvals: 1, readonly: 2 };
@@ -82,7 +82,7 @@ export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw
   async function execute(job) {
     const { chatId, runId, text, project, ac, auto } = job;
     const agents = team ? team.list() : store.agents.list();
-    const shared = [mind ? mind.rules() : RULES, skills?.text()].filter(Boolean).join('\n\n');
+    const shared = [mind ? mind.rules() : RULES, FORMAT, skills?.text()].filter(Boolean).join('\n\n');
     board?.drop(runId);
     const log = store.chats.read(chatId);
     const history = log.filter(e => (e.kind === 'user' || e.kind === 'assistant') && e.runId !== runId)

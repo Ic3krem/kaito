@@ -5,6 +5,8 @@ param([Parameter(Mandatory)][string]$Version)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $dir = "$root\out\release\Kaito"
+# the app compares its own version with the newest release
+if ((Get-Content "$root\kaito-notch\Cargo.toml" -Raw) -notmatch "(?m)^version = `"$([regex]::Escape($Version))`"") { throw "kaito-notch\Cargo.toml has another version than $Version" }
 $need = @("$root\kaito-notch\target\release\kaito.exe", "$root\out\core-pub\Kaito.Core.exe")
 foreach ($f in $need) { if (-not (Test-Path $f)) { throw "Build first: $f is missing" } }
 

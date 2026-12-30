@@ -16,8 +16,11 @@ use crate::ink::Edge;
 use crate::notch::RectF;
 use crate::ui::{island::Island, sample::Task};
 
-pub const W: f32 = 880.0;
-pub const H: f32 = 560.0;
+/// The window opens at this share of the screen's work area, from 880 × 560 up to 1280 × 820; the user can take it from
+/// 600 × 400 (ui/menu.slint) to the full screen.
+const SHARE: (f32, f32) = (0.6, 0.7);
+const FROM: (f32, f32) = (880.0, 560.0);
+const TO: (f32, f32) = (1280.0, 820.0);
 /// Gap between the island and the menu, and the menu and the work-area border.
 const GAP: f32 = 12.0;
 const MARGIN: f32 = 8.0;
@@ -55,11 +58,11 @@ pub fn visible_pages(ai: bool) -> Vec<Page> {
 /// A page that is gone (AI switched off) falls back to Home, as the artifact's go().
 pub fn resolve(page: Page, ai: bool) -> Page { if page.ai() && !ai || page.preview() { Page::Home } else { page } }
 
-/// 880 × 560, centred along the island's edge, beside it (never over it), inside the work area.
+/// Sized for the screen, centred along the island's edge, beside it (never over it), inside the work area.
 /// A work area smaller than the menu shrinks the menu.
 pub fn menu_rect(island: RectF, work: RectF, edge: Edge) -> RectF {
-    let w = W.min(work.w - 2.0 * MARGIN);
-    let h = H.min(work.h - 2.0 * MARGIN);
+    let w = (work.w * SHARE.0).clamp(FROM.0, TO.0).min(work.w - 2.0 * MARGIN);
+    let h = (work.h * SHARE.1).clamp(FROM.1, TO.1).min(work.h - 2.0 * MARGIN);
     let (cx, cy) = (island.x + island.w / 2.0, island.y + island.h / 2.0);
     let (x, y) = match edge {
         Edge::Top => (cx - w / 2.0, island.y + island.h + GAP),
@@ -407,7 +410,7 @@ mod tests {
     fn menu_rect_top_edge_below_island() {
         let isl = RectF { x: 680.0, y: 0.0, w: 560.0, h: 180.0 };
         let r = menu_rect(isl, WORK, Edge::Top);
-        assert_eq!((r.x, r.y, r.w, r.h), (520.0, 192.0, 880.0, 560.0));
+        assert_eq!((r.x, r.y, r.w, r.h), (384.0, 192.0, 1152.0, 728.0));
     }
 
     #[test]
@@ -416,7 +419,7 @@ mod tests {
         let r = menu_rect(isl, WORK, Edge::Left);
         assert_eq!(r.x, 56.0);
         assert!(r.y >= 8.0 && r.y + r.h <= 1032.0);
-        assert_eq!(r.y, 400.0 + 13.0 - 280.0);
+        assert_eq!(r.y, 400.0 + 13.0 - 364.0);
         let isl = RectF { x: 1876.0, y: 500.0, w: 44.0, h: 26.0 };
         let r = menu_rect(isl, WORK, Edge::Right);
         assert_eq!(r.x + r.w, 1876.0 - 12.0);
@@ -426,13 +429,16 @@ mod tests {
     fn menu_rect_clamped_to_work_area() {
         // island near the right end of the top edge: slides left, stays below the island
         let r = menu_rect(RectF { x: 1800.0, y: 0.0, w: 110.0, h: 36.0 }, WORK, Edge::Top);
-        assert_eq!((r.x, r.y), (1920.0 - 8.0 - 880.0, 48.0));
+        assert_eq!((r.x, r.y), (1920.0 - 8.0 - 1152.0, 48.0));
         // bottom edge above a 40 px taskbar: work area ends at 1040
         let r = menu_rect(RectF { x: 900.0, y: 1004.0, w: 120.0, h: 36.0 }, WORK, Edge::Bottom);
         assert_eq!(r.y + r.h, 1004.0 - 12.0);
         // tiny screen: the menu shrinks to fit
         let r = menu_rect(RectF { x: 300.0, y: 0.0, w: 200.0, h: 36.0 }, RectF { x: 0.0, y: 0.0, w: 800.0, h: 560.0 }, Edge::Top);
         assert_eq!((r.w, r.h, r.x), (784.0, 544.0, 8.0));
+        // a laptop at 150%: the old size; a 4K screen at 100%: the largest it opens at
+        let at = |w: f32, h: f32| { let r = menu_rect(RectF { x: w / 2.0, y: 0.0, w: 200.0, h: 36.0 }, RectF { x: 0.0, y: 0.0, w, h }, Edge::Top); (r.w, r.h) };
+        assert_eq!((at(1280.0, 680.0), at(3840.0, 2120.0)), ((880.0, 560.0), (1280.0, 820.0)));
     }
 
     #[test]
