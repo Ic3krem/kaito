@@ -48,25 +48,30 @@ grep -q '"edge": *"right"' "$data/Kaito/notch.json" || bad "dragging to the righ
 while [ $((SECONDS - start)) -lt 30 ]; do sleep 1; done
 alive "30 seconds"
 [ ! -e "$data/Kaito/crash.log" ] || { cat "$data/Kaito/crash.log"; bad "crash.log"; }
-# the chat window, when the backend is built (out/core-pub); typing goes to its model field: the message box is off while AI is
+# where the menu window is now: left, top, right, bottom. Points inside it count from its corners (ui/menu.slint)
+window() { read -r wl wt wr wb < <(d window $pid) || bad "no menu window"; echo "window $wl $wt $wr $wb"; }
+# the chat inside the window, when the backend is built (out/core-pub): switch AI on, open the Chat page, type
 if [ -x "$here/../out/core-pub/Kaito.Core" ]; then
   [ -n "$(core)" ] || bad "Kaito.Core did not start"
   ps -o rss= -p "$(core)" | awk '{printf "backend memory %d MB\n", $1/1024}'
   kill $pid; wait $pid 2>/dev/null || true
-  "$app" --open-chat-at 2 >>"$out/kaito.log" 2>&1 & pid=$!
-  sleep 8; shot 10-chat; d click $((w / 2 + 395)) $((90 + (h - 768) * 131 / 1000)); sleep 0.5; d type "héllo from the Mac"; sleep 0.5; shot 11-chat-typed; alive chat
+  "$app" --open-menu-at 2 >>"$out/kaito.log" 2>&1 & pid=$!
+  sleep 5; window; d click $((wl + 153)) $((wb - 36)); sleep 6; shot 9b-ai-on; alive "AI on"
+  d click $((wl + 64)) $((wb - 299)); sleep 6; shot 10-chat; d click $((wl + 500)) $((wb - 38)); sleep 0.5; d type "héllo from the Mac"; sleep 0.5; shot 11-chat-typed; alive chat
+  d drag $((wl + 300)) $((wt + 12)) $((wl + 340)) $((wt + 52)); sleep 1; shot 11b-chat-moved
+  echo "agents: $(pgrep -fl agents/index.js || echo none)"
 fi
 ps -o rss= -p $pid | awk '{printf "memory %d MB\n", $1/1024}'
-# Settings, Quit Kaito: Kaito, its backend and its music helper all end (the menu sits 12 lower with a camera notch: these points fit both)
+# Settings, Quit Kaito: Kaito, its backend, its agents and its music helper all end
 if [ -x "$here/../out/core-pub/Kaito.Core" ]; then
   kill $pid; wait $pid 2>/dev/null || true
   rm -f "$data/Kaito/notch.json" # back to the top edge
   "$app" >>"$out/kaito.log" 2>&1 & pid=$!
-  sleep 5; d right "$mid" 6; sleep 2; d click $((mid - 344)) 521; sleep 1; shot 12-settings; alive settings
+  sleep 5; d right "$mid" 6; sleep 2; window; d click $((wl + 64)) $((wb - 78)); sleep 1; shot 12-settings; alive settings
   c=$(core); m=$(pgrep -P $pid perl || true); [ -n "$c" ] || bad "no backend to quit"
   [ -n "$m" ] || [ ! -d "$here/../out/mediaremote" ] || bad "no music helper to quit"
-  d click $((mid + 401)) 257; sleep 3
-  for p in $pid $c $m; do ! kill -0 "$p" 2>/dev/null || { ps -p "$p"; shot 13-still-here; bad "still running after Quit"; }; done
+  d click $((wr - 40)) $((wb - 342)); sleep 3
+  for p in $pid $c $m $(pgrep -f agents/index.js || true); do ! kill -0 "$p" 2>/dev/null || { ps -p "$p"; shot 13-still-here; bad "still running after Quit"; }; done
   echo "quit: Kaito, backend and music helper ended"
 fi
 cat "$out/kaito.log"

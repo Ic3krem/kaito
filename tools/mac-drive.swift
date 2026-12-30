@@ -1,5 +1,5 @@
 // Moves the mouse and types for tools/mac-shot.sh. Points from the top left of the main screen.
-// move X Y | click X Y | right X Y | drag X1 Y1 X2 Y2 | type TEXT | key CODE [cmd|ctrlopt]
+// move X Y | click X Y | right X Y | drag X1 Y1 X2 Y2 | type TEXT | key CODE [cmd|ctrlopt] | size | window PID (left top right bottom of its ordinary window)
 import CoreGraphics
 import Foundation
 
@@ -34,5 +34,12 @@ case "drag": glide(here(), at(2), .mouseMoved); mouse(.leftMouseDown, at(2)); gl
 case "type": for c in a[2] { key(0, [], String(c)) }
 case "key": key(CGKeyCode(a[2])!, a.count < 4 ? [] : a[3] == "cmd" ? .maskCommand : [.maskControl, .maskAlternate])
 case "size": let b = CGDisplayBounds(CGMainDisplayID()); print(Int(b.width), Int(b.height))
+case "window":
+    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    for w in all where w[kCGWindowOwnerPID as String] as? Int == Int(a[2]) && w[kCGWindowLayer as String] as? Int == 0 {
+        let b = CGRect(dictionaryRepresentation: w[kCGWindowBounds as String] as! CFDictionary)!
+        print(Int(b.minX), Int(b.minY), Int(b.maxX), Int(b.maxY)); exit(0)
+    }
+    exit(1)
 default: fatalError("unknown: \(a[1])")
 }
