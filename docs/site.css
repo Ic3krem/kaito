@@ -27,7 +27,7 @@ nav.top a { text-decoration:none; font-size:15px; color:#4a4d53; padding:8px 12p
 nav.top a:hover { color:var(--ink); }
 .pill { background:var(--ink); color:#fff !important; font-weight:600; padding:10px 18px !important; border-radius:999px; text-decoration:none; display:inline-block; }
 .pill:hover { background:#2a2b2f; }
-@media (max-width:600px) { nav.top a:not(.pill, [href=community]) { display:none; } nav.top { padding-left:10px; } }
+@media (max-width:760px) { nav.top a:not(.pill, [href=community], [href=docs]) { display:none; } nav.top { padding-left:10px; } }
 .pill.big { font-size:18px; padding:15px 28px !important; }
 
 section { padding:110px 0; }
