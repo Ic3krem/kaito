@@ -28,7 +28,8 @@ export component Bar inherits VerticalLayout {
 
 component ListRow inherits Rectangle {
     in property <bool> last; // no line under the last row of a card
-    min-height: max(48px, l.min-height); // see Row in team.slint
+    in property <length> low: 48px;
+    min-height: max(low, l.min-height); // see Row in team.slint
     l := HorizontalLayout { spacing: 12px; padding-top: 7px; padding-bottom: 7px; @children }
     if !root.last: Rectangle { y: parent.height - 1px; height: 1px; background: T.line; }
 }
@@ -92,6 +93,11 @@ export struct ConnBar { label: string, pct: int, note: string }
 export struct Conn { id: string, name: string, plan: string, status: string, note: string, meta: string, busy: bool, bars: [ConnBar] }
 
 export component ConnectionsPage inherits Rectangle {
+    // The page's width comes from the window, never from the layout: columns that depend on it cannot loop.
+    in property <length> page-w;
+    property <bool> tight: page-w < 640px;
+    property <bool> wide: page-w >= 1100px;
+    property <length> col-w: wide ? (page-w - 10px) / 2 : page-w;
     in property <[Conn]> conns;
     in property <[KeyRowUi]> keys;
     callback save-key(string, string);
@@ -122,9 +128,9 @@ export component ConnectionsPage inherits Rectangle {
                 padding-right: 16px;
                 for c[i] in root.conns: ListRow {
                     last: i == root.conns.length - 1;
-                    min-height: 64px;
+                    low: 64px;
                     VerticalLayout {
-                        width: 190px;
+                        width: root.tight ? 150px : 190px;
                         alignment: center;
                         spacing: 2px;
                         HorizontalLayout {
@@ -140,7 +146,13 @@ export component ConnectionsPage inherits Rectangle {
                             Sub { text: c.meta; font-size: 12px; overflow: elide; }
                         }
                     }
-                    if c.bars.length > 0: HorizontalLayout {
+                    if c.bars.length > 0 && root.tight: VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 8px;
+                        for b in c.bars: Bar { name: b.label; used: b.pct; note: b.note; }
+                    }
+                    if c.bars.length > 0 && !root.tight: HorizontalLayout {
                         horizontal-stretch: 1;
                         spacing: 16px;
                         for b in c.bars: VerticalLayout { alignment: center; horizontal-stretch: 1; Bar { name: b.label; used: b.pct; note: b.note; } }
@@ -150,7 +162,7 @@ export component ConnectionsPage inherits Rectangle {
                         alignment: center;
                         HorizontalLayout {
                             alignment: end;
-                            width: 120px;
+                            width: root.tight ? 98px : 120px;
                             Btn {
                                 text: c.busy ? "Checking…" : c.status == "off" ? "Check again" : "Reconnect";
                                 small: true;
@@ -162,19 +174,27 @@ export component ConnectionsPage inherits Rectangle {
                 }
             }
         }
-        KeysCard { keys: root.keys; save-key(p, v) => { root.save-key(p, v); } remove-key(p) => { root.remove-key(p); } }
-        ApiCard {
+        Rectangle {
+        height: root.wide ? max(left.preferred-height, right.preferred-height) : left.preferred-height + 10px + right.preferred-height;
+        left := KeysCard { tight: root.tight; x: 0; y: 0; width: root.col-w; height: self.preferred-height; keys: root.keys; save-key(p, v) => { root.save-key(p, v); } remove-key(p) => { root.remove-key(p); } }
+        right := ApiCard {
+            x: root.wide ? root.col-w + 10px : 0; y: root.wide ? 0 : left.preferred-height + 10px; width: root.col-w; height: self.preferred-height;
             projects: root.projects; project-names: root.project-names;
             api-keys: root.api-keys; api-status: root.api-status; api-address: root.api-address;
             create-api-key(p, n) => { root.create-api-key(p, n); }
             revoke-api-key(id) => { root.revoke-api-key(id); }
             copy-api-address => { root.copy-api-address(); }
         }
+        }
         Sub { text: "Kaito reads limits from each tool's own app on this " + (T.mac ? "Mac (Claude Code, Codex)" : "PC (Claude Code, Codex, the Antigravity app)") + " and never stores your tokens. A tool that cannot be read shows why, never 0%. Refreshed every 10 minutes and when you open this page."; font-size: 12px; wrap: word-wrap; }
     }
 }
 
 export component SessionsPage inherits Rectangle {
+    // The page's width comes from the window, never from the layout: columns that depend on it cannot loop.
+    in property <length> page-w;
+    property <bool> wide: page-w >= 900px && jobs.length > 0;
+    property <length> col-w: wide ? (page-w - 10px) / 2 : page-w;
     in property <[Approval]> approvals;
     in property <[Job]> jobs;
     in property <[Job]> ai-sessions;
@@ -183,8 +203,11 @@ export component SessionsPage inherits Rectangle {
         spacing: 10px;
         alignment: start;
         if root.approvals.length > 0: WaitingCard { approvals: root.approvals; decide(id, ok) => { root.decide(id, ok); } }
-        if root.jobs.length > 0: JobsCard { title: "Jobs"; jobs: root.jobs; }
-        JobsCard { title: "Sessions on this " + T.pc; jobs: root.ai-sessions; none: "No Claude Code or Codex sessions running."; }
+        Rectangle {
+        height: root.wide ? max(a.preferred-height, b.preferred-height) : b.y + b.preferred-height;
+        a := JobsCard { x: 0; y: 0; width: root.col-w; height: self.preferred-height; visible: root.jobs.length > 0; title: "Jobs"; jobs: root.jobs; }
+        b := JobsCard { x: root.wide ? root.col-w + 10px : 0; y: root.wide || root.jobs.length == 0 ? 0 : a.preferred-height + 10px; width: root.col-w; height: self.preferred-height; title: "Sessions on this " + T.pc; jobs: root.ai-sessions; none: "No Claude Code or Codex sessions running."; }
+        }
         if root.approvals.length == 0: Sub { text: "Nothing is waiting for you. When an agent asks first, it shows here and on the notch."; font-size: 12px; wrap: word-wrap; }
     }
 }

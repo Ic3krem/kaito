@@ -20,12 +20,14 @@ jobs:
         with: { dotnet-version: 10.0.x }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: bash tools/pack-mac.sh 3.0.0
+      - run: |
+          echo "VERSION=$(sed -n 's/^version = "\(.*\)".*/\1/p' kaito-notch/Cargo.toml | head -1)" >>"$GITHUB_ENV"
+      - run: bash tools/pack-mac.sh "$VERSION"
       - uses: actions/upload-artifact@v4
         with: { name: Kaito-dmg, path: out/release/*.dmg }
       - name: install from the .dmg and use it
         run: |
-          at=$(hdiutil attach -nobrowse -readonly out/release/Kaito-3.0.0.dmg | sed -n 's/.*\(\/Volumes\/.*\)/\1/p')
+          at=$(hdiutil attach -nobrowse -readonly out/release/Kaito-$VERSION.dmg | sed -n 's/.*\(\/Volumes\/.*\)/\1/p')
           cp -R "$at/Kaito.app" /Applications/; hdiutil detach "$at"
           mkdir -p out/core-pub; ln -sf /Applications/Kaito.app/Contents/Resources/Kaito.Core out/core-pub/Kaito.Core
           KAITO_FAKE_NOTCH=185x32 bash tools/mac-shot.sh /Applications/Kaito.app/Contents/MacOS/Kaito pictures/app

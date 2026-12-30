@@ -2378,7 +2378,7 @@ dependencies = [
 
 [[package]]
 name = "kaito-notch"
-version = "0.1.0"
+version = "3.1.0"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
@@ -2392,6 +2392,7 @@ dependencies = [
  "objc2-quartz-core 0.3.2",
  "objc2-web-kit",
  "raw-window-handle",
+ "ring",
  "serde_json",
  "skia-safe",
  "slint",

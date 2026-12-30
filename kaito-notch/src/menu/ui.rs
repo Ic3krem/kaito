@@ -27,8 +27,11 @@ thread_local! {
     static VIEW: RefCell<Option<View>> = const { RefCell::new(None) };
     /// What the chat page is opened for: (text to send, chat to show).
     static ASK: RefCell<Option<(String, Option<String>)>> = const { RefCell::new(None) };
-    /// Where the window was (px position, px size), for the next time it opens.
+    /// Where the window was when not full size (px position, px size), for the next time it opens.
     static LAST: std::cell::Cell<Option<(slint::PhysicalPosition, slint::PhysicalSize)>> = const { std::cell::Cell::new(None) };
+    /// It was full size when it closed; LAST is then where it goes back to.
+    static FULL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static UPDATE: RefCell<crate::update::State> = const { RefCell::new(crate::update::State::Idle) };
 }
 
 /// Hooks into the host, so this module does not depend on it (set once by `host::run`).
@@ -75,13 +78,15 @@ pub fn open(rect: RectF, origin: (i32, i32), scale: f32, view: &View) {
     let Ok(win) = MenuWindow::new() else { eprintln!("menu: window failed"); return };
     win.set_version(env!("CARGO_PKG_VERSION").into());
     win.set_offline_text(crate::core_client::OFFLINE_TEXT.into());
-    match LAST.with(|l| l.get()) {
+    show_update(&win);
+    match LAST.with(|l| l.get()).filter(|(p, s)| sys::on_screen(*p, *s)) {
         Some((p, s)) => { win.window().set_position(p); win.window().set_size(s); }
         None => {
             win.window().set_position(slint::PhysicalPosition::new(origin.0 + (rect.x * scale) as i32, origin.1 + (rect.y * scale) as i32));
             win.window().set_size(slint::LogicalSize::new(rect.w, rect.h));
         }
     }
+    if FULL.with(|f| f.get()) { win.window().set_maximized(true); }
     win.window().on_close_requested(|| { close_soon(); slint::CloseRequestResponse::KeepWindowShown });
     wire(&win);
     fill(&win, view, PAGE.with(|p| p.get()));
@@ -120,9 +125,9 @@ fn show_chat() {
     });
 }
 
-/// Right of the 184 px sidebar, in the window's own px.
+/// Right of the sidebar, in the window's own px.
 fn chat_area(win: &MenuWindow) -> crate::chat::Area {
-    let (s, side) = (win.window().size(), (184.0 * win.window().scale_factor()).round() as i32);
+    let (s, side) = (win.window().size(), (win.get_side_w() * win.window().scale_factor()).round() as i32);
     crate::chat::Area { x: side, y: 0, w: (s.width as i32 - side).max(1), h: (s.height as i32).max(1) }
 }
 
@@ -139,7 +144,9 @@ pub fn set_page(id: &str) {
 /// Hide now, drop on the next loop turn (a callback of the window may still be running).
 pub fn close() {
     let Some(m) = OPEN.with(|o| o.borrow_mut().take()) else { return };
-    LAST.with(|l| l.set(Some((m.win.window().position(), m.win.window().size()))));
+    let full = m.win.window().is_maximized();
+    FULL.with(|f| f.set(full));
+    if !full { LAST.with(|l| l.set(Some((m.win.window().position(), m.win.window().size())))); }
     crate::chat::close();
     let _ = m.win.hide();
     sys::closed();
@@ -166,6 +173,7 @@ pub fn preview(view: &View, page: Page) -> Result<MenuWindow, slint::PlatformErr
     let win = MenuWindow::new()?;
     win.set_version(env!("CARGO_PKG_VERSION").into());
     win.set_offline_text(crate::core_client::OFFLINE_TEXT.into());
+    show_update(&win);
     VIEW.with(|v| *v.borrow_mut() = Some(view.clone()));
     wire_rules(&win);
     fill(&win, view, page);
@@ -309,6 +317,7 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
     win.set_s_startup(crate::system::startup::enabled());
     win.set_s_camera(v.camera);
     win.set_s_sounds(crate::settings_local::sounds(&prefs));
+    win.set_s_auto_update(crate::settings_local::auto_update(&prefs));
     win.set_s_eyes(crate::settings_local::camera_eyes(&prefs));
     win.set_s_github(crate::settings_local::github(&prefs).unwrap_or_default().into());
     win.set_s_press(match crate::settings_local::long_press(&prefs) { None => 2, Some(ms) if ms >= 800 => 1, _ => 0 });
@@ -486,7 +495,7 @@ fn wire(win: &MenuWindow) {
     let weak = win.as_weak();
     win.on_setting(move |key, val| {
         let v = match key.as_str() {
-            "startup" | "cameraEyes" | "sounds" => serde_json::json!(val == "on"),
+            "startup" | "cameraEyes" | "sounds" | "autoUpdate" => serde_json::json!(val == "on"),
             "longPress" => serde_json::json!(match val.as_str() { "0" => 500, "1" => 800, _ => 0 }),
             "edge" => serde_json::json!(val.parse::<usize>().ok().and_then(|i| crate::settings_local::EDGES.get(i)).map_or("top", |(_, id)| id)),
             "game" => serde_json::json!(if val == "1" { "stats" } else { "hide" }),
@@ -568,6 +577,19 @@ fn change(f: impl FnOnce() -> Result<(), String> + Send + 'static) {
             read_tiles();
         });
     });
+}
+
+/// Where the update stands, for the Settings row and the sidebar.
+pub fn set_update(s: crate::update::State) {
+    UPDATE.with(|u| *u.borrow_mut() = s);
+    OPEN.with(|o| if let Some(m) = o.borrow().as_ref() { show_update(&m.win); });
+}
+
+fn show_update(win: &MenuWindow) {
+    let (text, button, version) = UPDATE.with(|u| u.borrow().row());
+    win.set_up_text(text.into());
+    win.set_up_button(button.into());
+    win.set_up_version(version.into());
 }
 
 /// A line on the open menu's toast (a refused save).

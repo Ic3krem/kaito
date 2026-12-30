@@ -42,6 +42,8 @@ pub fn edge(p: &Path) -> Option<crate::ink::Edge> {
 pub fn camera_eyes(p: &Path) -> bool { get(p, "cameraEyes").and_then(|v| v.as_bool()).unwrap_or(true) }
 /// The two-note sounds when AI work ends or needs you. Default on.
 pub fn sounds(p: &Path) -> bool { get(p, "sounds").and_then(|v| v.as_bool()).unwrap_or(true) }
+/// Asks GitHub once a day for a newer Kaito. Default on.
+pub fn auto_update(p: &Path) -> bool { get(p, "autoUpdate").and_then(|v| v.as_bool()).unwrap_or(true) }
 /// What a full-screen app does to Kaito: "stats" shows CPU/GPU/RAM, anything else hides it.
 pub fn game(p: &Path) -> crate::notch::GameMode {
     if get(p, "game").and_then(|v| v.as_str().map(str::to_owned)).as_deref() == Some("stats") { crate::notch::GameMode::Stats } else { crate::notch::GameMode::Hide }

@@ -48,7 +48,7 @@ grep -q '"edge": *"right"' "$data/Kaito/notch.json" || bad "dragging to the righ
 while [ $((SECONDS - start)) -lt 30 ]; do sleep 1; done
 alive "30 seconds"
 [ ! -e "$data/Kaito/crash.log" ] || { cat "$data/Kaito/crash.log"; bad "crash.log"; }
-# where the menu window is now: left, top, right, bottom. Points inside it count from its corners (ui/menu.slint)
+# where the menu window is now: left, top, right, bottom. Points inside it count from its corners, with a 30 px title bar (ui/menu.slint)
 window() { read -r wl wt wr wb < <(d window $pid) || bad "no menu window"; echo "window $wl $wt $wr $wb"; }
 # the chat inside the window, when the backend is built (out/core-pub): switch AI on, open the Chat page, type
 if [ -x "$here/../out/core-pub/Kaito.Core" ]; then
@@ -57,7 +57,7 @@ if [ -x "$here/../out/core-pub/Kaito.Core" ]; then
   kill $pid; wait $pid 2>/dev/null || true
   "$app" --open-menu-at 2 >>"$out/kaito.log" 2>&1 & pid=$!
   sleep 5; window; d click $((wl + 153)) $((wb - 36)); sleep 6; shot 9b-ai-on; alive "AI on"
-  d click $((wl + 64)) $((wb - 299)); sleep 6; shot 10-chat; d click $((wl + 500)) $((wb - 38)); sleep 0.5; d type "héllo from the Mac"; sleep 0.5; shot 11-chat-typed; alive chat
+  d click $((wl + 64)) $((wt + 291)); sleep 6; shot 10-chat; d click $((wl + 500)) $((wb - 38)); sleep 0.5; d type "héllo from the Mac"; sleep 0.5; shot 11-chat-typed; alive chat
   d drag $((wl + 300)) $((wt + 12)) $((wl + 340)) $((wt + 52)); sleep 1; shot 11b-chat-moved
   echo "agents: $(pgrep -fl agents/index.js || echo none)"
 fi
@@ -70,7 +70,7 @@ if [ -x "$here/../out/core-pub/Kaito.Core" ]; then
   sleep 5; d right "$mid" 6; sleep 2; window; d click $((wl + 64)) $((wb - 78)); sleep 1; shot 12-settings; alive settings
   c=$(core); m=$(pgrep -P $pid perl || true); [ -n "$c" ] || bad "no backend to quit"
   [ -n "$m" ] || [ ! -d "$here/../out/mediaremote" ] || bad "no music helper to quit"
-  d click $((wr - 53)) $((wb - 289)); sleep 3
+  d click $((wr - 53)) $((wt + 446)); sleep 3
   for p in $pid $c $m $(pgrep -f agents/index.js || true); do ! kill -0 "$p" 2>/dev/null || { ps -p "$p"; shot 13-still-here; bad "still running after Quit"; }; done
   echo "quit: Kaito, backend and music helper ended"
 fi

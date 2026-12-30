@@ -81,7 +81,9 @@ fn menu_pages_render() {
             api_status: "On · http://127.0.0.1:51234".into(), api_address: "http://127.0.0.1:51234".into(),
         };
         let win = preview(&view, page).unwrap();
-        win.window().set_size(slint::LogicalSize::new(880.0, 560.0));
+        // KAITO_SHOT_SIZE=1920x1040: how the pages use another window size
+        let (w, h) = std::env::var("KAITO_SHOT_SIZE").ok().and_then(|v| v.split_once('x').map(|(w, h)| (w.parse().unwrap(), h.parse().unwrap()))).unwrap_or((880.0, 560.0));
+        win.window().set_size(slint::LogicalSize::new(w, h));
         win.set_task_tab(tab);
         win.set_team_tab(tab);
         (win.set_t_wifi(1), win.set_t_wifi_text("Home".into()), win.set_t_bt(1), win.set_t_air(0), win.set_t_mic(0), win.set_t_mode(1));

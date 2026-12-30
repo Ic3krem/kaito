@@ -15,6 +15,14 @@ pub fn front(win: &MenuWindow) {
 
 pub fn closed() {}
 
+/// Part of a window there would be on a screen (one may have been unplugged).
+pub fn on_screen(p: slint::PhysicalPosition, s: slint::PhysicalSize) -> bool {
+    use windows::Win32::{Foundation::RECT, Graphics::Gdi::{MonitorFromRect, MONITOR_DEFAULTTONULL}};
+    // its title bar, without the ends: enough to take hold of
+    let r = RECT { left: p.x + 60, top: p.y, right: p.x + (s.width as i32 - 60).max(61), bottom: p.y + 30 };
+    !unsafe { MonitorFromRect(&r, MONITOR_DEFAULTTONULL) }.is_invalid()
+}
+
 /// Asks for a folder; None when cancelled. Run it after letting go of the menu's state: it blocks.
 pub fn picker(win: &MenuWindow) -> impl FnOnce() -> Option<String> + use<> {
     use windows::Win32::{System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER}, UI::Shell::{FileOpenDialog, IFileOpenDialog, FOS_PICKFOLDERS, SIGDN_FILESYSPATH}};

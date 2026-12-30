@@ -18,6 +18,9 @@ export struct NavItem { id: string, label: string, icon: string, badge: int, gro
 component NavBtn inherits Rectangle {
     in property <NavItem> item;
     in property <bool> on;
+    in property <bool> small; // the icon alone
+    in property <bool> accent;
+    property <color> tint: accent ? T.on : on ? white : #cfd0d4;
     callback go(string);
     height: 32px;
     border-radius: 8px;
@@ -26,12 +29,12 @@ component NavBtn inherits Rectangle {
     accessible-label: item.label;
     accessible-action-default => { go(item.id); }
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
+        padding-left: root.small ? 14px : 10px;
+        padding-right: root.small ? 14px : 10px;
         spacing: 9px;
-        Icon { d: root.item.icon; tint: root.on ? white : #cfd0d4; y: (parent.height - self.height) / 2; }
-        Text { text: root.item.label; color: root.on ? white : #cfd0d4; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
-        if root.item.badge > 0: Rectangle {
+        Icon { d: root.item.icon; tint: root.tint; y: (parent.height - self.height) / 2; }
+        if !root.small: Text { text: root.item.label; color: root.tint; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
+        if root.item.badge > 0 && !root.small: Rectangle {
             y: (parent.height - 18px) / 2;
             height: 18px;
             min-width: 18px;
@@ -40,6 +43,7 @@ component NavBtn inherits Rectangle {
             Text { text: root.item.badge; font-size: 11px; font-weight: 600; color: white; horizontal-alignment: center; vertical-alignment: center; }
         }
     }
+    if root.item.badge > 0 && root.small: Rectangle { x: parent.width - 13px; y: 5px; width: 8px; height: 8px; border-radius: 4px; background: T.red; }
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.go(root.item.id); }
@@ -50,12 +54,17 @@ export component MenuWindow inherits Window {
     title: "Kaito";
     icon: @image-url("../../assets/kaito.png");
     background: T.win;
-    min-width: 880px;
-    min-height: 560px;
+    // the smallest size every page still works at; menu/mod.rs MIN_W, MIN_H
+    min-width: 600px;
+    min-height: 400px;
     preferred-width: 880px;
     preferred-height: 560px;
     default-font-family: "Inter";
     default-font-size: 14px;
+
+    // a narrow window keeps the sidebar's icons only; Rust lays the chat right of it
+    property <bool> small: self.width < 780px;
+    out property <length> side-w: small ? 56px : 184px;
 
     in property <[NavItem]> nav;
     in property <NavItem> settings-item;
@@ -64,6 +73,11 @@ export component MenuWindow inherits Window {
     in property <string> page-title: "Home";
     in property <string> page-action;
     in property <string> version;
+    // the update (update.rs): the Settings row's text and button, and the version on offer
+    in property <string> up-text;
+    in property <string> up-button;
+    in property <string> up-version;
+    in property <bool> s-auto-update;
     in property <[TaskColumn]> task-columns;
     in property <bool> offline;
     in property <string> offline-text;
@@ -221,18 +235,23 @@ export component MenuWindow inherits Window {
         Rectangle {
             background: T.win;
             HorizontalLayout {
+                // set, so the window's size never depends on what is in it
+                x: 0;
+                y: 0;
+                width: root.width;
+                height: root.height;
                 // sidebar
                 Rectangle {
-                    width: 184px;
+                    width: root.side-w;
                     background: T.side;
                     VerticalLayout {
                         padding-top: 12px;
                         padding-bottom: 12px;
-                        padding-left: 8px;
-                        padding-right: 8px;
+                        padding-left: root.small ? 6px : 8px;
+                        padding-right: root.small ? 6px : 8px;
                         spacing: 1px;
                         HorizontalLayout {
-                            padding-left: 8px;
+                            padding-left: root.small ? 7px : 8px;
                             padding-bottom: 10px;
                             spacing: 10px;
                             height: 40px;
@@ -251,20 +270,37 @@ export component MenuWindow inherits Window {
                                     Rectangle { width: 5px; border-radius: 3px; background: white; }
                                 }
                             }
-                            Heading { text: "Kaito"; font-size: 15px; vertical-alignment: center; }
+                            if !root.small: Heading { text: "Kaito"; font-size: 15px; vertical-alignment: center; }
                         }
-                        for item in root.nav: VerticalLayout {
-                            padding-left: 0px;
-                            if item.group != "": HorizontalLayout { padding-left: 10px; Sub { text: item.group; font-size: 12px; height: 27px; vertical-alignment: bottom; horizontal-alignment: left; } }
-                            NavBtn {
-                                item: item;
-                                on: root.page == item.id;
-                                go(id) => { root.go(id); }
+                        // scrolls on a low window
+                        ScrollView {
+                            min-width: 0px;
+                            vertical-stretch: 1;
+                            content-width: self.visible-width;
+                            VerticalLayout {
+                                alignment: start;
+                                spacing: 1px;
+                                for item in root.nav: VerticalLayout {
+                                    if item.group != "" && !root.small: HorizontalLayout { padding-left: 10px; Sub { text: item.group; font-size: 12px; height: 27px; vertical-alignment: bottom; horizontal-alignment: left; } }
+                                    if item.group != "" && root.small: Rectangle { height: 13px; Rectangle { width: 24px; height: 1px; background: T.line; } }
+                                    NavBtn {
+                                        item: item;
+                                        small: root.small;
+                                        on: root.page == item.id;
+                                        go(id) => { root.go(id); }
+                                    }
+                                }
                             }
                         }
-                        Rectangle { vertical-stretch: 1; }
+                        if root.up-version != "": NavBtn {
+                            item: { id: "settings", label: "Update to " + root.up-version, icon: "M12 4v11M7 10l5 5 5-5M5 20h14" };
+                            small: root.small;
+                            accent: true;
+                            go(id) => { root.go(id); }
+                        }
                         NavBtn {
                             item: root.settings-item;
+                            small: root.small;
                             on: root.page == root.settings-item.id;
                             go(id) => { root.go(id); }
                         }
@@ -274,9 +310,10 @@ export component MenuWindow inherits Window {
                             border-radius: 10px;
                             background: #141416;
                             HorizontalLayout {
-                                padding-left: 10px;
-                                padding-right: 10px;
-                                VerticalLayout {
+                                padding-left: root.small ? 0px : 10px;
+                                padding-right: root.small ? 0px : 10px;
+                                alignment: root.small ? center : stretch;
+                                if !root.small: VerticalLayout {
                                     alignment: center;
                                     Text { text: "AI agents"; color: T.ink; font-size: 14px; }
                                     Sub { text: root.ai ? "On" : "Off · utility only"; font-size: 12px; }
@@ -294,11 +331,17 @@ export component MenuWindow inherits Window {
                     horizontal-stretch: 1;
                     Sub { width: parent.width - 80px; text: root.chat-note; font-size: 14px; horizontal-alignment: center; wrap: word-wrap; }
                 }
-                if root.page != "chat": VerticalLayout {
+                if root.page != "chat": page-box := VerticalLayout {
+                    // rows and cards stop growing at 1800 px and stay in the middle; boards, the week and the brain take it all
+                    property <bool> full: root.page == "tasks" || root.page == "calendar" || root.page == "brain";
+                    // what a page can fill without scrolling
+                    property <length> room: root.height - 53px - 32px;
+                    property <length> page-w: root.width - root.side-w - 2 * pad;
+                    property <length> pad: full ? 16px : max(16px, (root.width - root.side-w - 1800px) / 2);
                     horizontal-stretch: 1;
                     HorizontalLayout {
-                        padding-left: 16px;
-                        padding-right: 16px;
+                        padding-left: page-box.pad;
+                        padding-right: page-box.pad;
                         padding-top: 12px;
                         padding-bottom: 10px;
                         spacing: 12px;
@@ -309,9 +352,11 @@ export component MenuWindow inherits Window {
                     Rectangle { height: 1px; background: T.line; }
                     ScrollView {
                         vertical-stretch: 1;
+                        content-width: self.visible-width; // pages adapt, they never scroll sideways
                         VerticalLayout {
-                            padding-left: 16px;
-                            padding-right: 16px;
+                            // what a page can fill without scrolling
+                            padding-left: page-box.pad;
+                            padding-right: page-box.pad;
                             padding-top: 14px;
                             padding-bottom: 18px;
                             if root.page == "tasks": TasksPage {
@@ -328,8 +373,13 @@ export component MenuWindow inherits Window {
                                 move(i, c) => { root.move-task(i, c); }
                             }
                             if root.page == "settings": SettingsPage {
+                                page-w: page-box.page-w;
                                 ai: root.ai;
                                 version: root.version;
+                                up-text: root.up-text;
+                                up-button: root.up-button;
+                                up-new: root.up-version != "";
+                                auto-update: root.s-auto-update;
                                 set-ai(on) => { root.set-ai(on); }
                                 startup: root.s-startup;
                                 camera: root.s-camera;
@@ -342,6 +392,7 @@ export component MenuWindow inherits Window {
                                 setting(k, v) => { root.setting(k, v); }
                             }
                             if root.page == "home": HomePage {
+                                room: page-box.room;
                                 next-title: root.next-title;
                                 next-note: root.next-note;
                                 due: root.due-today;
@@ -358,6 +409,8 @@ export component MenuWindow inherits Window {
                                 go(id) => { root.go(id); }
                             }
                             if root.page == "calendar": CalendarPage {
+                                page-w: page-box.page-w;
+                                room: page-box.room;
                                 days: root.week-days;
                                 today: root.week-today;
                                 first-hour: root.first-hour;
@@ -392,6 +445,7 @@ export component MenuWindow inherits Window {
                                 set-output(i) => { root.set-output(i); }
                             }
                             if root.page == "controls": ControlsPage {
+                                page-w: page-box.page-w;
                                 volume: root.volume;
                                 outputs: root.outputs;
                                 output: root.output;
@@ -420,6 +474,7 @@ export component MenuWindow inherits Window {
                                 set-brightness(i, p) => { root.set-brightness(i, p); }
                             }
                             if root.page == "connections": ConnectionsPage {
+                                page-w: page-box.page-w;
                                 conns: root.conns; keys: root.keys; projects: root.projects;
                                 refresh(id) => { root.refresh-limits(id); }
                                 note(t) => { root.toast = t; }
@@ -431,6 +486,8 @@ export component MenuWindow inherits Window {
                                 revoke-api-key(id) => { root.revoke-api-key(id); }
                             }
                             if root.page == "brain": BrainPage {
+                                page-w: page-box.page-w;
+                                room: page-box.room;
                                 nodes: root.brain-nodes;
                                 edges: root.brain-edges;
                                 selected: root.brain-sel;
@@ -446,6 +503,7 @@ export component MenuWindow inherits Window {
                                 obsidian => { root.brain-obsidian(); }
                             }
                             if root.page == "sessions": SessionsPage {
+                                page-w: page-box.page-w;
                                 approvals: root.approvals;
                                 jobs: root.jobs;
                                 ai-sessions: root.ai-sessions;
@@ -457,6 +515,7 @@ export component MenuWindow inherits Window {
                                 open-link(u) => { root.open-link(u); }
                             }
                             if root.page == "team": TeamPage {
+                                page-w: page-box.page-w;
                                 simple: root.team-simple;
                                 tab <=> root.team-tab;
                                 set-team(m) => { root.set-team(m); }

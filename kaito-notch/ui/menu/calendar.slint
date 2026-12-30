@@ -19,7 +19,10 @@ export component CalendarPage inherits Rectangle {
     callback add(string, int, string, int, string) -> bool;
     callback remove(string);
 
-    property <length> hour-h: 36px;
+    in property <length> room; // the height to fill
+    // 36 px an hour, more when the window has the room: 32 form, 10 + 10 gaps, 18 legend, 26 day names, 24 all-day row
+    in property <length> page-w;
+    property <length> hour-h: clamp((root.room - 96px - (root.all-day.length > 0 ? 24px : 0px)) / max(1, root.hours), 36px, 96px);
     property <length> gutter: 44px;
 
     function tint(kind: string) -> color {
@@ -36,7 +39,7 @@ export component CalendarPage inherits Rectangle {
             day := Pick { label: "Day"; model: root.days; current-index: root.today; width: 92px; }
             start-at := Field { placeholder: "9:30"; width: 70px; }
             length := Pick { label: "Length"; model: root.lengths; current-index: 3; width: 96px; }
-            link := Field { placeholder: "Join link (optional)"; horizontal-stretch: 2; }
+            link := Field { placeholder: root.page-w < 600px ? "Link" : "Join link (optional)"; horizontal-stretch: 2; }
             Btn {
                 text: "Add";
                 small: true;

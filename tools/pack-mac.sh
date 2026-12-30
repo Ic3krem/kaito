@@ -4,6 +4,8 @@
 set -euo pipefail
 version=${1:?version, like 2.3.0}; [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "version must be x.y.z"; exit 1; }
 cd "$(dirname "$0")/.."
+# the app compares its own version with the newest release
+grep -q "^version = \"$version\"" kaito-notch/Cargo.toml || { echo "kaito-notch/Cargo.toml has another version than $version"; exit 1; }
 export MACOSX_DEPLOYMENT_TARGET=14.0 # the .NET 10 backend needs macOS 14
 export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=~"$'\x1f'"--remap-path-prefix=$PWD=kaito" # keeps the builder's folders out
 app=out/release/mac/Kaito.app; res=$app/Contents/Resources

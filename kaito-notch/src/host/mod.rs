@@ -344,6 +344,7 @@ pub fn run(on_event: Box<dyn FnMut(Event)>, dev: bool) -> Result<(), String> {
     create_windows(on_event)?;
     start_core();
     start_signals();
+    start_updater();
     use crate::menu::ui::{set_hooks, Hooks};
     set_hooks(Hooks {
         set_ai: Box::new(|on| { update(|_, i, now| { i.request_ai_at(on, now); String::new() }); }),
@@ -390,6 +391,8 @@ pub fn run(on_event: Box<dyn FnMut(Event)>, dev: bool) -> Result<(), String> {
             match key {
                 "startup" => crate::system::startup::set(v.as_bool() == Some(true)),
                 "quit" => { quit(); Ok(()) }
+                "update" => { UPDATER.with(|u| if let Some(u) = u.borrow().as_ref() { u.press(); }); Ok(()) }
+                "autoUpdate" => save(v),
                 "ics" => {
                     let url = v.as_str().unwrap_or("").trim().to_string();
                     if !url.starts_with("https://") { return Err("The address must start with https://".into()); }
@@ -436,6 +439,19 @@ pub fn run(on_event: Box<dyn FnMut(Event)>, dev: bool) -> Result<(), String> {
 
 /// Signals from the media/volume thread, handed over with `Wake::Signals`.
 static SIGNALS: Mutex<VecDeque<Signal>> = Mutex::new(VecDeque::new());
+
+thread_local! { static UPDATER: std::cell::RefCell<Option<crate::update::Updater>> = const { std::cell::RefCell::new(None) }; }
+
+fn start_updater() {
+    let u = crate::update::start(|| settings_local::auto_update(&settings_local::path()), |s| {
+        let _ = slint::invoke_from_event_loop(move || {
+            let ready = matches!(s, crate::update::State::Ready { .. });
+            crate::menu::ui::set_update(s);
+            if ready { quit(); }
+        });
+    });
+    UPDATER.with(|x| *x.borrow_mut() = Some(u));
+}
 
 fn start_signals() {
     let h = signals::start(move |s| {
@@ -602,6 +618,7 @@ fn quit() {
 fn end() -> ! {
     #[cfg(target_os = "macos")]
     signals::stop();
+    crate::update::hand_over();
     std::process::exit(0)
 }
 
