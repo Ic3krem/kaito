@@ -501,7 +501,8 @@ fn wire(win: &MenuWindow) {
                 Ok(()) if key == "ics" => w.set_toast("Adding the calendar…".into()),
                 Ok(()) => {}
             }
-            w.set_s_startup(crate::system::startup::enabled());
+            // show what was really saved
+            if let Some(v) = VIEW.with(|v| v.borrow().clone()) { fill(&w, &v, PAGE.with(|c| c.get())); }
         }
     });
     let weak = win.as_weak();

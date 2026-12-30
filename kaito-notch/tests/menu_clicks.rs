@@ -27,6 +27,7 @@ fn menu_controls_answer() {
         let l = log.clone(); win.on_setting(move |k, v| l.borrow_mut().push(format!("{k}={v}")));
         let l = log.clone(); win.on_set_volume(move |v| l.borrow_mut().push(format!("volume {v}")));
         let l = log.clone(); win.on_set_output(move |v| l.borrow_mut().push(format!("output {v}")));
+        let l = log.clone(); win.on_set_ai(move |on| l.borrow_mut().push(format!("ai {on}")));
         win.show().unwrap();
         win.window().take_snapshot().unwrap(); // lays the page out
         win
@@ -57,6 +58,16 @@ fn menu_controls_answer() {
     assert_eq!(took(), ["edge=3"], "Down moves on to Right");
     key(&w, Key::DownArrow);
     assert!(took().is_empty(), "the last choice stays");
+    w.hide().unwrap();
+
+    // Kaito may say no (it asks before it stops running chats): the switch then shows what is true again
+    let w = open(Page::Home);
+    let (x, y) = (146.0, 524.0);
+    click(&w, x, y);
+    std::thread::sleep(std::time::Duration::from_millis(3200));
+    slint::platform::update_timers_and_animations();
+    click(&w, x, y);
+    assert_eq!(took(), ["ai false", "ai false"], "still on after the first click was refused");
     w.hide().unwrap();
 
     let w = open(Page::Media);

@@ -23,7 +23,7 @@ component Tick inherits HorizontalLayout {
     in property <string> text;
     in-out property <bool> checked;
     spacing: 8px;
-    Switch { label: root.text; checked <=> root.checked; }
+    Switch { label: root.text; checked: root.checked; toggled(on) => { root.checked = on; } }
     Sub { text: root.text; font-size: 13px; vertical-alignment: center; }
 }
 
@@ -62,7 +62,7 @@ component AgentEditor inherits Card {
         Labelled { label: "Good at"; Field { placeholder: "What the brain should hand it"; text <=> root.f-good; } }
         Labelled { label: "Runs on"; Pick { model: ["Claude (Agent SDK)", "Codex", "API model (text only)", "Gemini sign-in (look only)"]; current-index <=> root.rt; } }
         if root.shows(root.runtime, "provider"): Labelled { label: "Provider"; Pick { model: ["OpenAI", "Google Gemini", "OpenRouter", "Ollama"]; current-index <=> root.prov; } }
-        if root.shows(root.runtime, "auth"): Labelled { label: "Sign-in"; Pick { model: ["Your sign-in (subscription)", "API key (Connections)"]; current-index <=> root.auth; } }
+        if root.shows(root.runtime, "auth"): Labelled { label: "Sign-in"; Pick { model: ["Your sign-in (subscription)", "API key (AI connections)"]; current-index <=> root.auth; } }
         if root.shows(root.runtime, "model"): Labelled { label: "Model"; Field { placeholder: "Default model"; text <=> root.f-model; } }
         if root.shows(root.runtime, "mode"): Labelled { label: "Permissions"; Pick { model: ["Follow the project", "Read-only", "Ask (approvals)", "Autonomous"]; current-index <=> root.mode; } }
         if root.shows(root.runtime, "tools"): Labelled { label: "Tools"; Field { placeholder: "Default tools, or e.g. Read, Grep, Edit, Bash"; text <=> root.f-tools; } }
@@ -160,7 +160,7 @@ component ProjectEditor inherits Card {
         }
         if root.use-folder: Labelled {
             label: "Folder";
-            Field { placeholder: "C:\\path\\to\\project"; text <=> root.f-folder; }
+            Field { placeholder: T.mac ? "/Users/you/project" : "C:\\path\\to\\project"; text <=> root.f-folder; }
             Btn { text: "Browse…"; small: true; clicked => { root.f-folder = root.browse(root.f-folder); } }
         }
         Sub { text: "What can the agents do?"; font-size: 13px; }

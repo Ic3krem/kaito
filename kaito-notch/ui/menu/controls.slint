@@ -196,6 +196,7 @@ export component ControlsPage inherits Rectangle {
                             Btn { text: root.running ? "Pause" : "Start"; primary: true; clicked => { root.running = !root.running; } }
                             Btn { text: "Reset"; clicked => { root.running = false; root.left = root.timer-base[root.timer-mode]; } }
                         }
+                        Sub { text: "Runs while this page is open. The notch's Focus timer keeps going."; font-size: 12px; wrap: word-wrap; }
                     }
                 }
             }

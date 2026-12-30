@@ -48,7 +48,7 @@ component BoardCol inherits Rectangle {
                 }
                 if t.id != "" && root.at == 3: Btn { text: "I checked it"; small: true; label: "Mark as checked: " + t.title; clicked => { root.check(t.id, true); } }
                 if t.id != "" && root.at == 4: HorizontalLayout { alignment: start; Btn { text: "Undo"; small: true; label: "Not checked: " + t.title; clicked => { root.check(t.id, false); } } }
-                if t.id != "" && t.chat != "" && (root.at == 1 || root.at == 2): Btn { text: "Open chat"; small: true; primary: root.at == 2; label: "Open the chat of " + t.title; clicked => { root.open-chat(t.chat); } }
+                if t.id != "" && t.chat != "" && root.at >= 1 && root.at <= 3: Btn { text: "Open chat"; small: true; primary: root.at == 2; label: "Open the chat of " + t.title; clicked => { root.open-chat(t.chat); } }
             }
         }
         if root.column.items.length == 0: Sub { text: "Nothing here"; font-size: 12px; height: 26px; horizontal-alignment: center; }

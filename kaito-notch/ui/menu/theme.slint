@@ -85,34 +85,39 @@ export component Btn inherits Rectangle {
     }
 }
 
-// .sw: 42 × 24 switch, mint when on
+// .sw: 42 × 24 switch, mint when on. `checked` stays bound to the live state: a click shows at once, and when Kaito has
+// not followed it 3 s later (refused, or it asks first) the switch shows what is true again.
 export component Switch inherits Rectangle {
-    in-out property <bool> checked;
+    in property <bool> checked;
     in property <string> label;
     callback toggled(bool);
+    property <int> held: -1; // the clicked state: 1 on, 0 off, -1 none
+    property <bool> shown: held < 0 ? checked : held == 1;
+    changed checked => { root.held = -1; }
+    Timer { interval: 3s; running: root.held >= 0; triggered => { root.held = -1; } }
     width: 42px;
     height: 24px;
     border-radius: 12px;
-    background: checked ? T.on : #2c2d31;
+    background: shown ? T.on : #2c2d31;
     accessible-role: switch;
-    accessible-checked: checked;
+    accessible-checked: shown;
     accessible-label: label;
     accessible-action-default => { ta.clicked(); }
     animate background { duration: 200ms; }
     knob := Rectangle {
-        x: root.checked ? 21px : 3px;
+        x: root.shown ? 21px : 3px;
         y: 3px;
         width: 18px;
         height: 18px;
         border-radius: 9px;
-        background: root.checked ? #0b2a1d : white;
+        background: root.shown ? #0b2a1d : white;
         animate x { duration: 200ms; }
     }
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => {
-            root.checked = !root.checked;
-            root.toggled(root.checked);
+            root.held = root.shown ? 0 : 1;
+            root.toggled(root.held == 1);
         }
     }
 }
@@ -295,7 +300,8 @@ export component Pick inherits Rectangle {
     }
 }
 
-// A 0 to 100 slider. `value` stays bound to the live level: a drag shows its own position until a new level comes in.
+// A 0 to 100 slider. `value` stays bound to the live level: a drag shows its own position until a new level comes in, or
+// for 3 s when none does (refused).
 export component Slide inherits Rectangle {
     in property <float> value;
     in property <string> label;
@@ -304,6 +310,7 @@ export component Slide inherits Rectangle {
     property <float> held: -1;
     property <float> shown: max(0, min(100, held >= 0 ? held : value));
     changed value => { if !ta.pressed { root.held = -1; } }
+    Timer { interval: 3s; running: root.held >= 0 && !ta.pressed; triggered => { root.held = -1; } }
     height: 32px;
     min-width: 80px;
     horizontal-stretch: 1;

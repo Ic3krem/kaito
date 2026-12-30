@@ -6,11 +6,12 @@ component HomeCard inherits Card {
     in property <string> title;
     in property <string> big;
     in property <string> note;
+    in property <bool> opens: true; // a click opens a page
     callback clicked;
     min-height: max(104px, l.min-height);
     preferred-width: 0px;
     horizontal-stretch: 1;
-    background: ta.has-hover ? #1f2024 : T.card;
+    background: root.opens && ta.has-hover ? #1f2024 : T.card;
     accessible-role: groupbox;
     accessible-label: title;
     l := VerticalLayout {
@@ -67,7 +68,7 @@ export component HomePage inherits Rectangle {
             spacing: 10px;
             HomeCard { title: "Next meeting"; big: root.next-title; note: root.next-note; clicked => { root.go("calendar"); } }
             HomeCard { title: "Tasks"; big: root.due + " due today"; note: root.doing + " in progress · " + root.done + " done"; clicked => { root.go("tasks"); } }
-            HomeCard { title: "Focus"; big: root.focus-big; note: root.focus-note; }
+            HomeCard { title: "Focus"; opens: false; big: root.focus-big; note: root.focus-note; }
         }
         if root.ai: HorizontalLayout {
             spacing: 10px;

@@ -153,11 +153,17 @@ pub fn project_note(mode: &str) -> &'static str {
     }
 }
 
+/// A request that changes something the menu shows: its refusal is said in the menu. Lists fail quietly (AI may be off).
+pub fn is_write(kind: &str, data: &Value) -> bool {
+    kind.ends_with(".save") || kind.ends_with(".remove") || (kind == "agents.skills" && data["id"].is_string())
+        || matches!(kind, "keys.set" | "projects.keys.create" | "projects.keys.revoke" | "agents.setTeam" | "agents.board.check" | "agents.board.clear")
+}
+
 /// A refused save, in words.
 pub fn refusal(code: &str) -> String {
     match code {
         "folder_missing" => "That folder does not exist.".into(),
-        "ai_off" => "Switch AI on first.".into(),
+        "ai_off" => "Kaito's agents are not running. Check that AI agents is on, then try again.".into(),
         "node_missing" => "Install Node.js 20 or newer from nodejs.org, then switch AI off and on.".into(),
         "not_found" => "It was removed meanwhile.".into(),
         "bad_request" => "Kaito could not save that: check the fields.".into(),
@@ -170,6 +176,13 @@ mod tests {
     use super::*;
 
     fn agent(id: &str, name: &str) -> AgentRow { AgentRow { id: id.into(), name: name.into(), runtime: "claude".into(), ..Default::default() } }
+
+    #[test]
+    fn refused_changes_are_said_and_refused_lists_are_not() {
+        for k in ["agents.save", "projects.remove", "keys.remove", "projects.keys.create", "agents.setTeam", "agents.board.check", "agents.board.clear"] { assert!(is_write(k, &json!({})), "{k}"); }
+        for k in ["agents.list", "projects.keys.list", "agents.skills", "agents.board", "ai.limits"] { assert!(!is_write(k, &json!({})), "{k}"); }
+        assert!(is_write("agents.skills", &json!({"id": "plan", "on": false})));
+    }
 
     #[test]
     fn fields_differ_by_runtime() {

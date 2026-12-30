@@ -192,8 +192,9 @@ impl App {
         self.was_open = open;
         if let Some(c) = &self.core {
             for (kind, data) in self.island.core_out.drain(..) {
+                let write = crate::menu::ai::is_write(&kind, &data);
                 let id = c.request(&kind, data);
-                if kind.ends_with(".save") || kind.ends_with(".remove") || kind == "keys.set" || kind.starts_with("projects.keys.") { self.menu_writes.insert(id); }
+                if write { self.menu_writes.insert(id); }
                 else if kind.starts_with("chat.") { self.chat_reqs.insert(id, kind); }
             }
         }
