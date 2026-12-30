@@ -1,14 +1,14 @@
-// AI pages: Connections, Agents, Automations, Scheduler. Sample data from the artifact until the AI layer lands;
-// Agents' "Waiting for you" is the island's approval queue, so Approve/Deny match the notch.
+// AI pages: Connections, Sessions, and Automations and Scheduler (sample data, hidden until they are built).
+// "Waiting for you" is the island's approval queue, so Approve/Deny match the notch.
 import { ComboBox } from "std-widgets.slint";
-import { T, Heading, Sub, Btn, Card, Dot, Switch, Field } from "theme.slint";
-import { TeamSection, KeysCard, AgentForm, ProjectForm, KeyRowUi, ApiKeyUi, SkillUi } from "team.slint";
-export { AgentForm, ProjectForm, KeyRowUi, ApiKeyUi, SkillUi }
+import { T, Heading, Sub, Btn, Card, Dot, Switch, Field, Mid } from "theme.slint";
+import { TeamPage, SkillsPage, ApiCard, KeysCard, AgentForm, ProjectForm, KeyRowUi, ApiKeyUi, SkillUi } from "team.slint";
+export { TeamPage, SkillsPage, AgentForm, ProjectForm, KeyRowUi, ApiKeyUi, SkillUi }
 
 export struct Approval { id: string, who: string, what: string }
 export struct Job { name: string, who: string, status: string, dot: string }
 
-component Bar inherits VerticalLayout {
+export component Bar inherits VerticalLayout {
     in property <string> name;
     in property <int> used;
     in property <string> note;
@@ -27,9 +27,64 @@ component Bar inherits VerticalLayout {
 }
 
 component ListRow inherits Rectangle {
+    in property <bool> last; // no line under the last row of a card
     min-height: max(48px, l.min-height); // see Row in team.slint
-    l := HorizontalLayout { spacing: 12px; padding-top: 10px; padding-bottom: 10px; @children }
-    Rectangle { y: parent.height - 1px; height: 1px; background: T.line; }
+    l := HorizontalLayout { spacing: 12px; padding-top: 7px; padding-bottom: 7px; @children }
+    if !root.last: Rectangle { y: parent.height - 1px; height: 1px; background: T.line; }
+}
+
+// A job or a session: dot, name, who and status on one centre line.
+export component JobRow inherits ListRow {
+    in property <Job> job;
+    in property <bool> stacked; // the status under the name, for a narrow card
+    accessible-role: list-item;
+    accessible-label: job.name + ", " + job.status;
+    Mid { Dot { kind: root.job.dot; } }
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 1px;
+        Text { text: root.job.name; color: T.ink; font-size: 14px; font-weight: 500; min-width: 80px; overflow: elide; }
+        if root.stacked || root.job.who != "": Sub { text: root.stacked ? root.job.status : root.job.who; font-size: 12px; overflow: elide; }
+    }
+    if !root.stacked: Sub { text: root.job.status; }
+}
+
+// What agents ask before they go on: the island's approval queue. Shown first, on Home and on Sessions.
+export component WaitingCard inherits Card {
+    in property <[Approval]> approvals;
+    callback decide(string, bool);
+    border-width: 1px;
+    border-color: #6a3634;
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 12px;
+        padding-bottom: 4px;
+        Heading { text: "Waiting for you"; font-size: 14px; }
+        for a[i] in root.approvals: ListRow {
+            last: i == root.approvals.length - 1;
+            Mid { Dot { kind: "r"; } }
+            Text { text: a.who + " wants to " + a.what; color: T.ink; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
+            Mid { Btn { text: "Allow"; label: "Allow " + a.who + " to " + a.what; small: true; primary: true; clicked => { root.decide(a.id, true); } } }
+            Mid { Btn { text: "Deny"; label: "Deny " + a.who + " to " + a.what; small: true; clicked => { root.decide(a.id, false); } } }
+        }
+    }
+}
+
+component JobsCard inherits Card {
+    in property <string> title;
+    in property <[Job]> jobs;
+    in property <string> none;
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 12px;
+        padding-bottom: 4px;
+        Heading { text: root.title; font-size: 14px; }
+        if root.jobs.length == 0: Sub { text: root.none; height: 34px; }
+        for j[i] in root.jobs: JobRow { job: j; last: i == root.jobs.length - 1; }
+    }
 }
 
 export struct ConnBar { label: string, pct: int, note: string }
@@ -43,6 +98,14 @@ export component ConnectionsPage inherits Rectangle {
     callback remove-key(string);
     callback refresh(string);
     callback note(string);
+    in property <[ProjectForm]> projects;
+    in property <[string]> project-names;
+    in property <[ApiKeyUi]> api-keys;
+    in property <string> api-status;
+    in property <string> api-address;
+    callback create-api-key(string, string);
+    callback revoke-api-key(string);
+    callback copy-api-address;
     // one row per subscription: who + plan | both limit bars (or why there are none) | Reconnect
     VerticalLayout {
         spacing: 10px;
@@ -57,7 +120,8 @@ export component ConnectionsPage inherits Rectangle {
             VerticalLayout {
                 padding-left: 16px;
                 padding-right: 16px;
-                for c in root.conns: ListRow {
+                for c[i] in root.conns: ListRow {
+                    last: i == root.conns.length - 1;
                     min-height: 64px;
                     VerticalLayout {
                         width: 190px;
@@ -99,107 +163,29 @@ export component ConnectionsPage inherits Rectangle {
             }
         }
         KeysCard { keys: root.keys; save-key(p, v) => { root.save-key(p, v); } remove-key(p) => { root.remove-key(p); } }
+        ApiCard {
+            projects: root.projects; project-names: root.project-names;
+            api-keys: root.api-keys; api-status: root.api-status; api-address: root.api-address;
+            create-api-key(p, n) => { root.create-api-key(p, n); }
+            revoke-api-key(id) => { root.revoke-api-key(id); }
+            copy-api-address => { root.copy-api-address(); }
+        }
         Sub { text: "Kaito reads limits from each tool's own app on this " + (T.mac ? "Mac (Claude Code, Codex)" : "PC (Claude Code, Codex, the Antigravity app)") + " and never stores your tokens. A tool that cannot be read shows why, never 0%. Refreshed every 10 minutes and when you open this page."; font-size: 12px; wrap: word-wrap; }
     }
 }
 
-export component AgentsPage inherits Rectangle {
+export component SessionsPage inherits Rectangle {
     in property <[Approval]> approvals;
     in property <[Job]> jobs;
     in property <[Job]> ai-sessions;
     callback decide(string, bool);
-    callback chat(string);
-    in-out property <int> tab;
-    in property <bool> team-simple;
-    callback set-team(string);
-    in property <[SkillUi]> skills;
-    callback set-skill(string, bool);
-    callback open-link(string);
-    in property <[AgentForm]> agents;
-    in property <[ProjectForm]> projects;
-    in-out property <string> agent-error;
-    in-out property <string> project-error;
-    callback save-agent(AgentForm) -> bool;
-    callback remove-agent(string);
-    callback save-project(ProjectForm) -> bool;
-    callback remove-project(string);
-    callback browse(string) -> string;
-    callback open-brain(string, string);
-    in property <[ApiKeyUi]> api-keys;
-    in property <string> api-status;
-    callback create-api-key(string, string);
-    callback revoke-api-key(string);
-    in property <string> api-address;
-    in property <[string]> project-names;
-    callback copy-api-address;
-    pure callback shows(string, string) -> bool;
-    pure callback note(string) -> string;
     VerticalLayout {
-        spacing: 8px;
+        spacing: 10px;
         alignment: start;
-        Card {
-            VerticalLayout {
-                padding: 14px;
-                spacing: 8px;
-                Heading { text: "New job"; font-size: 14px; }
-                HorizontalLayout {
-                    spacing: 6px;
-                    job := Field { placeholder: "Describe the job… (opens the chat)"; }
-                    Btn { text: job.text == "" ? "Open chat" : "Start"; primary: true; height: 32px; clicked => { root.chat(job.text); job.text = ""; } }
-                }
-            }
-        }
-        Heading { text: "Waiting for you"; font-size: 16px; height: 34px; vertical-alignment: bottom; }
-        if root.approvals.length == 0: Sub { text: "No approvals waiting."; height: 30px; }
-        for a in root.approvals: ListRow {
-            Dot { kind: "r"; y: 10px; }
-            Text { text: a.who + " wants to " + a.what; color: T.ink; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; wrap: word-wrap; }
-            Btn { text: "Allow"; label: "Allow " + a.who + " to " + a.what; small: true; primary: true; clicked => { root.decide(a.id, true); } }
-            Btn { text: "Deny"; label: "Deny " + a.who + " to " + a.what; small: true; clicked => { root.decide(a.id, false); } }
-        }
-        Rectangle { height: 4px; }
-        TeamSection {
-            tab <=> root.tab;
-            agents: root.agents; projects: root.projects;
-            simple: root.team-simple; skills: root.skills;
-            set-team(m) => { root.set-team(m); }
-            set-skill(id, on) => { root.set-skill(id, on); }
-            open-link(u) => { root.open-link(u); }
-            agent-error <=> root.agent-error; project-error <=> root.project-error;
-            save-agent(a) => { return root.save-agent(a); }
-            remove-agent(id) => { root.remove-agent(id); }
-            save-project(p) => { return root.save-project(p); }
-            remove-project(id) => { root.remove-project(id); }
-            browse(f) => { return root.browse(f); }
-            open-brain(slug, what) => { root.open-brain(slug, what); }
-            api-keys: root.api-keys; api-status: root.api-status; api-address: root.api-address; project-names: root.project-names;
-            copy-api-address => { root.copy-api-address(); }
-            create-api-key(p, n) => { root.create-api-key(p, n); }
-            revoke-api-key(id) => { root.revoke-api-key(id); }
-            shows(r, f) => { return root.shows(r, f); }
-            note(m) => { return root.note(m); }
-        }
-        if root.jobs.length > 0: Heading { text: "Jobs"; font-size: 16px; height: 34px; vertical-alignment: bottom; }
-        for j in root.jobs: ListRow {
-            Dot { kind: j.dot; y: 10px; }
-            VerticalLayout {
-                horizontal-stretch: 1;
-                Text { text: j.name; color: T.ink; font-size: 14px; font-weight: 600; }
-                Sub { text: j.who; font-size: 12px; }
-            }
-            Sub { text: j.status; }
-        }
-        Heading { text: "Sessions on this " + T.pc; font-size: 16px; height: 34px; vertical-alignment: bottom; }
-        if root.ai-sessions.length == 0: Sub { text: "No Claude Code or Codex sessions running."; height: 30px; }
-        for s in root.ai-sessions: ListRow {
-            Dot { kind: s.dot; y: 10px; }
-            VerticalLayout {
-                horizontal-stretch: 1;
-                Text { text: s.name; color: T.ink; font-size: 14px; font-weight: 600; overflow: elide; }
-                Sub { text: s.who; font-size: 12px; }
-            }
-            Sub { text: s.status; }
-        }
+        if root.approvals.length > 0: WaitingCard { approvals: root.approvals; decide(id, ok) => { root.decide(id, ok); } }
+        if root.jobs.length > 0: JobsCard { title: "Jobs"; jobs: root.jobs; }
+        JobsCard { title: "Sessions on this " + T.pc; jobs: root.ai-sessions; none: "No Claude Code or Codex sessions running."; }
+        if root.approvals.length == 0: Sub { text: "Nothing is waiting for you. When an agent asks first, it shows here and on the notch."; font-size: 12px; wrap: word-wrap; }
     }
 }
 

@@ -235,7 +235,7 @@ fn keep<T: Clone + PartialEq + 'static>(shown: ModelRc<T>, new: Vec<T>) -> Model
 fn fill(win: &MenuWindow, v: &View, page: Page) {
     let page = resolve(page, v.ai);
     PAGE.with(|p| p.set(page));
-    let item = |p: Page, group: &str| NavItem { id: p.id().into(), label: title(p).into(), icon: icon(p).into(), badge: if p == Page::Agents { v.approvals.len() as i32 } else { 0 }, group: group.into() };
+    let item = |p: Page, group: &str| NavItem { id: p.id().into(), label: title(p).into(), icon: icon(p).into(), badge: if p == Page::Sessions { v.approvals.len() as i32 } else { 0 }, group: group.into() };
     let mut first_ai = true;
     let nav: Vec<NavItem> = visible_pages(v.ai).into_iter().filter(|p| *p != Page::Settings).map(|p| {
         let g = if p.ai() && std::mem::take(&mut first_ai) { "AI" } else { "" };
@@ -246,7 +246,7 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
     win.set_ai(v.ai);
     win.set_page(page.id().into());
     win.set_page_title(title(page).into());
-    win.set_page_action(if page == Page::Tasks { format!("{} due today", v.due_today).into() } else { SharedString::new() });
+    win.set_page_action(if page == Page::Tasks { format!("{} due today", v.due_today).into() } else if page == Page::Home { v.date.as_str().into() } else { SharedString::new() });
     win.set_offline(v.offline);
     let cols: Vec<TaskColumn> = COLUMNS.iter().zip(&v.columns).enumerate().map(|(i, ((key, name), cards))| TaskColumn {
         key: (*key).into(),
@@ -257,7 +257,6 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
     win.set_due_today(v.due_today as i32);
     win.set_doing_count(v.columns[1].len() as i32);
     win.set_done_count(v.columns[2].len() as i32);
-    win.set_date(v.date.as_str().into());
     match &v.next {
         Some(n) => {
             win.set_next_title(n.title.as_str().into());
@@ -300,9 +299,9 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
         bars: keep(win.get_conns().row_data(i).map(|c| c.bars).unwrap_or_default(), r.bars.into_iter().map(|(l, p, n)| ConnBar { label: l.into(), pct: p as i32, note: n.into() }).collect()),
     }).collect();
     win.set_conns(keep(win.get_conns(), conns));
-    let (big, note) = super::claude_card(v);
-    win.set_claude_big(big.into());
-    win.set_claude_note(note.into());
+    win.set_claude_bars(win.get_conns().iter().find(|c| c.id == "claude").map(|c| c.bars).unwrap_or_default());
+    win.set_claude_note(super::claude_note(v).into());
+    win.set_agents_now(keep(win.get_agents_now(), super::agents_now(v).into_iter().map(|(n, st, dot)| Job { name: n.into(), who: "".into(), status: st.into(), dot: dot.into() }).collect()));
     let (big, note) = crate::menu::focus_card(v);
     win.set_focus_big(big.into());
     win.set_focus_note(note.into());
@@ -513,7 +512,6 @@ fn wire(win: &MenuWindow) {
             Ok(()) => close_soon(), // out of the way of the snip, the recorder, the pixel or Settings
         }
     });
-    win.on_chat(|t| { ask_chat(t.to_string(), None); show_chat(); });
     win.on_open_chat(|c| { ask_chat(String::new(), Some(c.to_string())); show_chat(); });
     win.on_check_card(move |id, on| send("agents.board.check", serde_json::json!({"id": id.as_str(), "on": on})));
     win.on_clear_board(move || send("agents.board.clear", serde_json::json!({})));
@@ -612,7 +610,8 @@ fn check() {
 fn title(p: Page) -> &'static str {
     match p {
         Page::Home => "Home", Page::Chat => "Chat", Page::Media => "Media", Page::Controls => "Controls", Page::Calendar => "Calendar",
-        Page::Tasks => "Tasks", Page::Connections => "AI connections", Page::Brain => "Brain", Page::Agents => "Agents",
+        Page::Tasks => "Tasks", Page::Connections => "AI connections", Page::Brain => "Brain", Page::Team => "Team",
+        Page::Skills => "Skills", Page::Sessions => "Sessions",
         Page::Automations => "Automations", Page::Scheduler => "Scheduler", Page::Settings => "Settings",
     }
 }
@@ -630,7 +629,9 @@ fn icon(p: Page) -> String {
         Page::Tasks => format!("{}{}{}", r(3.0, 4.0, 5.0, 16.0, 1.0), r(10.0, 4.0, 5.0, 11.0, 1.0), r(17.0, 4.0, 4.0, 7.0, 1.0)),
         Page::Scheduler => format!("{}M12 7v5l3 2", c(12.0, 12.0, 9.0)),
         Page::Connections => "M9 7H6a5 5 0 0 0 0 10h3M15 7h3a5 5 0 0 1 0 10h-3M8 12h8".into(),
-        Page::Agents => format!("{}{}{}M12 9v3M12 12l-5 4M12 12l5 4", c(12.0, 6.0, 3.0), c(5.0, 18.0, 3.0), c(19.0, 18.0, 3.0)),
+        Page::Skills => "M12 3l2.7 5.8 6.3.8-4.6 4.3 1.200 6.300L12 17.100l-5.600 3.100 1.200-6.300L3 9.600l6.300-.8z".into(),
+        Page::Sessions => format!("{}M7 9l3 3-3 3M13 15h4", r(3.0, 4.0, 18.0, 16.0, 2.0)),
+        Page::Team => format!("{}{}{}M12 9v3M12 12l-5 4M12 12l5 4", c(12.0, 6.0, 3.0), c(5.0, 18.0, 3.0), c(19.0, 18.0, 3.0)),
         Page::Brain => format!("{}{}{}M8.4 6.4l7.2 1.2M6.6 8.4l2.6 7.2M16.6 10l-4.8 6.4", c(6.0, 6.0, 2.5), c(18.0, 8.0, 2.5), c(10.0, 18.0, 2.5)),
         Page::Automations => format!("{}{}M9 7h3a2 2 0 0 1 2 2v6a2 2 0 0 0 2 2", r(2.0, 4.0, 7.0, 6.0, 1.5), r(15.0, 14.0, 7.0, 6.0, 1.5)),
         Page::Settings => format!("{}M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1", c(12.0, 12.0, 3.0)),

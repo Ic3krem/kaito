@@ -8,7 +8,7 @@ import { MediaPage, SessionChip } from "menu/media.slint";
 import { CalendarPage, WeekEvent } from "menu/calendar.slint";
 import { BrainPage, BrainNode } from "menu/brain.slint";
 import { ControlsPage, Disp, BtDev } from "menu/controls.slint";
-import { ConnectionsPage, AgentsPage, AutomationsPage, SchedulerPage, Approval, Job, Conn, ConnBar, AgentForm, ProjectForm, KeyRowUi, ApiKeyUi, SkillUi } from "menu/ai.slint";
+import { ConnectionsPage, TeamPage, SkillsPage, SessionsPage, AutomationsPage, SchedulerPage, Approval, Job, Conn, ConnBar, AgentForm, ProjectForm, KeyRowUi, ApiKeyUi, SkillUi } from "menu/ai.slint";
 
 export { TaskRow, TaskColumn, BoardCard, BoardColumn, SkillUi, SessionChip, WeekEvent, Approval, Job }
 
@@ -68,7 +68,6 @@ export component MenuWindow inherits Window {
     in property <bool> offline;
     in property <string> offline-text;
     // home
-    in property <string> date;
     in property <string> next-title;
     in property <string> next-note;
     in property <int> due-today;
@@ -146,7 +145,8 @@ export component MenuWindow inherits Window {
     callback tile(string, bool);
     callback set-mode(int);
     callback set-brightness(int, int);
-    in property <string> claude-big;
+    in property <[ConnBar]> claude-bars;
+    in property <[Job]> agents-now;
     in property <string> claude-note;
     // a short message at the bottom (sample actions)
     in-out property <string> toast;
@@ -162,9 +162,9 @@ export component MenuWindow inherits Window {
     changed width => { root.resized(); }
     changed height => { root.resized(); }
     in property <[BoardColumn]> board;
-    // the open tab of the Tasks and Agents pages: kept here, since a page is made anew when you come back to it
+    // the open tab of the Tasks and Team pages: kept here, since a page is made anew when you come back to it
     in-out property <int> task-tab;
-    in-out property <int> agents-tab;
+    in-out property <int> team-tab;
     callback check-card(string, bool);
     callback open-chat(string);
     callback clear-board();
@@ -179,7 +179,6 @@ export component MenuWindow inherits Window {
     callback set-volume(int);
     callback set-output(int);
     callback decide(string, bool);
-    callback chat(string);
     callback save-agent(AgentForm) -> bool;
     callback remove-agent(string);
     callback save-project(ProjectForm) -> bool;
@@ -343,14 +342,16 @@ export component MenuWindow inherits Window {
                                 setting(k, v) => { root.setting(k, v); }
                             }
                             if root.page == "home": HomePage {
-                                date: root.date;
                                 next-title: root.next-title;
                                 next-note: root.next-note;
                                 due: root.due-today;
                                 doing: root.doing-count;
                                 done: root.done-count;
                                 ai: root.ai;
-                                claude-big: root.claude-big;
+                                approvals: root.approvals;
+                                decide(id, ok) => { root.decide(id, ok); }
+                                now: root.agents-now;
+                                claude-bars: root.claude-bars;
                                 claude-note: root.claude-note;
                                 focus-big: root.focus-big;
                                 focus-note: root.focus-note;
@@ -418,7 +419,17 @@ export component MenuWindow inherits Window {
                                 set-mode(i) => { root.set-mode(i); }
                                 set-brightness(i, p) => { root.set-brightness(i, p); }
                             }
-                            if root.page == "connections": ConnectionsPage { conns: root.conns; keys: root.keys; refresh(id) => { root.refresh-limits(id); } note(t) => { root.toast = t; } save-key(p, v) => { root.save-key(p, v); } remove-key(p) => { root.remove-key(p); } }
+                            if root.page == "connections": ConnectionsPage {
+                                conns: root.conns; keys: root.keys; projects: root.projects;
+                                refresh(id) => { root.refresh-limits(id); }
+                                note(t) => { root.toast = t; }
+                                save-key(p, v) => { root.save-key(p, v); }
+                                remove-key(p) => { root.remove-key(p); }
+                                api-keys: root.api-keys; api-status: root.api-status; api-address: root.api-address; project-names: root.project-names;
+                                copy-api-address => { root.copy-api-address(); }
+                                create-api-key(p, n) => { root.create-api-key(p, n); }
+                                revoke-api-key(id) => { root.revoke-api-key(id); }
+                            }
                             if root.page == "brain": BrainPage {
                                 nodes: root.brain-nodes;
                                 edges: root.brain-edges;
@@ -434,18 +445,21 @@ export component MenuWindow inherits Window {
                                 new-note => { root.brain-new(); }
                                 obsidian => { root.brain-obsidian(); }
                             }
-                            if root.page == "agents": AgentsPage {
+                            if root.page == "sessions": SessionsPage {
                                 approvals: root.approvals;
                                 jobs: root.jobs;
                                 ai-sessions: root.ai-sessions;
-                                team-simple: root.team-simple;
-                                tab <=> root.agents-tab;
+                                decide(id, ok) => { root.decide(id, ok); }
+                            }
+                            if root.page == "skills": SkillsPage {
                                 skills: root.skills;
-                                set-team(m) => { root.set-team(m); }
                                 set-skill(id, on) => { root.set-skill(id, on); }
                                 open-link(u) => { root.open-link(u); }
-                                decide(id, ok) => { root.decide(id, ok); }
-                                chat(t) => { root.chat(t); }
+                            }
+                            if root.page == "team": TeamPage {
+                                simple: root.team-simple;
+                                tab <=> root.team-tab;
+                                set-team(m) => { root.set-team(m); }
                                 agents: root.ai-agents;
                                 projects: root.projects;
                                 agent-error <=> root.agent-error;
@@ -456,10 +470,6 @@ export component MenuWindow inherits Window {
                                 remove-project(id) => { root.remove-project(id); }
                                 browse(f) => { return root.browse(f); }
                                 open-brain(slug, what) => { root.open-brain(slug, what); }
-                                api-keys: root.api-keys; api-status: root.api-status; api-address: root.api-address; project-names: root.project-names;
-                                copy-api-address => { root.copy-api-address(); }
-                                create-api-key(p, n) => { root.create-api-key(p, n); }
-                                revoke-api-key(id) => { root.revoke-api-key(id); }
                                 shows(r, f) => { return root.shows(r, f); }
                                 note(m) => { return root.project-note(m); }
                             }

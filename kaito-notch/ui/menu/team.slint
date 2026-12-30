@@ -1,7 +1,7 @@
-// Agents page: three tabs (Team, Projects, API) with their lists and editors. Connections page: API keys.
+// Team page (the agents, and the projects they work in), Skills page, and the key cards of the Connections page.
 // Rules (fields per runtime, validation, the notes) live in Rust: src/menu/ai.rs.
-import { ComboBox, TextEdit } from "std-widgets.slint";
-import { T, Heading, Sub, Btn, Card, Dot, Switch, Field, Tab } from "theme.slint";
+import { TextEdit } from "std-widgets.slint";
+import { T, Heading, Sub, Btn, Card, Dot, Switch, Field, Mid, Seg, Pick } from "theme.slint";
 
 export struct AgentForm { id: string, name: string, slug: string, good-at: string, runtime: string, provider: string, model: string, auth: string, instructions: string, tools: string, mode: string,
     label: string, note: string, standin: bool }
@@ -11,16 +11,13 @@ export struct ApiKeyUi { id: string, name: string, project: string, created: str
 export struct KeyRowUi { id: string, label: string, set: bool, status: string }
 
 component Row inherits Rectangle {
+    in property <bool> last; // no line under the last row of a card
     // never below its content: a plain `min-height: 44px` replaces the layout's own minimum, and the scroll view lays
     // rows out at their minimum, so a row with two or three lines of text was cut at 44px
     min-height: max(44px, l.min-height);
     l := HorizontalLayout { spacing: 10px; padding-top: 8px; padding-bottom: 8px; @children }
-    Rectangle { y: parent.height - 1px; height: 1px; background: T.line; }
+    if !root.last: Rectangle { y: parent.height - 1px; height: 1px; background: T.line; }
 }
-
-// A fixed-height control inside a Row. Directly in the row it would cap the row at its own height, and a taller
-// neighbour (name + path + chips) would spill over the divider.
-component Mid inherits VerticalLayout { alignment: center; @children }
 
 component Tick inherits HorizontalLayout {
     in property <string> text;
@@ -63,11 +60,11 @@ component AgentEditor inherits Card {
         Heading { text: root.form.id == "" ? "New agent" : "Edit " + root.form.name; font-size: 14px; }
         Labelled { label: "Name"; Field { placeholder: "Coder"; text <=> root.f-name; } }
         Labelled { label: "Good at"; Field { placeholder: "What the brain should hand it"; text <=> root.f-good; } }
-        Labelled { label: "Runs on"; ComboBox { model: ["Claude (Agent SDK)", "Codex", "API model (text only)", "Gemini sign-in (look only)"]; current-index <=> root.rt; } }
-        if root.shows(root.runtime, "provider"): Labelled { label: "Provider"; ComboBox { model: ["OpenAI", "Google Gemini", "OpenRouter", "Ollama"]; current-index <=> root.prov; } }
-        if root.shows(root.runtime, "auth"): Labelled { label: "Sign-in"; ComboBox { model: ["Your sign-in (subscription)", "API key (Connections)"]; current-index <=> root.auth; } }
+        Labelled { label: "Runs on"; Pick { model: ["Claude (Agent SDK)", "Codex", "API model (text only)", "Gemini sign-in (look only)"]; current-index <=> root.rt; } }
+        if root.shows(root.runtime, "provider"): Labelled { label: "Provider"; Pick { model: ["OpenAI", "Google Gemini", "OpenRouter", "Ollama"]; current-index <=> root.prov; } }
+        if root.shows(root.runtime, "auth"): Labelled { label: "Sign-in"; Pick { model: ["Your sign-in (subscription)", "API key (Connections)"]; current-index <=> root.auth; } }
         if root.shows(root.runtime, "model"): Labelled { label: "Model"; Field { placeholder: "Default model"; text <=> root.f-model; } }
-        if root.shows(root.runtime, "mode"): Labelled { label: "Permissions"; ComboBox { model: ["Follow the project", "Read-only", "Ask (approvals)", "Autonomous"]; current-index <=> root.mode; } }
+        if root.shows(root.runtime, "mode"): Labelled { label: "Permissions"; Pick { model: ["Follow the project", "Read-only", "Ask (approvals)", "Autonomous"]; current-index <=> root.mode; } }
         if root.shows(root.runtime, "tools"): Labelled { label: "Tools"; Field { placeholder: "Default tools, or e.g. Read, Grep, Edit, Bash"; text <=> root.f-tools; } }
         if root.shows(root.runtime, "instructions"): Labelled { label: "Instructions"; TextEdit { height: 72px; wrap: word-wrap; font-size: 13px; text <=> root.f-instr; } }
         if root.error != "": Text { text: root.error; color: T.amber; font-size: 13px; wrap: word-wrap; }
@@ -180,7 +177,7 @@ component ProjectEditor inherits Card {
         }
         if root.advanced: Labelled {
             label: "Lead model";
-            ComboBox { model: ["Claude (sign-in)", "Codex (sign-in)", "OpenAI API", "Gemini API", "OpenRouter API", "Ollama (local)"]; current-index <=> root.brain; }
+            Pick { model: ["Claude (sign-in)", "Codex (sign-in)", "OpenAI API", "Gemini API", "OpenRouter API", "Ollama (local)"]; current-index <=> root.brain; }
             Field { placeholder: "Default model"; text <=> root.f-model; }
         }
         if root.advanced && root.mode == 1: Sub { text: "Ask before:"; font-size: 13px; }
@@ -226,7 +223,7 @@ component ApiKeyEditor inherits Card {
         spacing: 10px;
         Heading { text: "New API key"; font-size: 14px; }
         Labelled { label: "Name"; name := Field { placeholder: "What uses it, e.g. n8n"; } }
-        Labelled { label: "Project"; ComboBox { model: root.projects; current-index <=> root.project; } }
+        Labelled { label: "Project"; Pick { model: root.projects; current-index <=> root.project; } }
         Sub { text: "Runs started with this key do not stop to ask you, so give it only to your own workflows. Look only projects stay look only. The key is copied once and never shown again."; font-size: 12px; wrap: word-wrap; }
         HorizontalLayout {
             spacing: 8px;
@@ -245,10 +242,8 @@ component AgentCard inherits Rectangle {
     in property <bool> fixed; // the suggested team is not edited card by card
     callback edit;
     callback remove;
-    border-radius: 10px;
+    border-radius: 12px;
     background: T.card;
-    border-width: 1px;
-    border-color: T.line;
     VerticalLayout {
         padding: 12px;
         spacing: 4px;
@@ -257,9 +252,9 @@ component AgentCard inherits Rectangle {
             Text { text: root.a.name; color: T.ink; font-size: 14px; font-weight: 600; overflow: elide; horizontal-stretch: 1; }
             Sub { text: "@" + root.a.slug; font-size: 11px; vertical-alignment: center; }
         }
-        Sub { text: (root.a.label != "" ? root.a.label : root.a.runtime == "http" ? root.a.provider : root.a.runtime == "agy" ? "gemini" : root.a.runtime) + (root.a.mode == "readonly" ? " · look only" : root.a.mode == "autonomous" ? " · go ahead" : root.a.mode == "approvals" ? " · asks first" : ""); font-size: 12px; color: T.on; }
+        Sub { text: (root.a.label != "" ? root.a.label : root.a.runtime == "codex" ? "Codex" : root.a.runtime == "claude" ? "Claude" : root.a.provider == "openai" ? "OpenAI" : root.a.provider == "openrouter" ? "OpenRouter" : root.a.provider == "ollama" ? "Ollama" : "Gemini") + (root.a.mode == "readonly" ? " · look only" : root.a.mode == "autonomous" ? " · go ahead" : root.a.mode == "approvals" ? " · asks first" : ""); font-size: 13px; color: T.ink; }
         Sub { text: root.a.good-at; font-size: 12px; wrap: word-wrap; overflow: elide; }
-        if root.a.note != "": Sub { text: root.a.note; font-size: 12px; wrap: word-wrap; color: root.a.standin ? T.amber : T.mute; }
+        if root.a.note != "": Sub { text: root.a.note; font-size: 12px; wrap: word-wrap; color: root.a.standin ? T.amber : T.on; }
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
             spacing: 6px;
@@ -270,7 +265,7 @@ component AgentCard inherits Rectangle {
     }
 }
 
-export component TeamSection inherits VerticalLayout {
+export component TeamPage inherits Rectangle {
     in property <[AgentForm]> agents;
     in property <[ProjectForm]> projects;
     in-out property <string> agent-error;
@@ -283,43 +278,24 @@ export component TeamSection inherits VerticalLayout {
     pure callback shows(string, string) -> bool;
     pure callback note(string) -> string;
     callback open-brain(string, string); // (project slug, spec|notes|skills|logs)
-    in property <[ApiKeyUi]> api-keys;
-    in property <string> api-status;
-    in property <string> api-address; // "" while the API is off
-    in property <[string]> project-names; // same order as projects, for the key form
-    callback create-api-key(string, string); // (project id, key name)
-    callback revoke-api-key(string);
-    callback copy-api-address;
-    property <bool> key-open;
     property <bool> agent-open;
     property <AgentForm> agent-start;
     property <bool> project-open;
     property <ProjectForm> project-start;
     property <string> confirm; // id waiting for a second click on Remove
-    in-out property <int> tab; // 0 Team, 1 Projects, 2 API, 3 Skills
+    in-out property <int> tab; // 0 the agents, 1 the projects
     in property <bool> simple; // the suggested team
     callback set-team(string);
-    in property <[SkillUi]> skills;
-    callback set-skill(string, bool);
-    callback open-link(string);
-    spacing: 8px;
-
-    // the tabs, and the one "add" button of the tab that is open
-    HorizontalLayout {
-        height: 34px;
-        spacing: 4px;
-        Mid { Tab { text: "Team"; selected: root.tab == 0; clicked => { root.tab = 0; } } }
-        Mid { Tab { text: "Skills"; selected: root.tab == 3; clicked => { root.tab = 3; } } }
-        Mid { Tab { text: "Projects"; selected: root.tab == 1; clicked => { root.tab = 1; } } }
-        Mid { Tab { text: "API"; selected: root.tab == 2; clicked => { root.tab = 2; } } }
-        Rectangle { horizontal-stretch: 1; }
-        if root.tab == 0 && !root.simple && !root.agent-open: Mid { Btn { text: "+ Agent"; small: true; clicked => { root.agent-error = ""; root.agent-start = { runtime: "claude", auth: "signin" }; root.agent-open = true; } } }
-        if root.tab == 1 && !root.project-open: Mid { Btn { text: "+ Project"; small: true; clicked => { root.project-error = ""; root.project-start = { mode: "approvals", brain: "claude" }; root.project-open = true; } } }
-        if root.tab == 2 && !root.key-open && root.projects.length > 0: Mid { Btn { text: "+ API key"; small: true; clicked => { root.key-open = true; } } }
-    }
 
     if root.tab == 1: VerticalLayout {
-        spacing: 8px;
+        alignment: start;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 8px;
+            Mid { Btn { text: "‹ Team"; small: true; label: "Back to the team"; clicked => { root.project-open = false; root.confirm = ""; root.tab = 0; } } }
+            Heading { text: "Projects"; font-size: 16px; vertical-alignment: center; horizontal-stretch: 1; }
+            if !root.project-open: Mid { Btn { text: "+ Project"; small: true; primary: true; clicked => { root.project-error = ""; root.project-start = { mode: "approvals", brain: "claude" }; root.project-open = true; } } }
+        }
         if root.project-open: ProjectEditor {
             form: root.project-start;
             error: root.project-error;
@@ -329,79 +305,44 @@ export component TeamSection inherits VerticalLayout {
             save(p) => { if root.save-project(p) { root.project-open = false; } }
         }
         if root.projects.length == 0 && !root.project-open: Sub { text: "No projects yet. Give one a name and Kaito makes its folder in the brain."; height: 30px; }
-        for p in root.projects: Row {
+        if root.projects.length > 0: Card {
             VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: 4px;
-                Text { text: p.name; color: T.ink; font-size: 14px; font-weight: 600; }
-                Sub { text: p.folder; font-size: 12px; overflow: elide; }
-                if p.slug != "": HorizontalLayout {
-                    spacing: 6px;
-                    alignment: start;
-                    Sub { text: "Brain:"; font-size: 12px; vertical-alignment: center; }
-                    Chip { text: "spec.md"; clicked => { root.open-brain(p.slug, "spec"); } }
-                    Chip { text: "notes.md"; clicked => { root.open-brain(p.slug, "notes"); } }
-                    Chip { text: "skills"; clicked => { root.open-brain(p.slug, "skills"); } }
-                    Chip { text: "chat logs"; clicked => { root.open-brain(p.slug, "logs"); } }
+                padding-left: 14px;
+                padding-right: 14px;
+                for p[i] in root.projects: Row {
+                    last: i == root.projects.length - 1;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 4px;
+                        Text { text: p.name; color: T.ink; font-size: 14px; font-weight: 600; }
+                        Sub { text: p.folder; font-size: 12px; overflow: elide; }
+                        if p.slug != "": HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+                            Sub { text: "Brain:"; font-size: 12px; vertical-alignment: center; }
+                            Chip { text: "spec.md"; clicked => { root.open-brain(p.slug, "spec"); } }
+                            Chip { text: "notes.md"; clicked => { root.open-brain(p.slug, "notes"); } }
+                            Chip { text: "skills"; clicked => { root.open-brain(p.slug, "skills"); } }
+                            Chip { text: "chat logs"; clicked => { root.open-brain(p.slug, "logs"); } }
+                        }
+                    }
+                    Sub { text: p.mode == "autonomous" ? "Go ahead" : p.mode == "readonly" ? "Look only" : "Ask me first"; color: p.mode == "autonomous" ? T.amber : T.mute; font-size: 12px; vertical-alignment: center; }
+                    // one editor at a time: its fields are filled when it opens
+                    if !root.project-open: Mid { Btn { text: "Edit"; small: true; label: "Edit " + p.name; clicked => { root.project-error = ""; root.project-start = p; root.project-open = true; } } }
+                    Mid { Btn { text: root.confirm == p.id ? "Sure?" : "Remove"; small: true; label: "Remove " + p.name; clicked => { if root.confirm == p.id { root.remove-project(p.id); root.confirm = ""; } else { root.confirm = p.id; } } } }
                 }
             }
-            Sub { text: p.mode == "autonomous" ? "Go ahead" : p.mode == "readonly" ? "Look only" : "Ask me first"; color: p.mode == "autonomous" ? T.amber : T.mute; font-size: 12px; vertical-alignment: center; }
-            // one editor at a time: its fields are filled when it opens
-            if !root.project-open: Mid { Btn { text: "Edit"; small: true; label: "Edit " + p.name; clicked => { root.project-error = ""; root.project-start = p; root.project-open = true; } } }
-            Mid { Btn { text: root.confirm == p.id ? "Sure?" : "Remove"; small: true; label: "Remove " + p.name; clicked => { if root.confirm == p.id { root.remove-project(p.id); root.confirm = ""; } else { root.confirm = p.id; } } } }
         }
-    }
-
-    if root.tab == 2: VerticalLayout {
-        spacing: 8px;
-        HorizontalLayout {
-            spacing: 8px;
-            height: 30px;
-            Mid { Dot { kind: root.api-address == "" ? "" : "ok"; } }
-            Sub { text: root.api-status; horizontal-stretch: 1; overflow: elide; }
-            if root.api-address != "": Mid { Btn { text: "Copy address"; small: true; clicked => { root.copy-api-address(); } } }
-        }
-        if root.key-open: ApiKeyEditor {
-            projects: root.project-names;
-            cancel => { root.key-open = false; }
-            create(i, name) => { root.create-api-key(root.projects[i].id, name == "" ? root.projects[i].name : name); root.key-open = false; }
-        }
-        if root.api-keys.length == 0 && !root.key-open: Sub { text: root.projects.length == 0 ? "Make a project first: a key lets a workflow on this " + T.pc + " ask that project's agents." : "No keys yet. A key lets a workflow on this " + T.pc + " ask one project's agents over HTTP."; font-size: 12px; height: 30px; }
-        for k in root.api-keys: Row {
-            VerticalLayout {
-                horizontal-stretch: 1;
-                alignment: center;
-                spacing: 4px;
-                Text { text: k.name; color: T.ink; font-size: 14px; font-weight: 600; overflow: elide; }
-                Sub { text: (k.project == "" ? "Project removed" : k.project) + " · made " + k.created; font-size: 12px; overflow: elide; }
-            }
-            Mid { Btn { text: root.confirm == k.id ? "Sure?" : "Revoke"; small: true; label: "Revoke " + k.name; clicked => { if root.confirm == k.id { root.revoke-api-key(k.id); root.confirm = ""; } else { root.confirm = k.id; } } } }
-        }
-    }
-
-    if root.tab == 3: VerticalLayout {
-        spacing: 8px;
-        Sub { text: "Short ways of working that every agent follows. Turn off what you do not want."; font-size: 12px; wrap: word-wrap; }
-        for k in root.skills: Row {
-            VerticalLayout {
-                horizontal-stretch: 1;
-                alignment: center;
-                spacing: 4px;
-                Text { text: k.name; color: T.ink; font-size: 14px; font-weight: 600; }
-                Sub { text: k.about + " From " + k.from + "."; font-size: 12px; wrap: word-wrap; }
-            }
-            if k.url != "": Mid { Btn { text: "Get it"; small: true; label: "Open the page of " + k.name; clicked => { root.open-link(k.url); } } }
-            if k.url == "": Mid { Switch { checked: k.on; label: k.name; toggled(on) => { root.set-skill(k.id, on); } } }
-        }
-        if root.skills.length == 0: Sub { text: "Waiting for kaito-agents. It runs while AI agents is on and needs Node.js."; font-size: 12px; }
     }
 
     if root.tab == 0: VerticalLayout {
-        spacing: 8px;
+        alignment: start;
+        spacing: 10px;
         HorizontalLayout {
-            spacing: 8px;
-            ModeCard { horizontal-stretch: 1; preferred-width: 0px; title: "Simple"; sub: "Kaito's suggested team, matched to what you are signed in to."; selected: root.simple; clicked => { root.agent-open = false; root.set-team("simple"); } }
-            ModeCard { horizontal-stretch: 1; preferred-width: 0px; title: "Advanced"; sub: "Your own team: change agents, models and instructions, or add more."; selected: !root.simple; clicked => { root.set-team("advanced"); } }
+            spacing: 10px;
+            Seg { options: ["Simple", "Advanced"]; current: root.simple ? 0 : 1; picked(i) => { if i == 0 { root.agent-open = false; } root.set-team(i == 0 ? "simple" : "advanced"); } }
+            Sub { text: root.simple ? "Kaito's suggested team, matched to what you are signed in to." : "Your own team: change agents, models and instructions, or add more."; font-size: 12px; wrap: word-wrap; horizontal-stretch: 1; }
+            if !root.simple && !root.agent-open: Mid { Btn { text: "+ Agent"; small: true; primary: true; clicked => { root.agent-error = ""; root.agent-start = { runtime: "claude", auth: "signin" }; root.agent-open = true; } } }
         }
         if root.agent-open && !root.simple: AgentEditor {
             form: root.agent-start;
@@ -410,14 +351,14 @@ export component TeamSection inherits VerticalLayout {
             cancel => { root.agent-open = false; }
             save(a) => { if root.save-agent(a) { root.agent-open = false; } }
         }
-        Sub { text: root.simple ? "Main leads: it splits your job and hands each part to the agent that fits. Everyone follows the same shared rules." : "The lead model plans and hands each step to the agent that fits it best. Everyone follows the same shared rules."; font-size: 12px; wrap: word-wrap; }
+        if root.agents.length == 0: Sub { text: "Waiting for kaito-agents. It runs while AI agents is on and needs Node.js."; font-size: 12px; }
         // cards: two a row for the suggested team (they say why each model was picked), else three
         Rectangle {
-            property <length> gap: 8px;
+            property <length> gap: 10px;
             property <int> per: root.simple ? 2 : 3;
             property <length> cw: (self.width - (self.per - 1) * self.gap) / self.per;
             property <length> ch: root.simple ? 128px : 118px;
-            height: ceil(root.agents.length / self.per) * (self.ch + self.gap);
+            height: ceil(root.agents.length / self.per) * (self.ch + self.gap) - (root.agents.length > 0 ? self.gap : 0px);
             for a[i] in root.agents: AgentCard {
                 x: mod(i, parent.per) * (parent.cw + parent.gap);
                 y: floor(i / parent.per) * (parent.ch + parent.gap);
@@ -431,6 +372,103 @@ export component TeamSection inherits VerticalLayout {
                 remove => { if root.confirm == a.id { root.remove-agent(a.id); root.confirm = ""; } else { root.confirm = a.id; } }
             }
         }
+        Sub { text: root.simple ? "Main leads: it splits your job and hands each part to the agent that fits. Everyone follows the same shared rules." : "The lead model plans and hands each step to the agent that fits it best. Everyone follows the same shared rules."; font-size: 12px; wrap: word-wrap; }
+        Card {
+            HorizontalLayout {
+                padding: 14px;
+                spacing: 12px;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text { text: "Projects"; color: T.ink; font-size: 14px; font-weight: 600; }
+                    Sub { text: root.projects.length == 0 ? "None yet. A project is a folder and what agents may do in it." : root.projects.length == 1 ? root.projects[0].name : root.projects[0].name + ", " + root.projects[1].name + (root.projects.length > 2 ? " and " + (root.projects.length - 2) + " more" : ""); font-size: 12px; overflow: elide; }
+                }
+                Mid { Btn { text: root.projects.length == 0 ? "Add one" : "Manage"; small: true; label: "Manage projects"; clicked => { root.confirm = ""; root.agent-open = false; root.tab = 1; } } }
+            }
+        }
+    }
+}
+
+export component SkillsPage inherits Rectangle {
+    in property <[SkillUi]> skills;
+    callback set-skill(string, bool);
+    callback open-link(string);
+    VerticalLayout {
+        alignment: start;
+        spacing: 10px;
+        Sub { text: "Short ways of working that every agent follows. Turn off what you do not want."; font-size: 13px; wrap: word-wrap; }
+        if root.skills.length == 0: Sub { text: "Waiting for kaito-agents. It runs while AI agents is on and needs Node.js."; font-size: 12px; wrap: word-wrap; }
+        if root.skills.length > 0: Card {
+            VerticalLayout {
+                padding-left: 14px;
+                padding-right: 14px;
+                padding-top: 4px;
+                padding-bottom: 4px;
+                for k[i] in root.skills: Row {
+                    last: i == root.skills.length - 1;
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 4px;
+                        Text { text: k.name; color: T.ink; font-size: 14px; font-weight: 600; }
+                        Sub { text: k.about + " From " + k.from + "."; font-size: 12px; wrap: word-wrap; }
+                    }
+                    if k.url != "": Mid { Btn { text: "Get it"; small: true; label: "Open the page of " + k.name; clicked => { root.open-link(k.url); } } }
+                    if k.url == "": Mid { Switch { checked: k.on; label: k.name; toggled(on) => { root.set-skill(k.id, on); } } }
+                }
+            }
+        }
+    }
+}
+
+// The workflow API (agents/api.mjs): where it listens, and one key per workflow.
+export component ApiCard inherits Card {
+    in property <[ProjectForm]> projects;
+    in property <[string]> project-names; // same order as projects, for the key form
+    in property <[ApiKeyUi]> api-keys;
+    in property <string> api-status;
+    in property <string> api-address; // "" while the API is off
+    callback create-api-key(string, string); // (project id, key name)
+    callback revoke-api-key(string);
+    callback copy-api-address;
+    property <bool> key-open;
+    property <string> confirm; // id waiting for a second click on Revoke
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 8px;
+        padding-bottom: 8px;
+        spacing: 4px;
+        HorizontalLayout {
+            height: 30px;
+            Heading { text: "Workflow API"; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; }
+            if !root.key-open && root.projects.length > 0: Mid { Btn { text: "+ API key"; small: true; clicked => { root.key-open = true; } } }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            height: 30px;
+            Mid { Dot { kind: root.api-address == "" ? "" : "ok"; } }
+            Sub { text: root.api-status; horizontal-stretch: 1; overflow: elide; }
+            if root.api-address != "": Mid { Btn { text: "Copy address"; small: true; clicked => { root.copy-api-address(); } } }
+        }
+        if root.key-open: ApiKeyEditor {
+            projects: root.project-names;
+            cancel => { root.key-open = false; }
+            create(i, name) => { root.create-api-key(root.projects[i].id, name == "" ? root.projects[i].name : name); root.key-open = false; }
+        }
+        if root.api-keys.length == 0 && !root.key-open: Sub { text: root.projects.length == 0 ? "Make a project first: a key lets a workflow on this " + T.pc + " ask that project's agents." : "No keys yet. A key lets a workflow on this " + T.pc + " ask one project's agents over HTTP."; font-size: 12px; height: 30px; }
+        for k[i] in root.api-keys: Row {
+            last: i == root.api-keys.length - 1;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 4px;
+                Text { text: k.name; color: T.ink; font-size: 14px; font-weight: 600; overflow: elide; }
+                Sub { text: (k.project == "" ? "Project removed" : k.project) + " · made " + k.created; font-size: 12px; overflow: elide; }
+            }
+            Mid { Btn { text: root.confirm == k.id ? "Sure?" : "Revoke"; small: true; label: "Revoke " + k.name; clicked => { if root.confirm == k.id { root.revoke-api-key(k.id); root.confirm = ""; } else { root.confirm = k.id; } } } }
+        }
     }
 }
 
@@ -443,7 +481,8 @@ export component KeysCard inherits Card {
         padding-right: 16px;
         padding-top: 8px;
         Heading { text: "API keys"; font-size: 14px; height: 30px; vertical-alignment: center; }
-        for k in root.keys: Row {
+        for k[i] in root.keys: Row {
+            last: i == root.keys.length - 1;
             VerticalLayout {
                 width: 190px;
                 alignment: center;
@@ -451,8 +490,8 @@ export component KeysCard inherits Card {
                 Sub { text: k.status; font-size: 12px; color: k.set ? #63d9a0 : #9a9b9f; }
             }
             f := Field { placeholder: k.id == "ollama-url" ? "http://host:11434" : (k.set ? "Paste a new key to replace it" : "Paste the key"); kind: k.id == "ollama-url" ? InputType.text : InputType.password; horizontal-stretch: 1; }
-            Btn { text: "Save"; small: true; label: "Save " + k.label; clicked => { if f.text != "" { root.save-key(k.id, f.text); f.text = ""; } } }
-            if k.set: Btn { text: "Remove"; small: true; label: "Remove " + k.label; clicked => { root.remove-key(k.id); } }
+            Mid { Btn { text: "Save"; small: true; label: "Save " + k.label; clicked => { if f.text != "" { root.save-key(k.id, f.text); f.text = ""; } } } }
+            if k.set: Mid { Btn { text: "Remove"; small: true; label: "Remove " + k.label; clicked => { root.remove-key(k.id); } } }
         }
         Sub { text: "Keys go to " + (T.mac ? "the Mac's Keychain" : "Windows Credential Manager") + " and are handed only to kaito-agents. Kaito never shows them again."; font-size: 12px; wrap: word-wrap; height: 40px; }
     }
