@@ -19,8 +19,25 @@ const newId = () => crypto.randomBytes(6).toString('hex');
 export const stricter = (projectMode, agentMode) => (RANK[agentMode] ?? -1) > RANK[projectMode] ? agentMode : projectMode;
 
 // Lists every dirty file in the repo: delegate() compares before and after. ponytail: a file a command changed again is missed.
-const gitFiles = cwd => new Promise(ok => execFile('git', ['status', '--porcelain'], { cwd, windowsHide: true, timeout: 10e3 },
-  (err, out) => ok(err ? [] : out.split('\n').filter(Boolean).map(l => l.slice(3).replace(/^"|"$/g, '')))));
+// A folder without git: the files written since `since` (ms).
+const changedFiles = (cwd, since) => new Promise(ok => execFile('git', ['status', '--porcelain'], { cwd, windowsHide: true, timeout: 10e3 },
+  (err, out) => ok(err ? newerFiles(cwd, since) : out.split('\n').filter(Boolean).map(l => l.slice(3).replace(/^"|"$/g, '')))));
+
+/** Files under `root` changed at or after `since`, `/`-separated. ponytail: stops after 20,000 entries. */
+export function newerFiles(root, since) {
+  const out = [], todo = ['']; let seen = 0;
+  while (todo.length && seen < 20e3) {
+    const dir = todo.pop();
+    let all; try { all = fs.readdirSync(path.join(root, dir), { withFileTypes: true }); } catch { continue; }
+    for (const e of all) {
+      if (++seen > 20e3) break;
+      const rel = dir ? `${dir}/${e.name}` : e.name;
+      if (e.isDirectory()) { if (e.name !== 'node_modules' && !e.name.startsWith('.')) todo.push(rel); }
+      else if (e.isFile()) { try { if (fs.statSync(path.join(root, rel)).mtimeMs >= since) out.push(rel); } catch { /* gone again */ } }
+    }
+  }
+  return out;
+}
 
 function brainPrompt(project, agents, context = null, shared = '', board = '') {
   return [
@@ -46,7 +63,7 @@ function brainPrompt(project, agents, context = null, shared = '', board = '') {
   ].join('\n');
 }
 
-export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw, files = gitFiles, brain: mind = null, team = null, skills = null, board = null }) {
+export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw, files = changedFiles, brain: mind = null, team = null, skills = null, board = null }) {
   const queues = new Map(); // projectId -> {active: job|null, waiting: job[]}
 
   const emit = (name, data, { log = true } = {}) => {
@@ -75,10 +92,10 @@ export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw
     const mentions = [...text.matchAll(/@([a-z0-9_]+)/gi)].map(m => agents.find(a => a.slug === m[1].toLowerCase())).filter(Boolean);
     const prompt = text + mentions.map(a => `\n\nUse ${a.name} for this.`).join('');
 
-    async function delegate(agent, task) {
+    async function delegate(agent, task, title = '') {
       const stepId = newId();
       let step = { chatId, runId, stepId, agent: agent.name, model: agent.label || agent.model || agent.runtime };
-      board?.add({ id: stepId, chatId, projectId: project.id, project: project.name, agent: agent.name, model: step.model, title: task, state: 'working', look: stricter(project.mode, agent.mode) === 'readonly' });
+      board?.add({ id: stepId, chatId, projectId: project.id, project: project.name, agent: agent.name, model: step.model, title: title || task.replaceAll(project.folder, 'the project folder'), state: 'working', look: stricter(project.mode, agent.mode) === 'readonly' });
       let asking = 0, acted = false;
       const wrote = new Set(); // files its edit tools touched: also right in a folder without git
       const askUser = async req => {
@@ -105,7 +122,8 @@ export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw
             else if (e.kind === 'tool') emit('chat.step', { ...step, status: 'running', tool: e.name }, { log: false });
           },
         });
-        const before = new Set(await files(project.folder));
+        const since = Date.now() - 20, // file clocks are a little coarser
+           before = new Set(await files(project.folder, Infinity));
         if (ac.signal.aborted) throw new RpcError('cancelled');
         let r, standin = '';
         try { r = await runAs(agent); }
@@ -120,7 +138,7 @@ export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw
           r = { ...await runAs(agent.fallback), resumeId: null }; // its session belongs to another maker
         }
         if (r.resumeId) { resume[agent.id] = r.resumeId; store.chats.append(chatId, { kind: 'resume', agentId: agent.id, resumeId: r.resumeId }); }
-        const changed = (r.files ?? [...new Set([...(await files(project.folder)).filter(f => !before.has(f)), ...wrote])]).slice(0, MAX_FILES);
+        const changed = (r.files ?? [...new Set([...(await files(project.folder, since)).filter(f => !before.has(f)), ...wrote])]).slice(0, MAX_FILES);
         const note = refused.length ? `\n\nKaito refused: ${refused.join('; ').slice(0, 2000)}. ${agent.name} asks first, and an API run has nobody to ask.` : '';
         const result = cut((r.text || out) + note + (standin ? `\n\n(${standin}.)` : ''));
         board?.update(stepId, { state: 'done', files: changed.length, note: standin });
@@ -142,8 +160,8 @@ export function createOrchestrator({ store, runtimeFor, approvals, emit: emitRaw
     const tools = agents.map(a => ({
       name: `delegate_${a.slug}`,
       description: `${a.name}: ${a.goodAt || 'general work'}`,
-      schema: { type: 'object', properties: { task: { type: 'string', description: 'The complete task for this agent, with all the context it needs.' } }, required: ['task'] },
-      call: args => delegate(a, String(args.task ?? '')),
+      schema: { type: 'object', properties: { task: { type: 'string', description: 'The complete task for this agent, with all the context it needs.' }, title: { type: 'string', description: 'The task in at most 8 plain words, for the task board.' } }, required: ['task'] },
+      call: args => delegate(a, String(args.task ?? ''), String(args.title ?? '')),
     }));
 
     const safely = fn => async args => { try { return await fn(args); } catch (e) { return `Error: ${e.message}`; } };

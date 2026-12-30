@@ -52,7 +52,7 @@ export function markdown(src) {
   return out.join('');
 }
 
-const STATUS = { running: 'working…', done: 'done', failed: 'failed', cancelled: 'stopped' };
+const STATUS = { running: 'working…', done: 'says done', failed: 'failed', cancelled: 'stopped' };
 
 /** A delegate step card. Running cards stay open; finished ones fold. */
 export function renderStep(s) {

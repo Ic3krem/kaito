@@ -11,7 +11,7 @@ import { openBrain } from './brain.mjs';
 import { openBoard } from './board.mjs';
 import { openSkills } from './skills.mjs';
 import { createApprovals } from './approvals.mjs';
-import { createOrchestrator } from './orchestrator.mjs';
+import { createOrchestrator, newerFiles } from './orchestrator.mjs';
 import { createAgyRuntime } from './runtimes/agy.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'kaito-team-'));
@@ -146,4 +146,9 @@ test('files changed: only what this step changed, also without git', async () =>
   const { board } = await run(async (spec, o) => { o.onEvent({ kind: 'tool', name: 'Write', args: { file_path: 'src/new.js' } }); return { text: 'ok', resumeId: null }; }, o => hand(o, 'main', 'build'),
     { files: async () => look++ ? ['old.js', 'made-by-command.js'] : ['old.js'] });
   assert.equal(board.list()[0].files, 2);
+  const dir = tmp(), old = path.join(dir, 'old.txt');
+  fs.writeFileSync(old, ''); fs.utimesSync(old, 1, 1);
+  for (const d of ['src', 'node_modules', '.git']) { fs.mkdirSync(path.join(dir, d)); fs.writeFileSync(path.join(dir, d, 'a.js'), ''); }
+  assert.deepEqual(newerFiles(dir, Date.now() - 60e3), ['src/a.js']);
+  assert.deepEqual(newerFiles(dir, Infinity), []);
 });

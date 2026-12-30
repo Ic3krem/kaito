@@ -102,7 +102,7 @@ In n8n: an HTTP Request node, POST to `/v1/ask`, header `Authorization: Bearer k
 | `kaito-notch/` | The notch and its menu window (`kaito.exe`) | Rust, Skia, Slint |
 | `core/` | `Kaito.Core.exe`: tasks, calendar, settings, a local WebSocket the notch talks to | .NET 10 Native AOT |
 | `agents/` | Optional `kaito-agents`: AI limits, agents, chats, approvals | Node.js (Claude Agent SDK, Codex app-server) |
-| `chat/` | The chat window's page (shown in WebView2 by `kaito.exe`) | HTML, JavaScript |
+| `chat/` | The Chat page of the menu window (shown in the system's own web view) | HTML, JavaScript |
 | `tools/` | Launcher script and the icon generator | PowerShell, Python |
 
 Data stays on your PC in `%APPDATA%\Kaito` and `%LOCALAPPDATA%\Kaito`. Lyrics come from [LRCLIB](https://lrclib.net) only after you allow it.

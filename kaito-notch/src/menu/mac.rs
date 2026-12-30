@@ -1,13 +1,14 @@
 //! The menu window's Mac parts: Kaito is an ordinary app (Dock, Cmd-Tab) while the window is open, and the folder picker.
 use super::ui::MenuWindow;
 use objc2::MainThreadMarker;
-use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSModalResponseOK, NSOpenPanel};
+use objc2_app_kit::{NSAppearance, NSAppearanceNameDarkAqua, NSApplication, NSApplicationActivationPolicy, NSModalResponseOK, NSOpenPanel};
 
 /// The notch never makes Kaito the active app, so the window has to: it needs the keyboard.
 pub fn front(_: &MenuWindow) {
     let Some(m) = MainThreadMarker::new() else { return };
     let app = NSApplication::sharedApplication(m);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    app.setAppearance(NSAppearance::appearanceNamed(unsafe { NSAppearanceNameDarkAqua }).as_deref()); // Kaito is always dark: so is its title bar
     #[allow(deprecated)] // the new call only asks nicely, and only exists since macOS 14
     app.activateIgnoringOtherApps(true);
 }

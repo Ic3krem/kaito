@@ -2,9 +2,16 @@
 use super::ui::MenuWindow;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use slint::ComponentHandle;
-use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::SetForegroundWindow};
+use windows::Win32::{Foundation::HWND, Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE}, UI::WindowsAndMessaging::SetForegroundWindow};
 
-pub fn front(win: &MenuWindow) { if let Some(h) = hwnd_of(win) { unsafe { let _ = SetForegroundWindow(h); } } }
+pub fn front(win: &MenuWindow) {
+    let Some(h) = hwnd_of(win) else { return };
+    let dark = 1i32; // Kaito is always dark: so is its title bar
+    unsafe {
+        let _ = DwmSetWindowAttribute(h, DWMWA_USE_IMMERSIVE_DARK_MODE, (&raw const dark).cast(), 4);
+        let _ = SetForegroundWindow(h);
+    }
+}
 
 pub fn closed() {}
 
