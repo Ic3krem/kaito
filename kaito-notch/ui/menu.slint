@@ -99,6 +99,7 @@ export component MenuWindow inherits Window {
     // agents
     in property <[Approval]> approvals;
     in property <[Job]> jobs;
+    in property <[Job]> ai-sessions;
     in property <[AgentForm]> ai-agents;
     in property <[ProjectForm]> projects;
     in property <[KeyRowUi]> keys;
@@ -123,6 +124,7 @@ export component MenuWindow inherits Window {
     in property <bool> s-startup;
     in property <bool> s-camera;
     in property <bool> s-eyes;
+    in property <bool> s-sounds;
     in property <string> s-github;
     in property <int> s-press;
     in property <int> s-edge;
@@ -321,6 +323,7 @@ export component MenuWindow inherits Window {
                                 startup: root.s-startup;
                                 camera: root.s-camera;
                                 eyes: root.s-eyes;
+                                sounds: root.s-sounds;
                                 github: root.s-github;
                                 press: root.s-press;
                                 edge: root.s-edge;
@@ -423,6 +426,7 @@ export component MenuWindow inherits Window {
                             if root.page == "agents": AgentsPage {
                                 approvals: root.approvals;
                                 jobs: root.jobs;
+                                ai-sessions: root.ai-sessions;
                                 decide(id, ok) => { root.decide(id, ok); }
                                 chat(t) => { root.chat(t); }
                                 agents: root.ai-agents;

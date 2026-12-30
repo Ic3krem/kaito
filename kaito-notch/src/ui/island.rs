@@ -11,6 +11,7 @@ use super::thread::Thread;
 use crate::camera::{ROW, WING};
 use crate::ink::{Edge, OPEN_SIDE, OPEN_WIDE};
 use crate::notch::{GameMode, RectF};
+use crate::sound::Sound;
 use skia_safe::{Canvas, Paint, PaintStyle};
 use std::{cell::RefCell, time::Instant};
 
@@ -108,6 +109,10 @@ pub struct Island {
     pub api: serde_json::Value,
     /// AI plan limits relayed by kaito-core (empty until kaito-agents publishes).
     pub limits: Vec<crate::limits::AiLimit>,
+    /// Claude Code and Codex sessions; None = no list yet, so the first one raises nothing.
+    pub ai_sessions: Option<Vec<crate::sessions::Session>>,
+    /// A sound to play, drained by the host.
+    pub sound_out: Option<Sound>,
     /// Music/volume/battery come from Windows (signals) instead of the sample.
     pub media_live: bool,
     /// `Signal::NoMedia` came.
@@ -149,7 +154,7 @@ impl Island {
     pub fn sample() -> Self {
         Island {
             s: State::sample(), camera: None, tab: Tab::Today, ai: true, ask: TextInput::new(500), add: TextInput::new(500), add_open: false,
-            focus: None, clock: String::new(), live: None, core_out: Vec::new(), chat_out: None, thread: Thread::default(), open: false, unread: false, git: Default::default(), git_new: false, ai_agents: serde_json::Value::Null, projects: serde_json::Value::Null, keys: serde_json::Value::Null, api_keys: serde_json::Value::Null, api: serde_json::Value::Null, limits: Vec::new(), media_live: false, media_off: false, battery_live: false, np: None, sessions: Vec::new(), hot: None, cover: None, media_out: Vec::new(), lyrics_pref: None, lyrics_out: Vec::new(), pref_out: None, lyrics: None, lyrics_asked: String::new(), lyrics_view: false, sent_until: 0, cal: None, cal_view: None, cal_sel: None, cal_week_on: false, meet_skip: None, cal_err: false, runs: Vec::new(), ai_off_ask: None, fade: [0.0; 3], hits: RefCell::new(Vec::new()),
+            focus: None, clock: String::new(), live: None, core_out: Vec::new(), chat_out: None, thread: Thread::default(), open: false, unread: false, git: Default::default(), git_new: false, ai_agents: serde_json::Value::Null, projects: serde_json::Value::Null, keys: serde_json::Value::Null, api_keys: serde_json::Value::Null, api: serde_json::Value::Null, limits: Vec::new(), ai_sessions: None, sound_out: None, media_live: false, media_off: false, battery_live: false, np: None, sessions: Vec::new(), hot: None, cover: None, media_out: Vec::new(), lyrics_pref: None, lyrics_out: Vec::new(), pref_out: None, lyrics: None, lyrics_asked: String::new(), lyrics_view: false, sent_until: 0, cal: None, cal_view: None, cal_sel: None, cal_week_on: false, meet_skip: None, cal_err: false, runs: Vec::new(), ai_off_ask: None, fade: [0.0; 3], hits: RefCell::new(Vec::new()),
         }
     }
 
@@ -163,6 +168,7 @@ impl Island {
             self.s.apps.retain(|a| a.id.is_none());
             for a in &mut self.s.agents { a.busy = false; }
             self.runs.clear();
+            self.ai_sessions = None;
             self.ai_off_ask = None;
             self.thread = Thread::default();
             self.unread = false;
@@ -477,8 +483,8 @@ impl Island {
                     let url = m.and_then(|m| m.join);
                     return url.map(Action::OpenUrl).unwrap_or(Action::Relayout);
                 }
-                self.s.toast = None;
-                Action::Relayout
+                let open = self.s.toast.take().and_then(|t| t.act).as_deref() == Some("Open");
+                if open { Action::OpenMenuPage("agents") } else { Action::Relayout }
             }
             Hit::PPlay => { s.pomo.run = !s.pomo.run; if !s.pomo.run { self.release_held(now); } Action::Relayout }
             Hit::PReset => { s.pomo.run = false; s.pomo.left = s.pomo.len; self.release_held(now); Action::Relayout }
@@ -700,6 +706,7 @@ impl Island {
         if self.s.apps.iter().any(|a| a.id.as_deref() == Some(id)) { return false; }
         let str_of = |k: &str| r[k].as_str().unwrap_or_default().to_string();
         self.s.apps.push(App { who: str_of("agent"), cmd: str_of("detail"), id: Some(id.into()), cls: str_of("cls") });
+        self.chime(Sound::Ask);
         true
     }
 
@@ -742,8 +749,39 @@ impl Island {
                 a.busy = true;
                 if let Some(t) = st["task"].as_str() { a.t = short(t); } else if let Some(t) = st["tool"].as_str() { a.t = format!("using {t}"); }
             }
-            other => { a.busy = false; a.t = match other { "done" => "done", "failed" => "failed", _ => "stopped" }.into(); }
+            other => {
+                a.busy = false;
+                a.t = match (other, st["files"].as_array().map_or(0, Vec::len)) {
+                    ("done", 0) => "says done".into(),
+                    ("done", n) => format!("says done · {n} changed file{} in the project", if n == 1 { "" } else { "s" }),
+                    ("failed", _) => "failed".into(),
+                    _ => "stopped".into(),
+                };
+            }
         }
+    }
+
+    /// Silent in focus time and over a full-screen app.
+    fn chime(&mut self, s: Sound) {
+        if !(self.s.pomo.run && self.s.pomo.focus) && self.s.game.is_none() { self.sound_out = Some(s); }
+    }
+
+    /// The sessions list. True when it raised a toast that should wake the pill.
+    pub fn apply_sessions(&mut self, v: &serde_json::Value, now: u64) -> bool {
+        if !self.ai { return false; }
+        let new = crate::sessions::parse(v);
+        let old = self.ai_sessions.replace(new.clone());
+        let (ask, done) = crate::sessions::changes(old.as_deref().unwrap_or(&new), &new);
+        let (kind, sound, text) = match (&ask[..], &done[..]) {
+            ([s], _) if s.state == "quiet" => (TopKind::None, Sound::Ask, format!("{} has gone quiet", s.name)),
+            ([s], _) => (TopKind::None, Sound::Ask, format!("{} needs you", s.name)),
+            ([_, ..], _) => (TopKind::None, Sound::Ask, format!("{} sessions need you", ask.len())),
+            ([], [s]) => (TopKind::Done, Sound::Done, format!("{} says it is done", s.name)),
+            ([], [_, ..]) => (TopKind::Done, Sound::Done, format!("{} sessions say they are done", done.len())),
+            _ => return false,
+        };
+        self.chime(sound);
+        self.toast(kind, &text, 6000, Some("Open"), now)
     }
 
     /// chat.done. True when it raised a toast that should wake the pill (your own Stop shows nothing).
@@ -752,6 +790,7 @@ impl Island {
         let mine = d["chatId"].is_string() && d["chatId"].as_str() == self.thread.chat.as_deref();
         if mine && self.chat_on_screen() { return false; } // you are looking at it
         if d["ok"].as_bool() == Some(true) {
+            self.chime(Sound::Done);
             let answer = if mine { self.unread = true; self.thread.headline() } else { None };
             let text = answer.map_or("Kaito finished".into(), |a| format!("Kaito: {a}"));
             return self.toast(TopKind::Done, &text, 5000, None, now);
@@ -1420,6 +1459,7 @@ impl Island {
         self.card(cv, wc);
         let busy: Vec<_> = self.s.agents.iter().filter(|a| a.busy).collect();
         let mut y = self.lab(cv, wc, "Working", &if self.live == Some(true) { "Open chat ›".to_string() } else { format!("{} busy", busy.len()) });
+        let now = cal::wall_ms();
         if self.live == Some(true) { self.push(RectF { y: wc.y, h: 26.0, ..wc }, Hit::Tab(Tab::Chat)); }
         for a in busy.iter().take(3) {
             let cy = y + 10.0;
@@ -1427,6 +1467,13 @@ impl Island {
             let mw = text_right(cv, &a.m, wc.x + wc.w - 10.0, cy, &font(W::Regular, 11.0), white(0.5));
             let nw = text(cv, &a.n, wc.x + 24.0, cy, &font(W::Regular, 12.0), white(1.0), wc.w - 44.0 - mw);
             text(cv, &a.t, wc.x + 24.0 + nw + 5.0, cy, &font(W::Regular, 11.0), white(0.5), (wc.w - 44.0 - mw - nw - 5.0).max(0.0));
+            y += 20.0;
+        }
+        for s in self.ai_sessions.iter().flatten().take(3usize.saturating_sub(busy.len())) {
+            let cy = y + 10.0;
+            circle(cv, wc.x + 13.5, cy, 3.5, match s.state.as_str() { "waiting" => rgba(0xff6b5e, 1.0), "quiet" => rgba(0xffb020, 1.0), "working" => rgba(0x3ee08f, 1.0), _ => white(0.35) });
+            let nw = text(cv, &s.name, wc.x + 24.0, cy, &font(W::Regular, 12.0), white(1.0), (wc.w - 34.0) * 0.45);
+            text(cv, &s.line(now), wc.x + 24.0 + nw + 5.0, cy, &font(W::Regular, 11.0), white(0.5), (wc.w - 39.0 - nw).max(0.0));
             y += 20.0;
         }
         let lc = r[1];

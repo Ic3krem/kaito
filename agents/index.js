@@ -11,6 +11,7 @@ import { createApprovals } from './approvals.mjs';
 import { createOrchestrator } from './orchestrator.mjs';
 import { makeRuntimeFor } from './runtimes/index.mjs';
 import { openApi } from './api.mjs';
+import { createSessions } from './sessions.mjs';
 
 const KAITO = path.join(process.env.APPDATA || '', 'Kaito');
 const brain = openBrain(path.join(KAITO, 'brain')); // made here: this process only runs while AI is on
@@ -49,8 +50,19 @@ api = openApi({ dir: KAITO, store, orchestrator });
 api.sync().catch(e => console.error(e));
 
 async function answer(m) {
-  try { send('relay.reply', { to: m.id, ok: true, body: await handle(m.type, m.data ?? {}, { store, keys, emit, approvals, orchestrator, api }) }); }
+  try { send('relay.reply', { to: m.id, ok: true, body: await handle(m.type, m.data ?? {}, { store, keys, emit, approvals, orchestrator, api, sessions }) }); }
   catch (e) { send('relay.reply', { to: m.id, ok: false, error: e.code ?? 'error' }); if (!e.code) console.error(e); }
+}
+
+// sent straight to the notch, not with emit(): session names are not for the workflow API
+const sessions = createSessions();
+let shown = '';
+function publishSessions() {
+  let list; try { list = sessions.read(); } catch (e) { return console.error(e); }
+  const text = JSON.stringify(list);
+  if (text === shown || ws?.readyState !== WebSocket.OPEN) return;
+  shown = text;
+  send('relay.event', { name: 'sessions.changed', data: { aiSessions: list } });
 }
 
 const publish = () => send('ai.limits.publish', { items: Object.keys(READERS).map(id => items.get(id)).filter(Boolean) });
@@ -76,7 +88,7 @@ function connect() {
   catch { return setTimeout(connect, 3e3); }
   token = info.token;
   ws = new WebSocket(`ws://127.0.0.1:${info.port}/`);
-  ws.onopen = () => { send('hello', { role: 'agents' }); readAll(true); };
+  ws.onopen = () => { send('hello', { role: 'agents' }); shown = ''; publishSessions(); readAll(true); };
   ws.onmessage = e => {
     let m; try { m = JSON.parse(String(e.data)); } catch { return; }
     if (m.type !== 'event' && m.type !== 'reply') return void answer(m); // a relayed request
@@ -90,3 +102,4 @@ function connect() {
 
 connect();
 setInterval(() => readAll(true), EVERY);
+setInterval(publishSessions, 4e3);

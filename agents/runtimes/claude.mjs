@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { RpcError } from '../store.mjs';
+import { own } from '../sessions.mjs';
 import { classify, READ_TOOLS, SHELLS } from './classify.mjs';
 import { withHistory } from './runtime.mjs';
 
@@ -86,7 +87,7 @@ export function createClaudeRuntime({ sdk, claudePath, apiKey, home } = {}) {
       let sessionId = resumeId ?? null, final = null;
       try {
         for await (const m of api.query({ prompt: resumeId ? prompt : withHistory(history, prompt), options })) {
-          if (m.session_id) sessionId = m.session_id;
+          if (m.session_id) own.add(sessionId = m.session_id);
           if (m.type === 'stream_event' && !m.parent_tool_use_id && m.event?.type === 'content_block_delta' && m.event.delta?.type === 'text_delta')
             onEvent({ kind: 'delta', text: m.event.delta.text });
           else if (m.type === 'assistant' && !m.parent_tool_use_id) {

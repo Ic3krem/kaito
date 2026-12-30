@@ -262,6 +262,7 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
     let prefs = crate::settings_local::path();
     win.set_s_startup(crate::system::startup::enabled());
     win.set_s_camera(v.camera);
+    win.set_s_sounds(crate::settings_local::sounds(&prefs));
     win.set_s_eyes(crate::settings_local::camera_eyes(&prefs));
     win.set_s_github(crate::settings_local::github(&prefs).unwrap_or_default().into());
     win.set_s_press(match crate::settings_local::long_press(&prefs) { None => 2, Some(ms) if ms >= 800 => 1, _ => 0 });
@@ -280,6 +281,7 @@ fn fill(win: &MenuWindow, v: &View, page: Page) {
     win.set_project_names(ModelRc::new(VecModel::from(v.projects.iter().map(|p| slint::SharedString::from(p.name.as_str())).collect::<Vec<_>>())));
     win.set_keys(ModelRc::new(VecModel::from(v.keys.iter().map(|k| KeyRowUi { id: k.id.into(), label: k.label.into(), set: k.set, status: k.status.into() }).collect::<Vec<_>>())));
     win.set_approvals(ModelRc::new(VecModel::from(v.approvals.iter().map(|(id, w, c)| Approval { id: id.as_str().into(), who: w.as_str().into(), what: c.as_str().into() }).collect::<Vec<_>>())));
+    win.set_ai_sessions(ModelRc::new(VecModel::from(v.ai_sessions.iter().map(|(n, t, line, st)| Job { name: n.as_str().into(), who: t.as_str().into(), status: line.as_str().into(), dot: (match st.as_str() { "waiting" => "r", "quiet" => "w", "working" => "ok", _ => "" }).into() }).collect::<Vec<_>>())));
     win.set_jobs(ModelRc::new(VecModel::from(v.jobs.iter().map(|(n, t, busy)| Job { name: n.as_str().into(), who: "".into(), status: t.as_str().into(), dot: (if t.contains("waiting") { "w" } else if *busy { "ok" } else { "" }).into() }).collect::<Vec<_>>())));
 }
 
@@ -445,7 +447,7 @@ fn wire(win: &MenuWindow) {
     win.on_setting(move |key, val| {
         touched();
         let v = match key.as_str() {
-            "startup" | "cameraEyes" => serde_json::json!(val == "on"),
+            "startup" | "cameraEyes" | "sounds" => serde_json::json!(val == "on"),
             "longPress" => serde_json::json!(match val.as_str() { "0" => 500, "1" => 800, _ => 0 }),
             "edge" => serde_json::json!(val.parse::<usize>().ok().and_then(|i| crate::settings_local::EDGES.get(i)).map_or("top", |(_, id)| id)),
             "game" => serde_json::json!(if val == "1" { "stats" } else { "hide" }),

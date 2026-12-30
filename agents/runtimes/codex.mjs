@@ -3,6 +3,7 @@
 import path from 'node:path';
 import { RpcError } from '../store.mjs';
 import { which } from '../limits.mjs';
+import { own } from '../sessions.mjs';
 import { openCodexRpc } from './codex-rpc.mjs';
 import { commandClass } from './classify.mjs';
 import { withHistory } from './runtime.mjs';
@@ -91,7 +92,7 @@ export function createCodexRuntime({ spawn, exe = which('codex'), apiKey } = {})
         const t = resume
           ? await rpc.call(CODEX.threadResume, { threadId: resumeId, ...thread })
           : await rpc.call(CODEX.threadStart, { ...thread, ...(brain ? { dynamicTools: tools.map(x => ({ type: 'function', name: x.name, description: x.description, inputSchema: x.schema })) } : {}) });
-        threadId = t.thread.id;
+        own.add(threadId = t.thread.id);
         // a fresh brain thread has no memory of the chat: send the history with the prompt
         const input = resume ? prompt : withHistory(history, prompt);
         const started = await rpc.call(CODEX.turnStart, { threadId, input: [{ type: 'text', text: input }] });

@@ -49,6 +49,8 @@ fn menu_pages_render() {
             next: next_card(&evs, now, |t| t), week: week(&evs, now, |t| t), media: media.clone(),
             approvals: vec![("a1".into(), "Claude".into(), "npm install in kaito-notch".into()), ("a2".into(), "Codex".into(), "cargo test".into())],
             jobs: vec![("Refactor scheduler tests".into(), "Running · 4 min".into(), true), ("Summarise inbox".into(), "waiting on you".into(), false)],
+            ai_sessions: [("Hotel report", "Claude", "No result from Bash · 12 min", "quiet"), ("Fix login page", "Claude", "Running Bash", "working"), ("site", "Codex", "Says done · 3 files edited, no test run seen · 2 min ago", "done")]
+                .map(|(a, b, c, d)| (a.into(), b.into(), c.into(), d.into())).to_vec(),
             limits: kaito_notch::limits::parse(&serde_json::json!([
                 {"id":"claude","name":"Claude","plan":"Team","status":"ok","source":"Claude Code","at":now - 120_000,"bars":[{"label":"5-hour","pct":21,"resets":now + 190 * 60_000},{"label":"Weekly","pct":72,"resets":now + 4 * 86_400_000}]},
                 {"id":"codex","name":"Codex","plan":"Team","status":"ok","source":"Codex app-server","at":now - 60_000,"bars":[{"label":"5-hour","pct":0,"resets":now + 300 * 60_000},{"label":"Weekly","pct":91,"resets":now + 6 * 86_400_000}]},

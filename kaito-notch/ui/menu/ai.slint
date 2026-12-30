@@ -106,6 +106,7 @@ export component ConnectionsPage inherits Rectangle {
 export component AgentsPage inherits Rectangle {
     in property <[Approval]> approvals;
     in property <[Job]> jobs;
+    in property <[Job]> ai-sessions;
     callback decide(string, bool);
     callback chat(string);
     in property <[AgentForm]> agents;
@@ -160,6 +161,17 @@ export component AgentsPage inherits Rectangle {
                 Sub { text: j.who; font-size: 12px; }
             }
             Sub { text: j.status; }
+        }
+        Heading { text: "Sessions on this " + T.pc; font-size: 16px; height: 34px; vertical-alignment: bottom; }
+        if root.ai-sessions.length == 0: Sub { text: "No Claude Code or Codex sessions running."; height: 30px; }
+        for s in root.ai-sessions: ListRow {
+            Dot { kind: s.dot; y: 10px; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                Text { text: s.name; color: T.ink; font-size: 14px; font-weight: 600; overflow: elide; }
+                Sub { text: s.who; font-size: 12px; }
+            }
+            Sub { text: s.status; }
         }
         TeamSection {
             agents: root.agents; projects: root.projects;

@@ -588,8 +588,42 @@ fn running_step_text_in_pill() {
     assert_eq!(i.top_line(0).text, "2 agents working");
     i.apply_step(&json!({"chatId":"c1","runId":"r1","stepId":"s1","agent":"Coder","status":"done","text":"ok","files":[]}));
     i.apply_step(&json!({"chatId":"c1","runId":"r1","stepId":"s2","agent":"Reviewer","status":"done"}));
+    assert_eq!(i.s.agents.iter().find(|a| a.n == "Coder").unwrap().t, "says done");
     assert!(i.s.agents.iter().all(|a| !a.busy));
     assert_eq!(i.running_chats(), 1, "the chat runs until chat.done");
+}
+
+fn ses(id: &str, state: &str, took: i64) -> serde_json::Value { json!({"id":id,"tool":"Claude","name":format!("Job {id}"),"state":state,"text":"t","since":0,"took":took}) }
+
+#[test]
+fn sessions_alert_once_with_open() {
+    use kaito_notch::sound::Sound;
+    let mut i = live_ai();
+    assert!(!i.apply_sessions(&json!([ses("a", "working", 0), ses("b", "waiting", 0)]), 0), "the first list is silent");
+    assert_eq!(i.sound_out, None);
+    assert!(i.apply_sessions(&json!([ses("a", "quiet", 0), ses("b", "waiting", 0)]), 1));
+    assert_eq!((i.top_line(1).text.as_str(), i.sound_out.take()), ("Job a has gone quiet", Some(Sound::Ask)));
+    assert!(!i.apply_sessions(&json!([ses("a", "quiet", 0), ses("b", "waiting", 0)]), 2), "said once");
+    assert!(i.apply_sessions(&json!([ses("a", "done", 60_000), ses("b", "waiting", 0)]), 3));
+    assert_eq!((i.top_line(3).text.as_str(), i.sound_out.take()), ("Job a says it is done", Some(Sound::Done)));
+    assert_eq!(i.click(Hit::Pact, 0.0, 3), Action::OpenMenuPage("agents"));
+    i.apply_sessions(&json!([ses("a", "working", 0)]), 4);
+    assert!(!i.apply_sessions(&json!([ses("a", "done", 5_000)]), 5), "a short turn is not announced");
+    assert!(!i.apply_sessions(&json!([]), 6));
+}
+
+#[test]
+fn sessions_are_silent_in_focus_time_and_with_ai_off() {
+    let mut i = live_ai();
+    i.apply_sessions(&json!([ses("a", "working", 0)]), 0);
+    i.s.pomo.run = true;
+    i.s.pomo.focus = true;
+    assert!(!i.apply_sessions(&json!([ses("a", "done", 60_000)]), 1));
+    assert!(i.apply_sessions(&json!([ses("a", "waiting", 0)]), 2), "shown, without a sound");
+    assert_eq!(i.sound_out, None);
+    i.set_ai(false);
+    assert!(i.ai_sessions.is_none());
+    assert!(!i.apply_sessions(&json!([ses("a", "done", 60_000)]), 3));
 }
 
 #[test]

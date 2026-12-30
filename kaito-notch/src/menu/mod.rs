@@ -98,6 +98,8 @@ pub struct View {
     /// The island's approval queue (id, who, what) and agent jobs (name, status, busy).
     pub approvals: Vec<(String, String, String)>,
     pub jobs: Vec<(String, String, bool)>,
+    /// Claude Code and Codex sessions (name, tool, status, state).
+    pub ai_sessions: Vec<(String, String, String, String)>,
     /// AI plan limits and the wall clock (Unix ms) their ages are measured against.
     pub limits: Vec<crate::limits::AiLimit>,
     pub now_ms: i64,
@@ -313,6 +315,7 @@ impl View {
             media,
             approvals: s.apps.iter().map(|a| (a.id.clone().unwrap_or_default(), a.who.clone(), a.what())).collect(),
             jobs: s.agents.iter().map(|a| (a.n.clone(), a.t.clone(), a.busy)).collect(),
+            ai_sessions: isl.ai_sessions.iter().flatten().map(|s| (s.name.clone(), s.tool.clone(), s.line(wall), s.state.clone())).collect(),
             limits: isl.limits.clone(),
             now_ms: wall,
             pomo: s.pomo.run.then_some((s.pomo.focus, s.pomo.left)),

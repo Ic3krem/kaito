@@ -171,6 +171,7 @@ impl App {
         if let Some(l) = &self.lyrics {
             for q in self.island.lyrics_out.drain(..) { l.request(q); }
         }
+        if let Some(s) = self.island.sound_out.take() { if settings_local::sounds(&settings_local::path()) { crate::sound::play(s); } }
         if let Some(on) = self.island.pref_out.take() {
             if let Err(e) = settings_local::set_lyrics(&settings_local::path(), on) { eprintln!("notch.json: {e}"); }
         }
@@ -406,6 +407,7 @@ pub fn run(on_event: Box<dyn FnMut(Event)>, dev: bool) -> Result<(), String> {
                 }
                 "longPress" => { let ms = v.as_u64(); update(|n, _, _| { n.long_press = ms.filter(|m| *m > 0); String::new() }); save(v) }
                 "cameraEyes" => { let on = v.as_bool() == Some(true); update(|n, _, _| { n.eyes = on; String::new() }); save(v) }
+                "sounds" => save(v),
                 "edge" => {
                     let e = settings_local::EDGES.iter().find(|(_, id)| v.as_str() == Some(id)).map(|(e, _)| *e).ok_or("Unknown edge")?;
                     update(|n, _, now| { n.move_to(e, now); String::new() });
@@ -502,7 +504,7 @@ impl App {
                     if *on {
                         self.island.core_out.push(("ai.limits".into(), serde_json::json!({})));
                         // ai_off replies while AI is off: harmless; agents.online repeats these once kaito-agents is up
-                        for kind in ["approval.list", "agents.list", "projects.list", "projects.keys.list", "keys.status", "chat.latest"] { self.island.core_out.push((kind.into(), serde_json::json!({}))); }
+                        for kind in ["approval.list", "agents.list", "projects.list", "projects.keys.list", "keys.status", "chat.latest", "agents.sessions"] { self.island.core_out.push((kind.into(), serde_json::json!({}))); }
                     }
                 }
                 // first: a chat reply's fields must not be read as calendar events or lists
@@ -528,6 +530,7 @@ impl App {
                     }
                     if let Some(acc) = body.get("accounts") { self.island.set_accounts(acc); }
                     if let Some(l) = body.get("limits") { self.island.limits = crate::limits::parse(l); }
+                    if let Some(l) = body.get("aiSessions") { let now = self.now(); if self.island.apply_sessions(l, now) { self.notch.wake(now); } }
                     if let Some(a) = body.get("approvals") { self.island.set_approvals(a); }
                     if let Some(ai) = body.get("ai").and_then(|v| v.as_bool()) { self.island.set_ai(ai); }
                     if body.get("account").is_some() && std::mem::take(&mut self.ics_pending) {
@@ -547,9 +550,11 @@ impl App {
                 }
                 CoreMsg::Event { name, data } => match name.as_str() {
                     "agents.online" => {
+                        self.island.ai_sessions = None; // its first list raises nothing
                         self.island.thread.restarted();
                         for kind in ["approval.list", "agents.list", "projects.list", "projects.keys.list", "chat.latest"] { self.island.core_out.push((kind.into(), serde_json::json!({}))); }
                     }
+                    "sessions.changed" => if let Some(l) = data.get("aiSessions") { let now = self.now(); if self.island.apply_sessions(l, now) { self.notch.wake(now); } },
                     "keys.changed" => if let Some(k) = data.get("keys") { self.island.keys = k.clone(); },
                     "tasks.changed" => self.island.core_out.push(("tasks.list".into(), serde_json::json!({}))),
                     "calendar.changed" => self.island.request_calendar(crate::calendar::wall_ms()),

@@ -50,8 +50,9 @@ async function ask({ chatId, text, fresh }, { store, orchestrator }) {
   return { chatId: id, project: store.projects.get(projectId).name, ...await orchestrator.send(id, text) };
 }
 
-export async function handle(type, data = {}, { store, approvals, orchestrator, api }) {
+export async function handle(type, data = {}, { store, approvals, orchestrator, api, sessions }) {
   switch (type) {
+    case 'agents.sessions': return { aiSessions: sessions.read() };
     case 'projects.list': return { projects: store.projects.list() };
     case 'projects.save': return { project: store.projects.save(data) };
     case 'projects.remove': store.projects.remove(data.id); if (api) { api.keys.removeProject(data.id); await api.sync(); } return {};
