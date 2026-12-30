@@ -314,7 +314,7 @@ fn clip(t: &str) -> String {
     match t.char_indices().nth(SHORT) { Some((i, _)) => format!("{}{MORE}", &t[..i]), None => t.to_string() }
 }
 
-/// Markdown as plain text: no fences, heading marks, bold marks or backticks; bullets as •; links as their text.
+/// Markdown as plain text: no fences, heading, quote or bold marks, backticks or dividers; bullets as •; table rows as a · b; links as their text.
 pub fn flat(md: &str) -> String {
     let mut out: Vec<String> = Vec::new();
     let mut code = false;
@@ -322,11 +322,14 @@ pub fn flat(md: &str) -> String {
         let t = l.trim_start();
         if t.starts_with("```") { code = !code; continue; }
         if code { out.push(l.replace('\t', "  ")); continue; }
+        // a divider, or the line under a table's head
+        if t.contains("--") && t.chars().all(|c| "|:- ".contains(c)) { continue; }
         let indent = " ".repeat((l.len() - t.len()).min(8));
         let hashes = t.bytes().take_while(|b| *b == b'#').count();
         let body = if (1..=6).contains(&hashes) && t[hashes..].starts_with(' ') { t[hashes..].trim_start().to_string() }
             else if let Some(b) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")) { format!("• {b}") }
-            else { t.to_string() };
+            else if t.starts_with('|') { t.trim().trim_matches('|').split('|').map(str::trim).collect::<Vec<_>>().join(" · ") }
+            else { t.strip_prefix("> ").unwrap_or(t).to_string() };
         let line = indent + &links(&body.replace("**", "").replace('`', ""));
         if line.trim().is_empty() && out.last().is_none_or(|p| p.trim().is_empty()) { continue; }
         out.push(line);
@@ -463,6 +466,7 @@ mod tests {
     #[test]
     fn markdown_flattens() {
         assert_eq!(flat("## Plan\n\n\n- **one** `x_y`\n  * two\n```rust\nlet a = b * c;\n```\nSee [docs](https://x.y/z) [1] #3"), "Plan\n\n• one x_y\n  • two\nlet a = b * c;\nSee docs [1] #3");
+        assert_eq!(flat("| A | B |\n|---|--:|\n| **x** | 1 |\n\n---\n> note"), "A · B\nx · 1\n\nnote");
         assert_eq!(clip(&"é".repeat(5000)).chars().count(), SHORT + MORE.chars().count());
     }
 

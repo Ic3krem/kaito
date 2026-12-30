@@ -13,43 +13,87 @@ export function escape(s) {
 function inline(t) {
   const codes = [];
   t = t.replace(/`([^`\n]+)`/g, (_, c) => `\u0000${codes.push(c) - 1}\u0000`);
-  t = t.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+  t = t.replace(/&lt;br\s*\/?&gt;/gi, '<br>') // the one tag models write for a new line in a table cell
+    .replace(/\*\*((?:[^*\n]|\*(?!\*))+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[\s(])\*([^*\n]+)\*(?=$|[\s.,;:!?)])/g, '$1<em>$2</em>')
     // https only; the URL is escaped already, so it cannot hold a quote that ends the attribute
     .replace(/\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
   return t.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${codes[i]}</code>`);
 }
 
-/** A small markdown subset: fences, #-headings, - and 1. lists, paragraphs. */
+const BULLET = /^\s*([-*+•]|\d{1,9}[.)])\s+(.*)$/;
+const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
+const QUOTE = /^\s*&gt; ?/; // the text is escaped already
+const FENCE = /^(\s*)(`{3,}|~{3,})\s*([\w+#.-]*)[^`]*$/;
+const HEAD = /^\s*(#{1,6})\s+(.*?)\s*#*$/;
+const DEEP = 8; // lists and quotes nested deeper than this stay plain text
+
+const indent = l => l.match(/^\s*/)[0].replace(/\t/g, '    ').length;
+const cells = l => l.trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1').split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
+const isTable = (l, next) => l.includes('|') && !!next?.includes('-') && cells(next).every(c => /^:?-+:?$/.test(c)) && cells(next).length === cells(l).length;
+
+/** A markdown subset: fences, headings, tables, quotes, nested lists with check boxes, dividers, paragraphs. */
 export function markdown(src) {
+  return blocks(escape(src).replace(/\u0000/g, '').split(/\r?\n/), 0);
+}
+
+function blocks(lines, depth) {
   const out = [];
-  let list = null, para = [];
-  const flushPara = () => { if (para.length) out.push(`<p>${para.map(inline).join('<br>')}</p>`); para = []; };
-  const flushList = () => { if (list) out.push(`<${list.tag}>${list.items.map(i => `<li>${inline(i)}</li>`).join('')}</${list.tag}>`); list = null; };
-  const lines = escape(src).split('\n');
+  let para = [];
+  const flush = () => { if (para.length) out.push(`<p>${para.map(inline).join('<br>')}</p>`); para = []; };
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
-    const fence = l.match(/^```\s*([\w+-]*)\s*$/);
-    if (fence) {
-      flushPara(); flushList();
-      const body = [];
-      while (++i < lines.length && !/^```\s*$/.test(lines[i])) body.push(lines[i]);
-      out.push(`<pre><code${fence[1] ? ` class="lang-${fence[1]}"` : ''}>${body.join('\n')}</code></pre>`);
-      continue;
-    }
-    const h = l.match(/^#{1,6}\s+(.*)$/);
-    const li = l.match(/^\s*(?:([-*])|(\d+)\.)\s+(.*)$/);
-    if (h) { flushPara(); flushList(); out.push(`<h3>${inline(h[1])}</h3>`); }
-    else if (li) {
-      flushPara();
-      const tag = li[1] ? 'ul' : 'ol';
-      if (list?.tag !== tag) { flushList(); list = { tag, items: [] }; }
-      list.items.push(li[3]);
-    } else if (!l.trim()) { flushPara(); flushList(); }
-    else { flushList(); para.push(l); }
+    let m;
+    if (!l.trim()) flush();
+    else if (m = l.match(FENCE)) {
+      flush();
+      const body = [], end = new RegExp(`^\\s*${m[2][0]}{${m[2].length},}\\s*$`), pad = new RegExp(`^ {0,${m[1].length}}`);
+      while (++i < lines.length && !end.test(lines[i])) body.push(lines[i].replace(pad, ''));
+      out.push(`<pre><code${m[3] ? ` class="lang-${m[3]}"` : ''}>${body.join('\n')}</code></pre>`);
+    } else if (m = l.match(HEAD)) {
+      flush();
+      const tag = m[1].length < 3 ? 'h3' : 'h4'; // two sizes are enough in a chat
+      out.push(`<${tag}>${inline(m[2])}</${tag}>`);
+    } else if (isTable(l, lines[i + 1])) {
+      flush();
+      const side = cells(lines[i + 1]).map(c => c.endsWith(':') ? (c[0] === ':' ? ' class="mid"' : ' class="end"') : '');
+      const row = (r, tag) => { const c = cells(r); return `<tr>${side.map((s, n) => `<${tag}${s}>${inline(c[n] ?? '')}</${tag}>`).join('')}</tr>`; };
+      const head = row(l, 'th'), body = [];
+      for (i++; lines[i + 1]?.includes('|'); i++) body.push(row(lines[i + 1], 'td'));
+      out.push(`<div class="table"><table><thead>${head}</thead><tbody>${body.join('')}</tbody></table></div>`);
+    } else if (RULE.test(l)) { flush(); out.push('<hr>'); }
+    else if (depth < DEEP && QUOTE.test(l)) {
+      flush();
+      const body = [l.replace(QUOTE, '')];
+      while (QUOTE.test(lines[i + 1] ?? '')) body.push(lines[++i].replace(QUOTE, ''));
+      out.push(`<blockquote>${blocks(body, depth + 1)}</blockquote>`);
+    } else if (depth < DEEP && (m = l.match(BULLET))) { flush(); i = list(lines, i, m, depth, out) - 1; }
+    else para.push(l);
   }
-  flushPara(); flushList();
+  flush();
   return out.join('');
+}
+
+/** One list from line `i` on; returns the line after it. A blank line between items does not end it. */
+function list(lines, i, first, depth, out) {
+  const numbered = m => /\d/.test(m[1]), ol = numbered(first), base = indent(lines[i]), items = [];
+  const sibling = l => { const m = l.match(BULLET); return m && indent(l) < base + 2 && numbered(m) === ol && !RULE.test(l) ? m : null; };
+  for (let m = first; m;) {
+    const body = [m[2].replace(/^\[ \]\s/, '☐ ').replace(/^\[x\]\s/i, '☑ ')];
+    const pad = new RegExp(`^(?:\\t| {0,${base + m[1].length + 1}})`);
+    for (i++; i < lines.length; i++) {
+      let n = i;
+      while (n < lines.length && !lines[n].trim()) n++;
+      if (n === lines.length || indent(lines[n]) <= base || sibling(lines[n])) { if (sibling(lines[n] ?? '')) i = n; break; }
+      for (; i < n; i++) body.push('');
+      body.push(lines[i].replace(pad, ''));
+    }
+    items.push(`<li>${blocks(body, depth + 1).replace(/^<p>(.*?)<\/p>/, '$1')}</li>`);
+    m = i < lines.length ? sibling(lines[i]) : null;
+  }
+  const start = ol ? parseInt(first[1], 10) : 1; // a list that goes on after a code block keeps its numbers
+  out.push(ol ? `<ol${start === 1 ? '' : ` start="${start}"`}>${items.join('')}</ol>` : `<ul>${items.join('')}</ul>`);
+  return i;
 }
 
 const STATUS = { running: 'working…', done: 'says done', failed: 'failed', cancelled: 'stopped' };
