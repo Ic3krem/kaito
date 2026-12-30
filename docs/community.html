@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kaito community: ideas, problems and latest changes</title>
+<meta name="description" content="Suggest what Kaito, the free notch for Windows, should do next, report a problem, and read what others posted. No account needed.">
+<link rel="canonical" href="https://kaito.jcd.quest/community">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Kaito">
+<meta property="og:url" content="https://kaito.jcd.quest/community">
+<meta property="og:title" content="Kaito community: ideas, problems and latest changes">
+<meta property="og:description" content="Suggest what Kaito, the free notch for Windows, should do next, report a problem, and read what others posted. No account needed.">
+<meta property="og:image" content="https://kaito.jcd.quest/img/kaito-intro.jpg">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="720">
+<meta property="og:image:alt" content="Kaito, a small notch for Windows">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="kaito.png">
+<link rel="stylesheet" href="site.css">
+<style>
+  main.wrap { padding:128px 24px 120px; }
+  h1 { font-size:clamp(40px, 6vw, 76px); line-height:1; letter-spacing:-.045em; }
+  h2 { font-size:28px; letter-spacing:-.03em; line-height:1.15; }
+  .lead { margin-top:14px; font-size:clamp(17px, 1.5vw, 20px); color:var(--mute); }
+  .card { background:var(--card); border-radius:26px; padding:24px; box-shadow:var(--shadow); min-width:0; overflow-wrap:anywhere; }
+
+  /* form, posts and changes share the same three columns, so every edge lines up */
+  main > form { margin-top:44px; }
+  main > section { margin-top:64px; padding:0; }
+  .cards { list-style:none; margin:18px 0 0; padding:0; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:20px; }
+  .cards > :only-child { grid-column:1 / -1; }
+  .cards:has(> :nth-child(2):last-child) { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  @media (max-width:960px) { .cards { grid-template-columns:repeat(2, minmax(0, 1fr)); } }
+  @media (max-width:640px) { .cards, .cards:has(> :nth-child(2):last-child) { grid-template-columns:minmax(0, 1fr); } }
+
+  form.card { padding:32px; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:20px 32px; }
+  form h2, form .send { grid-column:1 / -1; }
+  form .side { display:grid; gap:20px; align-content:space-between; }
+  form .message { display:flex; flex-direction:column; } form .message textarea { flex:1; min-height:150px; }
+  form .send { display:flex; align-items:center; gap:20px; }
+  @media (max-width:640px) { form.card { padding:24px; grid-template-columns:minmax(0, 1fr); } form .send { flex-direction:column; align-items:flex-start; gap:14px; } }
+  form.card[hidden] { display:none; }
+  fieldset { border:0; margin:0; padding:0; display:flex; gap:6px 18px; flex-wrap:wrap; }
+  legend { padding:0; margin-bottom:6px; font-weight:600; font-size:15px; }
+  label { font-size:15px; font-weight:600; } fieldset label { font-weight:400; } label small { color:var(--mute); font-weight:400; }
+  input:not([type=radio]), textarea { display:block; width:100%; margin-top:6px; padding:11px 14px; font:inherit; font-weight:400; font-size:16px; color:var(--ink); background:#f3f6fa; border:1px solid #7d8794; border-radius:14px; resize:none; }
+  form :focus-visible { outline:3px solid var(--acc); outline-offset:2px; }
+  button { border:0; font:inherit; cursor:pointer; justify-self:start; } button:disabled { opacity:.6; cursor:default; }
+  .trap { position:absolute; left:-9999px; }
+  #post-note { font-size:14px; color:var(--mute); } #post-note.bad { color:#a3221b; font-weight:600; }
+
+  #posts > li { display:flex; flex-direction:column; }
+  .kind { align-self:flex-start; font-size:13px; font-weight:600; padding:3px 11px; border-radius:999px; background:#d9f5e7; color:#0b5236; }
+  .kind.problem { background:#fde4d8; color:#7d2b0b; }
+  .card h3 { font-size:19px; line-height:1.25; letter-spacing:-.015em; margin-top:12px; }
+  .text { white-space:pre-line; font-size:15px; margin-top:6px; }
+  summary { list-style:none; cursor:pointer; } summary::-webkit-details-marker { display:none; }
+  details:not([open]) .text { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:5; overflow:hidden; }
+  summary::after { content:"Read more"; font-size:14px; font-weight:600; text-decoration:underline; text-underline-offset:3px; } details[open] summary::after { content:"Show less"; }
+  .reply { margin-top:14px; padding:12px 16px; border-radius:16px; background:var(--isle); color:#f2f2f0; }
+  .who { color:var(--mute); font-size:14px; } #posts > li > .who { margin-top:auto; padding-top:18px; } .reply .who { color:var(--dim); }
+  a.card { display:flex; flex-direction:column; height:100%; text-decoration:none; } a.card h3 { margin:0 0 14px; font-size:17px; } a.card .who { margin-top:auto; } a.card:hover h3 { text-decoration:underline; text-underline-offset:4px; }
+</style>
+</head>
+<body>
+
+<div class="sky" aria-hidden="true"><i class="far"></i><i class="near"></i></div>
+
+<nav class="top" aria-label="Main">
+  <img src="kaito.png" alt="Kaito">
+  <a href="./#features">Features</a>
+  <a href="./#edges">Edges</a>
+  <a href="community" aria-current="page">Community</a>
+  <a href="./#performance">Performance</a>
+  <a href="https://github.com/Ic3krem/kaito">GitHub</a>
+  <a class="pill dl" href="https://github.com/Ic3krem/kaito/releases/latest">Download</a>
+</nav>
+
+<main class="wrap">
+  <h1>Community</h1>
+  <p class="lead">Say what Kaito should do next, or what went wrong. No account needed.</p>
+
+  <form id="post" class="card" hidden>
+    <h2>Write a post</h2>
+    <div class="side">
+      <fieldset><legend>What is it?</legend>
+        <label><input type="radio" name="kind" value="Idea" checked> An idea</label>
+        <label><input type="radio" name="kind" value="Problem"> A problem</label>
+      </fieldset>
+      <label>Your name <small>optional</small><input name="name" maxlength="40" autocomplete="nickname"></label>
+      <label>Title<input name="title" required minlength="4" maxlength="100"></label>
+    </div>
+    <label class="message">Message<textarea name="text" required minlength="10" maxlength="2000" rows="6"></textarea></label>
+    <label class="trap" aria-hidden="true">Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label>
+    <div class="send">
+      <button class="pill">Post</button>
+      <p id="post-note" role="status">Posts are public on GitHub, so leave out private details. They show here once approved.</p>
+    </div>
+  </form>
+
+  <section aria-labelledby="posts-title">
+    <h2 id="posts-title">Posts</h2>
+    <ul id="posts" class="cards">
+      <li><a class="card" href="https://github.com/Ic3krem/kaito/issues/new?title=Idea%3A%20"><h3>Suggest an idea</h3><span class="who">Opens GitHub</span></a></li>
+      <li><a class="card" href="https://github.com/Ic3krem/kaito/issues/new?title=Problem%3A%20"><h3>Report a problem</h3><span class="who">Opens GitHub</span></a></li>
+    </ul>
+  </section>
+
+  <section id="changes" aria-labelledby="changes-title">
+    <h2 id="changes-title">What's new in Kaito</h2>
+    <ul class="cards">
+      <li class="card"><span class="kind">Kaito 3</span><h3>A badge you can trust</h3><p class="text">Kaito shows what an agent really changed and tested, and tells you when a tool has gone quiet. You asked for this one.</p></li>
+      <li class="card"><span class="kind">Kaito 3</span><h3>A ready-made AI team</h3><p class="text">Start with a suggested team and starter skills, or build your own.</p></li>
+      <li class="card"><span class="kind">Kaito 3</span><h3>One window for everything</h3><p class="text">The menu, the chat and a board of what your agents are doing now share one window. A soft sound tells you when work ends.</p></li>
+      <li class="card"><span class="kind">Kaito 2.2</span><h3>Connect your own workflows</h3><p class="text">Automation tools and scripts on your PC can hand Kaito's agents a question and read the answer.</p></li>
+      <li class="card"><span class="kind">Kaito 2.2</span><h3>A tidier Agents page</h3><p class="text">Your team, your projects and your connections each have their own tab.</p></li>
+      <li class="card"><span class="kind">Kaito 2.1</span><h3>Chat in the notch</h3><p class="text">Press a shortcut, type, and the answer appears right there.</p></li>
+      <li class="card"><span class="kind">Kaito 2.1</span><h3>GitHub at a glance</h3><p class="text">Follow a public project's releases, requests and comments from the notch.</p></li>
+      <li class="card"><span class="kind">Kaito 2.0</span><h3>Agents that ask first</h3><p class="text">A small team of AI agents works for you and waits for your OK before it acts.</p></li>
+      <li class="card"><span class="kind">Kaito 2.0</span><h3>Your calendar, one tab away</h3><p class="text">The month and your next meeting sit in the notch.</p></li>
+    </ul>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p class="tagline">A small notch<br>for Windows.</p>
+    <p style="margin-top:34px"><a class="pill big dl" href="https://github.com/Ic3krem/kaito/releases/latest">Download for Windows</a></p>
+    <nav class="cols" aria-label="Footer">
+      <div><b>PRODUCT</b><a href="./#features">Features</a><a href="./#edges">Edges</a><a href="community">Community</a><a href="./#performance">Performance</a></div>
+      <div><b>PROJECT</b><a href="https://github.com/Ic3krem/kaito">Source on GitHub</a><a href="https://github.com/Ic3krem/kaito/releases/latest">Latest release</a><a href="https://github.com/Ic3krem/kaito/blob/main/LICENSE">Apache-2.0 license</a></div>
+      <div><b>HELP</b><a href="https://github.com/Ic3krem/kaito#readme">Guide</a><a href="https://github.com/Ic3krem/kaito/issues">Report a problem</a></div>
+    </nav>
+    <p class="fine"><span class="eyes" aria-hidden="true"><i></i><i></i></span> Kaito · free and open source</p>
+  </div>
+</footer>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = t => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const day = t => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+
+// Approved posts, and the form where posting is open. Until then the page offers GitHub instead. Everything shown was
+// typed by strangers, so all of it is escaped.
+const text = t => t.length > 180 || t.split('\n').length > 5 ? `<details><summary><p class="text">${esc(t)}</p></summary></details>` : `<p class="text">${esc(t)}</p>`;
+fetch('/api/posts').then(r => r.ok ? r.json() : Promise.reject()).then(({ open, posts }) => {
+  if (!open) return;
+  $('post').hidden = false;
+  $('posts').innerHTML = posts.map(p => {
+    const kind = p.kind === 'Problem' ? 'Problem' : 'Idea';
+    return `<li class="card"><span class="kind ${kind.toLowerCase()}">${kind}</span><h3>${esc(p.title)}</h3>${text(p.text)}${p.replies.map(r => `<div class="reply"><div class="who">${esc(r.name)} replied</div>${text(r.text)}</div>`).join('')}<div class="who">${esc(p.name)} · ${day(p.at)}</div></li>`;
+  }).join('') || '<li class="card"><h3 style="margin:0">No posts yet</h3><p class="text">Yours could be the first.</p></li>';
+}).catch(() => {});
+
+$('post').addEventListener('submit', async e => {
+  e.preventDefault();
+  const form = e.target, note = $('post-note'), button = form.querySelector('button');
+  const tell = (text, bad) => { note.textContent = text; note.classList.toggle('bad', !!bad); };
+  button.disabled = true; tell('Sending…');
+  try {
+    const r = await fetch('/api/posts', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(form))) });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) { form.reset(); tell('Thank you. Your post shows here once it is approved.'); } else tell(d.error || 'It could not be sent. Try again in a minute.', true);
+  } catch { tell('You seem to be offline. Your text is still here.', true); }
+  button.disabled = false;
+});
+
+// The direct link to the newest installer.
+fetch('/api/github').then(r => r.ok ? r.json() : Promise.reject()).then(({ releases }) => {
+  const setup = ((releases || []).find(x => !x.prerelease)?.assets || []).find(a => /Setup\.exe$/i.test(a.name));
+  if (setup) document.querySelectorAll('a.dl').forEach(a => { a.href = setup.browser_download_url; });
+}).catch(() => {});
+
+// --- visits and download clicks, counted by Vercel without cookies. A click shows up as the page "/download".
+window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
+document.querySelectorAll('a.dl').forEach(a => a.addEventListener('click', () => va('pageview', { route: '/download', path: '/download' })));
+</script>
+<script defer src="/_vercel/insights/script.js"></script>
+<script defer src="/_vercel/speed-insights/script.js"></script>
+</body>
+</html>
