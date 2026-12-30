@@ -1,148 +1,298 @@
 <p align="center"><img src="assets/kaito.png" width="96" alt="Kaito icon: two white eyes on a black head"></p>
 
-# Kaito
+<h1 align="center">Kaito</h1>
 
-A small notch for Windows, and for the Mac. Kaito sits on a screen edge as a black island and wakes up to show what is going on:
-music with synced lyrics, volume and output changes, battery, your next meeting and the month's calendar, tasks, quick
-tiles, system stats, and (optionally) your AI tools' usage limits and a small team of AI agents that work in your
-project folders and keep a shared brain of notes.
-Long-press, right-click or the gear opens the full menu.
+<p align="center">A small notch for Windows and the Mac. Music, meetings, tasks and your AI agents, one glance away.</p>
 
-Runs on Windows 10 1809+ and Windows 11 (x64). Idle use is about 20 MB of RAM and near-zero CPU.
+<p align="center">
+<a href="https://github.com/Ic3krem/kaito/releases/latest"><b>Download</b></a> ·
+<a href="https://kaito.jcd.quest/docs">Docs</a> ·
+<a href="https://kaito.jcd.quest">Website</a> ·
+<a href="https://kaito.jcd.quest/community">Community</a>
+</p>
+
+Kaito is a black island on the edge of your screen. It wakes when something happens, such as a new song, a meeting or an AI agent that needs you, and sinks back when it is done. It is free and open source, and idles at about 20 MB of RAM.
+
+![Kaito's Home page: what waits for your yes, the next meeting, tasks, the focus timer, agents at work and Claude limits](docs/img/menu-home.png)
+
+**In this guide:** [Install](#install) · [First steps](#first-steps) · [The notch](#the-notch) · [The menu](#the-menu) · [Calendar and tasks](#calendar-and-tasks) · [AI agents](#ai-agents) · [Workflow API](#workflow-api) · [Settings](#settings) · [Updates](#updates) · [Privacy and your data](#privacy-and-your-data) · [Mac version](#mac-version) · [Fix a problem](#fix-a-problem) · [For developers](#for-developers)
+
+<!-- tools/make-docs.mjs turns everything from here to "For developers" into https://kaito.jcd.quest/docs. One line per paragraph. -->
 
 ## Install
 
-1. Download `Kaito-<version>-Setup.exe` from [Releases](../../releases) and run it. It installs for your user only
-   (no admin) into `%LOCALAPPDATA%\Programs\Kaito`, with a Start menu entry and, if you like, a desktop shortcut.
-2. Optional, for AI: install [Node.js](https://nodejs.org) 20+; the agents' packages ship with Kaito. The Chat
-   page needs the Microsoft Edge WebView2 Runtime (already on Windows 11 and most Windows 10 PCs).
+### Windows
 
-**Updates:** from 3.1.0 on, Kaito asks GitHub once a day for a newer version (Settings → Updates turns that off).
-Press **Update** and it downloads the installer, checks its SHA-256, closes, installs and opens again.
+You need Windows 10 (1809 or later) or Windows 11, 64-bit. You do not need admin rights.
 
-Uninstall from Windows Settings → Apps. Your data in `%APPDATA%\Kaito` is kept.
+1. Download `Kaito-<version>-Setup.exe` from the [latest release](https://github.com/Ic3krem/kaito/releases/latest).
+2. Run it. Kaito is not code-signed, so Windows may warn you: choose **More info → Run anyway**.
+3. Kaito appears at the top of your screen.
 
-**On a Mac** (macOS 14 or later, Apple or Intel chip): open `Kaito-<version>.dmg` and drag Kaito to Applications. Apple has
-not checked this app, so the first time macOS refuses to open it: go to System Settings → Privacy & Security and press
-*Open Anyway*. On a MacBook with a camera notch, Kaito lives around the notch.
+### Mac
 
-Settings → *Start at sign-in* adds Kaito to your startup apps.
+You need macOS 14 or later, on an Apple or Intel chip.
 
-## AI agents (optional)
+1. Download `Kaito-<version>.dmg` from the [latest release](https://github.com/Ic3krem/kaito/releases/latest), open it and drag Kaito to Applications.
+2. Open Kaito. Apple has not checked this app, so macOS refuses the first time.
+3. Go to **System Settings → Privacy & Security** and press **Open Anyway**.
 
-Off by default. With *AI agents* off, Kaito starts no Node process, no browser view and makes no model calls.
+### For the AI agents (optional)
 
-Switch it on in the menu, press Ctrl+Alt+K and type: the answer appears right in the notch, on its **Chat** tab. The
-button beside the box stops a run, *New* starts another chat, Esc or Ctrl+Alt+K again puts the notch away (the run
-goes on and the pill shows the answer), and *Full chat* opens the same chat in Kaito's window with full formatting and every
-step's output. Your first message makes a project called *General* that asks you before every change.
+Everything else works without this. The agents need [Node.js](https://nodejs.org) 20 or newer and at least one of these:
 
-To work on something of your own, on the **Team** page press *Manage* beside Projects and add a **project**: give it a name and Kaito makes its folder
-in the brain (or pick a folder you already have). The notch continues the chat you used last. The lead reads your
-message, answers or hands steps to agents (`@planner` asks for one by name), and you watch each step in the chat; the
-notch shows what is running.
+- **Your own subscription:** Claude Code, Codex or Antigravity, installed on this computer and signed in.
+- **An API key:** OpenAI, Google Gemini, OpenRouter or Anthropic.
+- **A local model:** Ollama.
 
-**The team.** *Simple* uses the team Kaito suggests, matched to what you are signed in to:
+## First steps
 
-| Agent | Does | Model | Stand-in |
+1. **Open it.** Click the island once for the status line, and again to open it. On a side edge the first click opens it.
+2. **Move it.** Drag it to any edge of the screen.
+3. **Open the menu.** Press and hold the island, right-click it, or press the gear.
+4. **Add a task.** Type in the box at the bottom of the open island and press Enter.
+5. **Start Kaito with your computer.** Turn it on in **Settings → General**.
+
+## The notch
+
+The status line shows the most important thing: an agent that needs you, a meeting that starts within 15 minutes, a message such as low battery, your focus timer, the song playing, or the time.
+
+| Tab | What it shows |
+|---|---|
+| Today | Next meeting, tasks and the focus timer |
+| Calendar | The month and each day's events, once you add an event or a calendar |
+| Chat | Your chat with the AI agents, when they are on |
+| Agents | Who is working, and how much of your AI plans is left |
+| GitHub | News from a repository you watch |
+| Music | The song, playback, volume and synced lyrics |
+
+### Shortcuts
+
+| Do this | What happens |
+|---|---|
+| Ctrl+Alt+K (Mac: Ctrl+Option+K) | Opens the box so you can type. Press again to put it away |
+| Enter | Sends the message or adds the task |
+| Esc | Puts the island away |
+| Press and hold, right-click or Shift+F10 | Opens the menu |
+| Double-click an empty part of the open island | Puts it away |
+| Drop files on it | Parks them on a shelf, or gives them to the agents |
+
+### Lyrics
+
+Kaito asks once before it looks up lyrics. If you say yes, it sends the song title and artist to [LRCLIB](https://lrclib.net) and shows the lines in time with the music.
+
+### Watch a GitHub repository
+
+Type `owner/name` in **Settings → GitHub repository**. The **GitHub** tab then shows the latest release and its downloads, open pull requests, issues and comments. It only reads, works without an account, and only for public repositories.
+
+## The menu
+
+| Page | Use it to |
+|---|---|
+| Home | See what waits for your yes, your day, and the agents at work |
+| Media | Play, pause and skip, and set the volume |
+| Controls | Switch Wi-Fi, Bluetooth and the microphone, keep the PC awake, set brightness and power mode, take a screenshot, pick a colour, run a timer, watch CPU and memory, lock or shut down |
+| Calendar | See the week and add events |
+| Tasks | Move your tasks, and follow the agents' jobs |
+| Chat, Team, Skills, Sessions, Brain, AI connections | Work with the AI agents. They show only while **AI agents** is on |
+| Settings | Change how Kaito behaves |
+
+The window can be as small as 600 × 400. Maximize it to use the whole screen.
+
+![Kaito's Controls page with quick tiles, sound, display, timers and system stats](docs/img/menu-controls.png)
+
+## Calendar and tasks
+
+**Your own events.** On the **Calendar** page, type a title, a day, a start such as `9:30` or `2 pm`, and a length. A join link is optional. Click an event you made in Kaito to remove it.
+
+**A calendar you already have.** Paste its ICS address in **Settings → ICS link**. Google Calendar, Outlook and Apple's iCloud can all give you one. It must start with `https://`, and Kaito reads it again every 15 minutes. Direct sign-in to Microsoft 365 and Google is not ready yet.
+
+> Anyone who has a private ICS address can read that calendar, so do not share it.
+
+**Your tasks.** They are on a small board under **Tasks → Mine**. Drag a card to the next column, or press its arrow. Tasks due today also show on the notch.
+
+## AI agents
+
+The agents are off by default. While they are off, Kaito starts no AI process and calls no model.
+
+### Start your first chat
+
+1. Turn on **AI agents** at the bottom of the menu.
+2. Press Ctrl+Alt+K, type what you want, and press Enter.
+3. Read the answer in the notch, or press **Full chat** to see it in the window with every step.
+
+Your first message makes a project called *General*, which asks you before the agents change anything.
+
+![The notch asking to allow or deny a command](docs/img/notch-top-approval.png)
+
+### Projects
+
+A project is a folder, plus what the agents may do in it. To add one, open **Team**, press **Add one** or **Manage** beside Projects, then **+ Project**. Kaito can make the folder, or you can pick one you have.
+
+| Permission | What the agents may do |
+|---|---|
+| Look only | Read and answer. They change nothing in the project |
+| Ask me first | Work, but ask you before the kinds of action you tick: editing files, commands, installs, git, leaving the folder, network |
+| Go ahead | Edit, run commands and install without asking |
+
+> **Go ahead** is not confined to the project folder. Use it only where you can afford to lose files, ideally with git.
+
+### The team
+
+**Simple** suggests a team that matches the tools you are signed in to. If one is missing, another model steps in.
+
+| Agent | What it does | Model | If that is missing |
 |---|---|---|---|
-| Main | leads and builds | Claude Opus 5.6 | GPT-6.3 Astra |
-| Planner | splits big jobs into steps (look only) | GPT-6.3 Astra | Claude Fable 5.2 |
-| Researcher | searches the web and long documents (look only) | Gemini Neon | Main's model |
-| Quick helper | small, simple questions (look only) | Gemini Hydrogen | Main's model |
+| Main | Leads and builds | Claude Opus 5.6 | GPT-6.3 Astra |
+| Planner | Splits big jobs into steps | GPT-6.3 Astra | Claude Fable 5.2 |
+| Researcher | Searches the web and long documents | Gemini Neon | Main's model |
+| Quick helper | Answers small questions | Gemini Hydrogen | Main's model |
 
-*Advanced* lets you change the agents, their models and instructions, or add more. Every agent follows the same short
-shared rules (`rules.md` in the brain folder), and the **Skills** page switches starter skills on or off: plan first, find the cause, check
-before saying done, keep it simple, short answers. They are short versions of open-source skills; sources and licenses
-are in `agents/skills/LICENSES.md`.
+Only Main can change files; the others look only. **Advanced** lets you change the agents, their models and instructions, or add your own. To ask for one by name, type `@` and pick it, for example `@planner`.
 
-**The board.** *Tasks → Agents* shows every hand-off as To do, Working, Needs you, Says done or Checked. "Says done" is
-the agent's word; beside it Kaito shows what it saw: files changed, whether tests ran, or a tool that has been quiet for
-long. Only you can mark a job as checked. Claude Code and Codex sessions running in your terminals are listed too: Kaito
-reads their logs on this PC and does not control them. Two soft notes tell you when work ends or needs you
-(Settings → *Sounds*).
+![The Team page with the suggested team](docs/img/menu-team.png)
 
-**Sign-in or API key.** Claude, ChatGPT and Gemini agents use your own sign-in to Claude Code, Codex and Antigravity (`agy`) on this PC by default,
-so they count against those plans. An agent or brain can use an API key instead (OpenAI, Gemini, OpenRouter,
-Anthropic, or a local Ollama): add keys under **AI connections → API keys**. Keys are stored in Windows Credential
-Manager and handed only to the local `kaito-agents` process; Kaito never shows them again.
+### The agents' board
 
-**Your own instructions carry over.** Claude agents get the text of your global `~/.claude/CLAUDE.md`, and Codex
-agents read your `~/.codex/AGENTS.md` as Codex always does, so the rules and memory setup you use in the terminal
-apply inside Kaito too. Claude agents don't load your Claude Code settings, hooks or allow-rules: Kaito's permission
-mode decides what they may do.
+**Tasks → Agents** shows each job as *To do*, *Working*, *Needs you*, *Says done* or *Checked*. "Says done" is only the agent's word, so Kaito also shows what it saw: files changed, whether tests ran, or a tool that has gone quiet. Only you can mark a job as checked.
 
-**Permission modes** (per project, an agent can be stricter):
+Claude Code and Codex sessions in your terminal show there too. Kaito reads their logs on your computer and does not control them.
 
-- **Look only**: agents read and answer, and change nothing in the project. They can still add what they learn to
-  the brain.
-- **Ask me first**: before the kinds of action you tick (edit files, commands, installs, git, outside the folder,
-  network) the notch and the chat ask; Deny stops that action. With any box ticked, Kaito asks before every shell
-  command that can change something, because a command line can hide any of these.
-  Codex agents stay inside the project folder unless you tick *outside the folder* together with *edit files* and
-  *commands*, so that each step that could leave it asks you first.
-- **Go ahead — not confined**: agents edit, run commands and install without asking, and nothing keeps them inside
-  the project folder. Use it only on folders you can afford to lose, ideally under git.
+![The agents' board with the columns To do, Working, Needs you and Says done](docs/img/menu-board.png)
 
-**The brain.** `%APPDATA%\Kaito\brain` is a folder of Markdown notes that opens as an Obsidian vault:
-`memory.md` (about you and how you like to work), `skills\` (one how-to per file), `projects\<name>\` (each
-project's `spec.md`, `notes.md` and, for projects made in the brain, its `work\` folder) and `logs\` (a readable
-copy of every chat). Before each run the lead agent gets your memory, the project's spec and notes, the list of
-skills and the project's recent logs; it can search and read the brain, and it adds what it learns to the end of a
-note. It never rewrites or deletes your notes. Browse it on the menu's **Brain** page (a graph or a file list), or
-with **Open in Obsidian**.
+### Skills
 
-Chats, agents and projects are files in `%APPDATA%\Kaito\ai`. Nothing is sent anywhere except to the model you picked.
+Skills are short ways of working that every agent follows. Switch them on the **Skills** page: *Plan first*, *Find the real cause*, *Check before saying done*, *Keep it simple* and *Short answers*. They are short versions of open-source skills, credited in [LICENSES.md](https://github.com/Ic3krem/kaito/blob/main/agents/skills/LICENSES.md).
 
-## Use Kaito from a workflow (optional)
+### The brain
 
-A script, n8n or any small app on the same PC can ask a project's agents over HTTP and listen to the run.
+The brain is a folder of plain Markdown notes that the agents share. You can read and edit them on the **Brain** page or in Obsidian.
 
-1. Menu > AI connections > Workflow API: press **+ API key**, name it and pick the project. The key is copied once (`kaito_…`); Kaito keeps only its hash.
-2. The same section shows the address, e.g. `http://127.0.0.1:51234` (**Copy address**). It is also in `%APPDATA%\Kaito\api.json`.
-   Kaito holds no port while there is no key; with a key it takes a free port and takes the same one again when it can.
+- `memory.md`: about you and how you like to work
+- `rules.md`: the rules every agent follows
+- `skills`: how-to notes, one per file
+- `projects`: each project's spec and notes
+- `logs`: a readable copy of every chat
+
+Agents add to the end of a note. They never rewrite or delete yours.
+
+### Sign-in or API key
+
+Agents use your own sign-in to Claude Code, Codex and Antigravity by default, so they count against those plans. To use an API key instead, add it under **AI connections → API keys**, then choose it for the agent.
+
+Claude agents also follow your global `~/.claude/CLAUDE.md`, and Codex agents your `~/.codex/AGENTS.md`. Your Claude Code hooks and allow rules are not used: the project's permission decides.
+
+## Workflow API
+
+A script, n8n or another app on the same computer can ask a project's agents over HTTP.
+
+1. Open **AI connections → Workflow API** and press **+ API key**. Name it and pick a project.
+2. Paste the key into your workflow straight away. Kaito copies it once and never shows it again.
+3. Press **Copy address**. It looks like `http://127.0.0.1:51234`.
+
+Ask, and wait for the answer:
 
 ```sh
-# ask and wait for the answer
-curl -s http://127.0.0.1:51234/v1/ask -H "Authorization: Bearer kaito_..." -d '{"text":"What does this project do?"}'
-# -> {"chatId":"…","runId":"…","ok":true,"text":"…"}        add "chatId" to continue the same chat
-
-# long work: return at once, then listen (Server-Sent Events: user, step, delta, assistant, error, done)
-curl -s http://127.0.0.1:51234/v1/ask -H "Authorization: Bearer kaito_..." -d '{"text":"Add tests","wait":false}'
-curl -N http://127.0.0.1:51234/v1/chats/<chatId>/events -H "Authorization: Bearer kaito_..."
+curl -s http://127.0.0.1:51234/v1/ask \
+  -H "Authorization: Bearer kaito_..." \
+  -d '{"text":"What does this project do?"}'
 ```
 
-In n8n: an HTTP Request node, POST to `/v1/ask`, header `Authorization: Bearer kaito_…`, JSON body, and a long timeout
-(or `"wait": false` and poll the events).
+The reply holds `chatId`, `runId`, `ok` and `text`. Send the `chatId` back to go on with the same chat.
 
-- A key works for one project: it can ask and listen there, and nothing else (no settings, keys, agents or approvals).
-- **API runs do not stop to ask you.** An "Ask me first" project runs as "Go ahead" for API calls; "Look only" stays look only.
-  An agent that is itself set to "Ask me first" has its risky steps refused, since nobody is there to answer.
-  Anyone holding the key can make the agents edit files and run commands on this PC, so give keys only to your own workflows.
-- Local only (127.0.0.1), and only while AI is on. Web pages are refused. **Revoke** removes a key at once.
+For long work, return at once and listen to the events (`user`, `step`, `delta`, `assistant`, `error`, `done`):
 
-## Parts
+```sh
+curl -s http://127.0.0.1:51234/v1/ask \
+  -H "Authorization: Bearer kaito_..." \
+  -d '{"text":"Add tests","wait":false}'
+
+curl -N http://127.0.0.1:51234/v1/chats/<chatId>/events \
+  -H "Authorization: Bearer kaito_..."
+```
+
+In n8n, use an HTTP Request node: POST to `/v1/ask`, the same header, a JSON body and a long timeout.
+
+> **API runs do not stop to ask you.** An "Ask me first" project runs as "Go ahead" for API calls, and "Look only" stays look only. An agent that is itself set to ask has its risky steps refused. Give keys only to your own workflows.
+
+A key works for one project and only on this computer, while AI agents is on. **Revoke** removes it at once.
+
+## Settings
+
+| Setting | What it does |
+|---|---|
+| Look for updates once a day | Asks GitHub for a newer Kaito |
+| Start with the computer | Opens Kaito when you sign in |
+| Open the menu with a long press | 0.5 s, 0.8 s or off |
+| Sounds | Two soft notes when AI work ends or needs you. Silent in focus time and over full-screen apps |
+| Edge | Top, bottom, left or right |
+| When a full-screen app or game runs | Hide Kaito, or show CPU, GPU and memory |
+| ICS link, GitHub repository | Connect a calendar or a repository |
+| AI agents | Turns everything about AI on or off. Nothing is deleted |
+| Quit Kaito | Stops Kaito and its agents until you open it again |
+
+## Updates
+
+From 3.1.0 on, Kaito updates itself. When a newer version is out, press **Update** in the menu. Kaito downloads it, checks that the file is the one GitHub lists, closes, installs and opens again. Running AI work stops, and your data stays.
+
+To look now, press **Check** in **Settings → Updates**. Versions before 3.1.0 cannot update themselves, so install the new one by hand once.
+
+## Privacy and your data
+
+Kaito has no cloud and no account. It goes online only for these:
+
+- **Updates:** asks GitHub once a day. You can turn this off.
+- **Lyrics:** sends the song title and artist to LRCLIB, only after you say yes.
+- **ICS calendar and GitHub repository:** only the ones you add.
+- **AI agents:** your messages, and what the agents read for them, go to the AI companies whose models you use. Agents may also use the web.
+
+| What | Windows | Mac |
+|---|---|---|
+| Settings, tasks, chats and the brain | `%APPDATA%\Kaito` | `~/Library/Application Support/Kaito` |
+| Lyrics and other files Kaito can make again | `%LOCALAPPDATA%\Kaito` | `~/Library/Caches/Kaito` |
+| API keys | Windows Credential Manager | Keychain |
+
+**Uninstall.** On Windows, use **Settings → Apps**. On a Mac, quit Kaito and move it to the Bin. Your data stays; to remove it too, delete the folders above.
+
+## Mac version
+
+On a MacBook with a camera notch, Kaito lives around the notch. These parts are Windows only for now:
+
+- Quick tiles, brightness, power mode and the Bluetooth list
+- The colour picker and GPU load
+- Plan limits for Gemini
+- Playback for more than one app at a time
+
+## Fix a problem
+
+| Problem | Try this |
+|---|---|
+| The island is gone | It hides over full-screen apps. Change that in **Settings → Notch** |
+| Ctrl+Alt+K does nothing | Another app may use the same shortcut. Close it, then restart Kaito |
+| "Kaito's AI needs Node.js" | Install Node.js 20 or newer, then switch **AI agents** off and on |
+| "Sign in to this AI tool" | Open Claude Code, Codex or Antigravity, sign in there, then try again |
+| "The model is over its limit" | Wait for your plan to reset, or use another model |
+| The Chat page stays empty on Windows 10 | Install the [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) from Microsoft |
+| An update does not install | Download it from the [latest release](https://github.com/Ic3krem/kaito/releases/latest) and run it |
+
+Still stuck, or have an idea? Write on the [community page](https://kaito.jcd.quest/community) or [open an issue](https://github.com/Ic3krem/kaito/issues). Say which Kaito version and which system you use. Never post keys or private files.
+
+## For developers
+
+### Parts
 
 | Folder | What | Built with |
 |---|---|---|
 | `kaito-notch/` | The notch and its menu window (`kaito.exe`) | Rust, Skia, Slint |
-| `core/` | `Kaito.Core.exe`: tasks, calendar, settings, a local WebSocket the notch talks to | .NET 10 Native AOT |
-| `agents/` | Optional `kaito-agents`: AI limits, agents, chats, approvals | Node.js (Claude Agent SDK, Codex app-server) |
-| `chat/` | The Chat page of the menu window (shown in the system's own web view) | HTML, JavaScript |
-| `tools/` | Launcher script and the icon generator | PowerShell, Python |
+| `core/` | `Kaito.Core.exe`: tasks, calendar, settings and a local WebSocket the notch talks to | .NET 10 Native AOT |
+| `agents/` | Optional `kaito-agents`: AI limits, agents, chats, approvals, workflow API | Node.js (Claude Agent SDK, Codex app-server) |
+| `chat/` | The Chat page, shown in the system's own web view | HTML, JavaScript |
+| `docs/` | The website, [kaito.jcd.quest](https://kaito.jcd.quest) | HTML, JavaScript |
+| `tools/` | Installers, the icon and the docs page | PowerShell, shell, Python, Node.js |
 
-Data stays on your PC in `%APPDATA%\Kaito` and `%LOCALAPPDATA%\Kaito`. Lyrics come from [LRCLIB](https://lrclib.net) only after you allow it.
-If you name a GitHub repository in Settings, Kaito asks api.github.com about it every 10 minutes, without an account.
+### Build on Windows
 
-## Watch a GitHub repository (optional)
-
-Menu → Settings → *GitHub repository*: type `owner/name`. A **GitHub** tab on the notch keeps the latest release and its
-downloads on top, then open pull requests, issues and comments; click one to open it on GitHub. The pill tells you about
-new ones, merges, stars, forks and downloads. It only reads, and only public repositories.
-
-## Build
-
-Needs Rust (stable), the .NET 10 SDK and the Visual Studio C++ build tools.
+You need Rust (stable), the .NET 10 SDK, Node.js and the Visual Studio C++ build tools.
 
 ```powershell
 $env:CARGO_ENCODED_RUSTFLAGS = "--remap-path-prefix=$env:USERPROFILE=~$([char]0x1f)--remap-path-prefix=$PWD=kaito"  # keeps your folders out of the exe
@@ -152,11 +302,11 @@ dotnet publish core/src/Kaito.Core -c Release -r win-x64 -o out/core-pub
 cd agents; npm i --omit=optional
 ```
 
-Then run `kaito-notch\target\release\kaito.exe` (it starts Kaito.Core itself, hidden). `kaito.exe --dev` opens a control panel for trying states by hand.
-`tools\pack-release.ps1 -Version x.y.z` builds the installer into `out\release\` (needs Inno Setup 6:
-`winget install JRSoftware.InnoSetup`).
+Then run `kaito-notch\target\release\kaito.exe`; it starts Kaito.Core itself, hidden. `kaito.exe --dev` opens a control panel for trying states by hand.
 
-## Test
+`tools\pack-release.ps1 -Version x.y.z` builds the installer into `out\release\`. It needs Inno Setup 6: `winget install JRSoftware.InnoSetup`. For the Mac, see `tools/pack-mac.sh` and `.github/workflows/mac-app.yml`.
+
+### Test
 
 ```powershell
 dotnet test core/Kaito.sln
@@ -166,6 +316,10 @@ node --test agents/*.test.mjs agents/runtimes/*.test.mjs chat/*.test.mjs
 
 Tests marked `#[ignore]` need a desktop session or the network; run them with `-- --ignored`. Their screenshots go to `out/shots/`.
 
+### Docs
+
+The [docs page](https://kaito.jcd.quest/docs) is made from this README. After a change here, run `node tools/make-docs.mjs`.
+
 ## License
 
-[Apache License 2.0](LICENSE). Bundled fonts Inter and Space Grotesk are under the SIL Open Font License (`kaito-notch/ui/fonts/`).
+[Apache License 2.0](LICENSE). The bundled fonts Inter and Space Grotesk are under the SIL Open Font License (`kaito-notch/ui/fonts/`).

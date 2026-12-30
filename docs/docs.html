@@ -1,0 +1,123 @@
+<!doctype html>
+<!-- Made from README.md by tools/make-docs.mjs. Change it there. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kaito docs: install, shortcuts, AI agents and fixes</title>
+<meta name="description" content="How to install and use Kaito, the free notch for Windows and Mac: shortcuts, calendar, tasks, AI agents, the workflow API, updates and fixes.">
+<link rel="canonical" href="https://kaito.jcd.quest/docs">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Kaito">
+<meta property="og:url" content="https://kaito.jcd.quest/docs">
+<meta property="og:title" content="Kaito docs: install, shortcuts, AI agents and fixes">
+<meta property="og:description" content="How to install and use Kaito, the free notch for Windows and Mac: shortcuts, calendar, tasks, AI agents, the workflow API, updates and fixes.">
+<meta property="og:image" content="https://kaito.jcd.quest/img/kaito-intro.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="kaito.png">
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="docs.css">
+</head>
+<body>
+
+<div class="sky" aria-hidden="true"><i class="far"></i><i class="near"></i></div>
+
+<nav class="top" aria-label="Main">
+  <img src="kaito.png" alt="Kaito">
+  <a href="./#features">Features</a>
+  <a href="./#edges">Edges</a>
+  <a href="docs" aria-current="page">Docs</a>
+  <a href="community">Community</a>
+  <a href="./#performance">Performance</a>
+  <a href="https://github.com/Ic3krem/kaito">GitHub</a>
+  <a class="pill dl" href="https://github.com/Ic3krem/kaito/releases/latest">Download</a>
+</nav>
+
+<main class="wrap">
+  <h1>Docs</h1>
+  <p class="lead">Install Kaito, learn the shortcuts and set up your AI agents.</p>
+  <div class="guide">
+    <nav class="toc" aria-label="On this page"><a href="#install">Install</a><a href="#first-steps">First steps</a><a href="#the-notch">The notch</a><a href="#the-menu">The menu</a><a href="#calendar-and-tasks">Calendar and tasks</a><a href="#ai-agents">AI agents</a><a href="#workflow-api">Workflow API</a><a href="#settings">Settings</a><a href="#updates">Updates</a><a href="#privacy-and-your-data">Privacy and your data</a><a href="#mac-version">Mac version</a><a href="#fix-a-problem">Fix a problem</a></nav>
+    <article>
+<h2 id="install"><a href="#install">Install</a></h2>
+
+<h3 id="windows"><a href="#windows">Windows</a></h3>
+<p>You need Windows 10 (1809 or later) or Windows 11, 64-bit. You do not need admin rights.</p><ol><li>Download <code>Kaito-&lt;version&gt;-Setup.exe</code> from the <a href="https://github.com/Ic3krem/kaito/releases/latest" target="_blank" rel="noopener noreferrer">latest release</a>.</li><li>Run it. Kaito is not code-signed, so Windows may warn you: choose <strong>More info → Run anyway</strong>.</li><li>Kaito appears at the top of your screen.</li></ol>
+<h3 id="mac"><a href="#mac">Mac</a></h3>
+<p>You need macOS 14 or later, on an Apple or Intel chip.</p><ol><li>Download <code>Kaito-&lt;version&gt;.dmg</code> from the <a href="https://github.com/Ic3krem/kaito/releases/latest" target="_blank" rel="noopener noreferrer">latest release</a>, open it and drag Kaito to Applications.</li><li>Open Kaito. Apple has not checked this app, so macOS refuses the first time.</li><li>Go to <strong>System Settings → Privacy &amp; Security</strong> and press <strong>Open Anyway</strong>.</li></ol>
+<h3 id="for-the-ai-agents-optional"><a href="#for-the-ai-agents-optional">For the AI agents (optional)</a></h3>
+<p>Everything else works without this. The agents need <a href="https://nodejs.org" target="_blank" rel="noopener noreferrer">Node.js</a> 20 or newer and at least one of these:</p><ul><li><strong>Your own subscription:</strong> Claude Code, Codex or Antigravity, installed on this computer and signed in.</li><li><strong>An API key:</strong> OpenAI, Google Gemini, OpenRouter or Anthropic.</li><li><strong>A local model:</strong> Ollama.</li></ul>
+<h2 id="first-steps"><a href="#first-steps">First steps</a></h2>
+<ol><li><strong>Open it.</strong> Click the island once for the status line, and again to open it. On a side edge the first click opens it.</li><li><strong>Move it.</strong> Drag it to any edge of the screen.</li><li><strong>Open the menu.</strong> Press and hold the island, right-click it, or press the gear.</li><li><strong>Add a task.</strong> Type in the box at the bottom of the open island and press Enter.</li><li><strong>Start Kaito with your computer.</strong> Turn it on in <strong>Settings → General</strong>.</li></ol>
+<h2 id="the-notch"><a href="#the-notch">The notch</a></h2>
+<p>The status line shows the most important thing: an agent that needs you, a meeting that starts within 15 minutes, a message such as low battery, your focus timer, the song playing, or the time.</p><div class="table" tabindex="0" role="region" aria-label="Table"><table><thead><tr><th>Tab</th><th>What it shows</th></tr></thead><tbody><tr><td>Today</td><td>Next meeting, tasks and the focus timer</td></tr><tr><td>Calendar</td><td>The month and each day&#39;s events, once you add an event or a calendar</td></tr><tr><td>Chat</td><td>Your chat with the AI agents, when they are on</td></tr><tr><td>Agents</td><td>Who is working, and how much of your AI plans is left</td></tr><tr><td>GitHub</td><td>News from a repository you watch</td></tr><tr><td>Music</td><td>The song, playback, volume and synced lyrics</td></tr></tbody></table></div>
+<h3 id="shortcuts"><a href="#shortcuts">Shortcuts</a></h3>
+<div class="table" tabindex="0" role="region" aria-label="Table"><table><thead><tr><th>Do this</th><th>What happens</th></tr></thead><tbody><tr><td>Ctrl+Alt+K (Mac: Ctrl+Option+K)</td><td>Opens the box so you can type. Press again to put it away</td></tr><tr><td>Enter</td><td>Sends the message or adds the task</td></tr><tr><td>Esc</td><td>Puts the island away</td></tr><tr><td>Press and hold, right-click or Shift+F10</td><td>Opens the menu</td></tr><tr><td>Double-click an empty part of the open island</td><td>Puts it away</td></tr><tr><td>Drop files on it</td><td>Parks them on a shelf, or gives them to the agents</td></tr></tbody></table></div>
+<h3 id="lyrics"><a href="#lyrics">Lyrics</a></h3>
+<p>Kaito asks once before it looks up lyrics. If you say yes, it sends the song title and artist to <a href="https://lrclib.net" target="_blank" rel="noopener noreferrer">LRCLIB</a> and shows the lines in time with the music.</p>
+<h3 id="watch-a-github-repository"><a href="#watch-a-github-repository">Watch a GitHub repository</a></h3>
+<p>Type <code>owner/name</code> in <strong>Settings → GitHub repository</strong>. The <strong>GitHub</strong> tab then shows the latest release and its downloads, open pull requests, issues and comments. It only reads, works without an account, and only for public repositories.</p>
+<h2 id="the-menu"><a href="#the-menu">The menu</a></h2>
+<div class="table" tabindex="0" role="region" aria-label="Table"><table><thead><tr><th>Page</th><th>Use it to</th></tr></thead><tbody><tr><td>Home</td><td>See what waits for your yes, your day, and the agents at work</td></tr><tr><td>Media</td><td>Play, pause and skip, and set the volume</td></tr><tr><td>Controls</td><td>Switch Wi-Fi, Bluetooth and the microphone, keep the PC awake, set brightness and power mode, take a screenshot, pick a colour, run a timer, watch CPU and memory, lock or shut down</td></tr><tr><td>Calendar</td><td>See the week and add events</td></tr><tr><td>Tasks</td><td>Move your tasks, and follow the agents&#39; jobs</td></tr><tr><td>Chat, Team, Skills, Sessions, Brain, AI connections</td><td>Work with the AI agents. They show only while <strong>AI agents</strong> is on</td></tr><tr><td>Settings</td><td>Change how Kaito behaves</td></tr></tbody></table></div><p>The window can be as small as 600 × 400. Maximize it to use the whole screen.</p>
+<img src="img/menu-controls.png" width="880" height="560" loading="lazy" alt="Kaito&#39;s Controls page with quick tiles, sound, display, timers and system stats">
+
+<h2 id="calendar-and-tasks"><a href="#calendar-and-tasks">Calendar and tasks</a></h2>
+<p><strong>Your own events.</strong> On the <strong>Calendar</strong> page, type a title, a day, a start such as <code>9:30</code> or <code>2 pm</code>, and a length. A join link is optional. Click an event you made in Kaito to remove it.</p><p><strong>A calendar you already have.</strong> Paste its ICS address in <strong>Settings → ICS link</strong>. Google Calendar, Outlook and Apple&#39;s iCloud can all give you one. It must start with <code>https://</code>, and Kaito reads it again every 15 minutes. Direct sign-in to Microsoft 365 and Google is not ready yet.</p><blockquote><p>Anyone who has a private ICS address can read that calendar, so do not share it.</p></blockquote><p><strong>Your tasks.</strong> They are on a small board under <strong>Tasks → Mine</strong>. Drag a card to the next column, or press its arrow. Tasks due today also show on the notch.</p>
+<h2 id="ai-agents"><a href="#ai-agents">AI agents</a></h2>
+<p>The agents are off by default. While they are off, Kaito starts no AI process and calls no model.</p>
+<h3 id="start-your-first-chat"><a href="#start-your-first-chat">Start your first chat</a></h3>
+<ol><li>Turn on <strong>AI agents</strong> at the bottom of the menu.</li><li>Press Ctrl+Alt+K, type what you want, and press Enter.</li><li>Read the answer in the notch, or press <strong>Full chat</strong> to see it in the window with every step.</li></ol><p>Your first message makes a project called <em>General</em>, which asks you before the agents change anything.</p>
+<img src="img/notch-top-approval.png" width="582" height="308" loading="lazy" alt="The notch asking to allow or deny a command">
+
+<h3 id="projects"><a href="#projects">Projects</a></h3>
+<p>A project is a folder, plus what the agents may do in it. To add one, open <strong>Team</strong>, press <strong>Add one</strong> or <strong>Manage</strong> beside Projects, then <strong>+ Project</strong>. Kaito can make the folder, or you can pick one you have.</p><div class="table" tabindex="0" role="region" aria-label="Table"><table><thead><tr><th>Permission</th><th>What the agents may do</th></tr></thead><tbody><tr><td>Look only</td><td>Read and answer. They change nothing in the project</td></tr><tr><td>Ask me first</td><td>Work, but ask you before the kinds of action you tick: editing files, commands, installs, git, leaving the folder, network</td></tr><tr><td>Go ahead</td><td>Edit, run commands and install without asking</td></tr></tbody></table></div><blockquote><p><strong>Go ahead</strong> is not confined to the project folder. Use it only where you can afford to lose files, ideally with git.</p></blockquote>
+<h3 id="the-team"><a href="#the-team">The team</a></h3>
+<p><strong>Simple</strong> suggests a team that matches the tools you are signed in to. If one is missing, another model steps in.</p><div class="table" tabindex="0" role="region" aria-label="Table"><table><thead><tr><th>Agent</th><th>What it does</th><th>Model</th><th>If that is missing</th></tr></thead><tbody><tr><td>Main</td><td>Leads and builds</td><td>Claude Opus 5.6</td><td>GPT-6.3 Astra</td></tr><tr><td>Planner</td><td>Splits big jobs into steps</td><td>GPT-6.3 Astra</td><td>Claude Fable 5.2</td></tr><tr><td>Researcher</td><td>Searches the web and long documents</td><td>Gemini Neon</td><td>Main&#39;s model</td></tr><tr><td>Quick helper</td><td>Answers small questions</td><td>Gemini Hydrogen</td><td>Main&#39;s model</td></tr></tbody></table></div><p>Only Main can change files; the others look only. <strong>Advanced</strong> lets you change the agents, their models and instructions, or add your own. To ask for one by name, type <code>@</code> and pick it, for example <code>@planner</code>.</p>
+<img src="img/menu-team.png" width="880" height="560" loading="lazy" alt="The Team page with the suggested team">
+
+<h3 id="the-agents-board"><a href="#the-agents-board">The agents&#39; board</a></h3>
+<p><strong>Tasks → Agents</strong> shows each job as <em>To do</em>, <em>Working</em>, <em>Needs you</em>, <em>Says done</em> or <em>Checked</em>. &quot;Says done&quot; is only the agent&#39;s word, so Kaito also shows what it saw: files changed, whether tests ran, or a tool that has gone quiet. Only you can mark a job as checked.</p><p>Claude Code and Codex sessions in your terminal show there too. Kaito reads their logs on your computer and does not control them.</p>
+<img src="img/menu-board.png" width="880" height="560" loading="lazy" alt="The agents&#39; board with the columns To do, Working, Needs you and Says done">
+
+<h3 id="skills"><a href="#skills">Skills</a></h3>
+<p>Skills are short ways of working that every agent follows. Switch them on the <strong>Skills</strong> page: <em>Plan first</em>, <em>Find the real cause</em>, <em>Check before saying done</em>, <em>Keep it simple</em> and <em>Short answers</em>. They are short versions of open-source skills, credited in <a href="https://github.com/Ic3krem/kaito/blob/main/agents/skills/LICENSES.md" target="_blank" rel="noopener noreferrer">LICENSES.md</a>.</p>
+<h3 id="the-brain"><a href="#the-brain">The brain</a></h3>
+<p>The brain is a folder of plain Markdown notes that the agents share. You can read and edit them on the <strong>Brain</strong> page or in Obsidian.</p><ul><li><code>memory.md</code>: about you and how you like to work</li><li><code>rules.md</code>: the rules every agent follows</li><li><code>skills</code>: how-to notes, one per file</li><li><code>projects</code>: each project&#39;s spec and notes</li><li><code>logs</code>: a readable copy of every chat</li></ul><p>Agents add to the end of a note. They never rewrite or delete yours.</p>
+<h3 id="sign-in-or-api-key"><a href="#sign-in-or-api-key">Sign-in or API key</a></h3>
+<p>Agents use your own sign-in to Claude Code, Codex and Antigravity by default, so they count against those plans. To use an API key instead, add it under <strong>AI connections → API keys</strong>, then choose it for the agent.</p><p>Claude agents also follow your global <code>~/.claude/CLAUDE.md</code>, and Codex agents your <code>~/.codex/AGENTS.md</code>. Your Claude Code hooks and allow rules are not used: the project&#39;s permission decides.</p>
+<h2 id="workflow-api"><a href="#workflow-api">Workflow API</a></h2>
+<p>A script, n8n or another app on the same computer can ask a project&#39;s agents over HTTP.</p><ol><li>Open <strong>AI connections → Workflow API</strong> and press <strong>+ API key</strong>. Name it and pick a project.</li><li>Paste the key into your workflow straight away. Kaito copies it once and never shows it again.</li><li>Press <strong>Copy address</strong>. It looks like <code>http://127.0.0.1:51234</code>.</li></ol><p>Ask, and wait for the answer:</p><pre tabindex="0"><code class="lang-sh">curl -s http://127.0.0.1:51234/v1/ask \
+  -H &quot;Authorization: Bearer kaito_...&quot; \
+  -d &#39;{&quot;text&quot;:&quot;What does this project do?&quot;}&#39;</code></pre><p>The reply holds <code>chatId</code>, <code>runId</code>, <code>ok</code> and <code>text</code>. Send the <code>chatId</code> back to go on with the same chat.</p><p>For long work, return at once and listen to the events (<code>user</code>, <code>step</code>, <code>delta</code>, <code>assistant</code>, <code>error</code>, <code>done</code>):</p><pre tabindex="0"><code class="lang-sh">curl -s http://127.0.0.1:51234/v1/ask \
+  -H &quot;Authorization: Bearer kaito_...&quot; \
+  -d &#39;{&quot;text&quot;:&quot;Add tests&quot;,&quot;wait&quot;:false}&#39;
+
+curl -N http://127.0.0.1:51234/v1/chats/&lt;chatId&gt;/events \
+  -H &quot;Authorization: Bearer kaito_...&quot;</code></pre><p>In n8n, use an HTTP Request node: POST to <code>/v1/ask</code>, the same header, a JSON body and a long timeout.</p><blockquote><p><strong>API runs do not stop to ask you.</strong> An &quot;Ask me first&quot; project runs as &quot;Go ahead&quot; for API calls, and &quot;Look only&quot; stays look only. An agent that is itself set to ask has its risky steps refused. Give keys only to your own workflows.</p></blockquote><p>A key works for one project and only on this computer, while AI agents is on. <strong>Revoke</strong> removes it at once.</p>
+<h2 id="settings"><a href="#settings">Settings</a></h2>
+<div class="table" tabindex="0" role="region" aria-label="Table"><table><thead><tr><th>Setting</th><th>What it does</th></tr></thead><tbody><tr><td>Look for updates once a day</td><td>Asks GitHub for a newer Kaito</td></tr><tr><td>Start with the computer</td><td>Opens Kaito when you sign in</td></tr><tr><td>Open the menu with a long press</td><td>0.5 s, 0.8 s or off</td></tr><tr><td>Sounds</td><td>Two soft notes when AI work ends or needs you. Silent in focus time and over full-screen apps</td></tr><tr><td>Edge</td><td>Top, bottom, left or right</td></tr><tr><td>When a full-screen app or game runs</td><td>Hide Kaito, or show CPU, GPU and memory</td></tr><tr><td>ICS link, GitHub repository</td><td>Connect a calendar or a repository</td></tr><tr><td>AI agents</td><td>Turns everything about AI on or off. Nothing is deleted</td></tr><tr><td>Quit Kaito</td><td>Stops Kaito and its agents until you open it again</td></tr></tbody></table></div>
+<h2 id="updates"><a href="#updates">Updates</a></h2>
+<p>From 3.1.0 on, Kaito updates itself. When a newer version is out, press <strong>Update</strong> in the menu. Kaito downloads it, checks that the file is the one GitHub lists, closes, installs and opens again. Running AI work stops, and your data stays.</p><p>To look now, press <strong>Check</strong> in <strong>Settings → Updates</strong>. Versions before 3.1.0 cannot update themselves, so install the new one by hand once.</p>
+<h2 id="privacy-and-your-data"><a href="#privacy-and-your-data">Privacy and your data</a></h2>
+<p>Kaito has no cloud and no account. It goes online only for these:</p><ul><li><strong>Updates:</strong> asks GitHub once a day. You can turn this off.</li><li><strong>Lyrics:</strong> sends the song title and artist to LRCLIB, only after you say yes.</li><li><strong>ICS calendar and GitHub repository:</strong> only the ones you add.</li><li><strong>AI agents:</strong> your messages, and what the agents read for them, go to the AI companies whose models you use. Agents may also use the web.</li></ul><div class="table" tabindex="0" role="region" aria-label="Table"><table><thead><tr><th>What</th><th>Windows</th><th>Mac</th></tr></thead><tbody><tr><td>Settings, tasks, chats and the brain</td><td><code>%APPDATA%\Kaito</code></td><td><code>~/Library/Application Support/Kaito</code></td></tr><tr><td>Lyrics and other files Kaito can make again</td><td><code>%LOCALAPPDATA%\Kaito</code></td><td><code>~/Library/Caches/Kaito</code></td></tr><tr><td>API keys</td><td>Windows Credential Manager</td><td>Keychain</td></tr></tbody></table></div><p><strong>Uninstall.</strong> On Windows, use <strong>Settings → Apps</strong>. On a Mac, quit Kaito and move it to the Bin. Your data stays; to remove it too, delete the folders above.</p>
+<h2 id="mac-version"><a href="#mac-version">Mac version</a></h2>
+<p>On a MacBook with a camera notch, Kaito lives around the notch. These parts are Windows only for now:</p><ul><li>Quick tiles, brightness, power mode and the Bluetooth list</li><li>The colour picker and GPU load</li><li>Plan limits for Gemini</li><li>Playback for more than one app at a time</li></ul>
+<h2 id="fix-a-problem"><a href="#fix-a-problem">Fix a problem</a></h2>
+<div class="table" tabindex="0" role="region" aria-label="Table"><table><thead><tr><th>Problem</th><th>Try this</th></tr></thead><tbody><tr><td>The island is gone</td><td>It hides over full-screen apps. Change that in <strong>Settings → Notch</strong></td></tr><tr><td>Ctrl+Alt+K does nothing</td><td>Another app may use the same shortcut. Close it, then restart Kaito</td></tr><tr><td>&quot;Kaito&#39;s AI needs Node.js&quot;</td><td>Install Node.js 20 or newer, then switch <strong>AI agents</strong> off and on</td></tr><tr><td>&quot;Sign in to this AI tool&quot;</td><td>Open Claude Code, Codex or Antigravity, sign in there, then try again</td></tr><tr><td>&quot;The model is over its limit&quot;</td><td>Wait for your plan to reset, or use another model</td></tr><tr><td>The Chat page stays empty on Windows 10</td><td>Install the <a href="https://developer.microsoft.com/microsoft-edge/webview2/" target="_blank" rel="noopener noreferrer">WebView2 Runtime</a> from Microsoft</td></tr><tr><td>An update does not install</td><td>Download it from the <a href="https://github.com/Ic3krem/kaito/releases/latest" target="_blank" rel="noopener noreferrer">latest release</a> and run it</td></tr></tbody></table></div><p>Still stuck, or have an idea? Write on the <a href="https://kaito.jcd.quest/community" target="_blank" rel="noopener noreferrer">community page</a> or <a href="https://github.com/Ic3krem/kaito/issues" target="_blank" rel="noopener noreferrer">open an issue</a>. Say which Kaito version and which system you use. Never post keys or private files.</p></article>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p class="tagline">A small notch<br>for Windows.</p>
+    <p style="margin-top:34px"><a class="pill big dl" href="https://github.com/Ic3krem/kaito/releases/latest">Download for Windows</a></p>
+    <nav class="cols" aria-label="Footer">
+      <div><b>PRODUCT</b><a href="./#features">Features</a><a href="./#edges">Edges</a><a href="community">Community</a><a href="./#performance">Performance</a></div>
+      <div><b>PROJECT</b><a href="https://github.com/Ic3krem/kaito">Source on GitHub</a><a href="https://github.com/Ic3krem/kaito/releases/latest">Latest release</a><a href="https://github.com/Ic3krem/kaito/blob/main/LICENSE">Apache-2.0 license</a></div>
+      <div><b>HELP</b><a href="docs">Docs</a><a href="https://github.com/Ic3krem/kaito/issues">Report a problem</a></div>
+    </nav>
+    <p class="fine"><span class="eyes" aria-hidden="true"><i></i><i></i></span> Kaito · free and open source</p>
+  </div>
+</footer>
+</body>
+</html>
