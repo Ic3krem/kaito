@@ -17,6 +17,8 @@ public sealed class CalendarService : IDisposable
     public const string Ok = "ok", Syncing = "syncing", SignInNeeded = "signin_needed", Failed = "error";
     static readonly TimeSpan SignInTimeout = TimeSpan.FromMinutes(5);
     static readonly TimeSpan NetworkSettle = TimeSpan.FromSeconds(5);
+    /// <summary>What the notch's month grid can page to. ponytail: later days read as free; fetch by month if anyone plans further.</summary>
+    const int DaysBack = 31, DaysAhead = 100;
     const int MaxIcsUrl = 2000, MaxTitle = 500, MaxText = 2000;
     static readonly TimeSpan MaxLocalLength = TimeSpan.FromDays(31);
 
@@ -191,7 +193,7 @@ public sealed class CalendarService : IDisposable
                 if (p is null) throw new InvalidOperationException($"no provider {provider}");
                 var now = _clock.GetLocalNow();
                 var today = new DateTimeOffset(now.Date, now.Offset);
-                events = [.. (await p.FetchAsync(today.AddDays(-1), today.AddDays(15), _stop.Token)).OrderBy(e => e.Start)];
+                events = [.. (await p.FetchAsync(today.AddDays(-DaysBack), today.AddDays(DaysAhead), _stop.Token)).OrderBy(e => e.Start)];
                 status = Ok;
             }
             catch (SignInNeededException) { status = SignInNeeded; }

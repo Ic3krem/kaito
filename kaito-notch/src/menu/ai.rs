@@ -156,7 +156,7 @@ pub fn project_note(mode: &str) -> &'static str {
 /// A request that changes something the menu shows: its refusal is said in the menu. Lists fail quietly (AI may be off).
 pub fn is_write(kind: &str, data: &Value) -> bool {
     kind.ends_with(".save") || kind.ends_with(".remove") || (kind == "agents.skills" && data["id"].is_string())
-        || matches!(kind, "keys.set" | "projects.keys.create" | "projects.keys.revoke" | "agents.setTeam" | "agents.board.check" | "agents.board.clear")
+        || matches!(kind, "calendar.add" | "tasks.add" | "keys.set" | "projects.keys.create" | "projects.keys.revoke" | "agents.setTeam" | "agents.board.check" | "agents.board.clear")
 }
 
 /// A refused save, in words.

@@ -111,21 +111,18 @@ fn fail() {
 
 /// Moves the web view with its window.
 pub fn place(a: Area) {
-    CHAT.with(|c| if let Some(c) = c.borrow_mut().as_mut() {
-        c.area = a;
-        if let Some(ctl) = &c.controller { unsafe {
-            let _ = ctl.SetBounds(RECT { left: a.x, top: a.y, right: a.x + a.w, bottom: a.y + a.h });
-            let _ = ctl.NotifyParentWindowPositionChanged();
-        } }
-    });
+    // CHAT is let go first: these calls send messages that can come back here
+    if let Some(ctl) = CHAT.with(|c| c.borrow_mut().as_mut().and_then(|c| { c.area = a; c.controller.clone() })) { unsafe {
+        let _ = ctl.SetBounds(RECT { left: a.x, top: a.y, right: a.x + a.w, bottom: a.y + a.h });
+        let _ = ctl.NotifyParentWindowPositionChanged();
+    } }
 }
 
 /// Another page is shown: the web view stays, with what was being written.
 pub fn hide() {
-    CHAT.with(|c| if let Some(Chat { hwnd, controller: Some(ctl), .. }) = c.borrow().as_ref() {
-        let mut on = BOOL::default();
-        unsafe { if ctl.IsVisible(&mut on).is_ok() && on.as_bool() { let _ = ctl.SetIsVisible(false); let _ = SetFocus(Some(*hwnd)); } }
-    });
+    let Some((hwnd, ctl)) = CHAT.with(|c| c.borrow().as_ref().and_then(|c| Some((c.hwnd, c.controller.clone()?)))) else { return };
+    let mut on = BOOL::default();
+    unsafe { if ctl.IsVisible(&mut on).is_ok() && on.as_bool() { let _ = ctl.SetIsVisible(false); let _ = SetFocus(Some(hwnd)); } }
 }
 
 /// Ends the web view. Runs that are going on in kaito-agents keep going (the notch shows them).

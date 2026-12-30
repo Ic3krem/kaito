@@ -386,6 +386,7 @@ fn calendar_wake_and_requests() {
     assert_eq!(i.next_meeting_in(start), None, "sample mode: no calendar timer");
     i.set_events(&standup(None), start - 20 * 60_000);
     assert_eq!(i.next_meeting_in(start - 20 * 60_000), Some(5 * 60_000));
+    i.click(Hit::CalDay(start.div_euclid(86_400_000)), 0.0, 0); // that December, whatever today is
     i.live = Some(true);
     i.request_calendar(start);
     let kinds: Vec<_> = i.core_out.iter().map(|(k, d)| (k.as_str(), d.clone())).collect();

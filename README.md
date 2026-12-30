@@ -75,7 +75,7 @@ The status line shows the most important thing: an agent that needs you, a meeti
 | Esc | Puts the island away |
 | Press and hold, right-click or Shift+F10 | Opens the menu |
 | Double-click an empty part of the open island | Puts it away |
-| Drop files on it | Parks them on a shelf, or gives them to the agents |
+| Drop files on it | Parks them on a shelf, or puts them in the chat box for the agents |
 
 ### Lyrics
 
@@ -103,9 +103,9 @@ The window can be as small as 600 × 400. Maximize it to use the whole screen.
 
 ## Calendar and tasks
 
-**Your own events.** On the **Calendar** page, type a title, a day, a start such as `9:30` or `2 pm`, and a length. A join link is optional. Click an event you made in Kaito to remove it.
+**Your own events.** On the **Calendar** page, type a title, a day, a start such as `9:30` or `2 pm`, and a length. A join link is optional. The **‹ ›** arrows go to other weeks; **+ Event** on the notch opens the week of the day you picked. Click an event you made in Kaito to remove it.
 
-**A calendar you already have.** Paste its ICS address in **Settings → ICS link**. Google Calendar, Outlook and Apple's iCloud can all give you one. It must start with `https://`, and Kaito reads it again every 15 minutes. Direct sign-in to Microsoft 365 and Google is not ready yet.
+**A calendar you already have.** Paste its ICS address in **Settings → ICS link**. Google Calendar, Outlook and Apple's iCloud can all give you one. It must start with `https://`, and Kaito reads it again every 15 minutes, up to 100 days ahead. Direct sign-in to Microsoft 365 and Google is not ready yet.
 
 > Anyone who has a private ICS address can read that calendar, so do not share it.
 
@@ -224,7 +224,7 @@ A key works for one project and only on this computer, while AI agents is on. **
 | Look for updates once a day | Asks GitHub for a newer Kaito |
 | Start with the computer | Opens Kaito when you sign in |
 | Open the menu with a long press | 0.5 s, 0.8 s or off |
-| Sounds | Two soft notes when AI work ends or needs you. Silent in focus time and over full-screen apps |
+| Sounds | Two soft notes when AI work or focus time ends, or an agent needs you. Silent in focus time and over full-screen apps |
 | Edge | Top, bottom, left or right |
 | When a full-screen app or game runs | Hide Kaito, or show CPU, GPU and memory |
 | ICS link, GitHub repository | Connect a calendar or a repository |

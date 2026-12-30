@@ -1,11 +1,13 @@
-// Calendar page (.cal): this week, Monday to Sunday, with Kaito's own events you add here and can remove.
+// Calendar page (.cal): the picked week, Monday to Sunday, with Kaito's own events you add here and can remove.
 import { T, Heading, Sub, Btn, Field, Pick } from "theme.slint";
 
 export struct WeekEvent { id: string, day: int, top: float, len: float, col: int, cols: int, title: string, time: string, kind: string, local: bool }
 
 export component CalendarPage inherits Rectangle {
     in property <[string]> days;
-    in property <int> today;
+    in property <int> today; // -1: another week is shown
+    in property <int> sel; // the picked day, where a new event starts
+    changed sel => { day.current-index = root.sel; }
     in property <int> first-hour;
     in property <int> hours;
     in property <[WeekEvent]> events;
@@ -18,6 +20,7 @@ export component CalendarPage inherits Rectangle {
     in-out property <string> selected-title;
     callback add(string, int, string, int, string) -> bool;
     callback remove(string);
+    callback move-week(int); // 0 = back to today
 
     in property <length> room; // the height to fill
     // 36 px an hour, more when the window has the room: 32 form, 10 + 10 gaps, 18 legend, 26 day names, 24 all-day row
@@ -36,7 +39,7 @@ export component CalendarPage inherits Rectangle {
         HorizontalLayout {
             spacing: 6px;
             title := Field { placeholder: "New event"; horizontal-stretch: 3; }
-            day := Pick { label: "Day"; model: root.days; current-index: root.today; width: 92px; }
+            day := Pick { label: "Day"; model: root.days; current-index: root.sel; width: 92px; }
             start-at := Field { placeholder: "9:30"; width: 70px; }
             length := Pick { label: "Length"; model: root.lengths; current-index: 3; width: 96px; }
             link := Field { placeholder: root.page-w < 600px ? "Link" : "Join link (optional)"; horizontal-stretch: 2; }
@@ -70,11 +73,25 @@ export component CalendarPage inherits Rectangle {
         }
         // grid
         grid := Rectangle {
-            // today gets two shares of the width, the other days one
+            // today (or the picked day of another week) gets two shares of the width, the other days one
+            property <int> wide: root.today >= 0 ? root.today : root.sel;
             property <length> share: (self.width - root.gutter) / 8;
-            pure function day-x(d: int) -> length { return root.gutter + (d + (d > root.today ? 1 : 0)) * self.share; }
-            pure function day-w(d: int) -> length { return self.share * (d == root.today ? 2 : 1); }
+            pure function day-x(d: int) -> length { return root.gutter + (d + (d > self.wide ? 1 : 0)) * self.share; }
+            pure function day-w(d: int) -> length { return self.share * (d == self.wide ? 2 : 1); }
             height: 26px + (root.all-day.length > 0 ? 24px : 0px) + root.hours * root.hour-h;
+            for by[i] in [-1, 1]: Rectangle {
+                x: i * 21px;
+                y: 0px;
+                width: 20px;
+                height: 24px;
+                border-radius: 6px;
+                background: go.has-hover ? #2c2e33 : transparent;
+                accessible-role: button;
+                accessible-label: by < 0 ? "Week before" : "Week after";
+                accessible-action-default => { root.selected-id = ""; root.move-week(by); }
+                Text { text: by < 0 ? "‹" : "›"; color: T.ink; font-size: 17px; horizontal-alignment: center; vertical-alignment: center; }
+                go := TouchArea { mouse-cursor: pointer; clicked => { root.selected-id = ""; root.move-week(by); } }
+            }
             for d[i] in root.days: Text {
                 x: grid.day-x(i) + 6px;
                 y: 4px;
@@ -101,7 +118,7 @@ export component CalendarPage inherits Rectangle {
             body := Rectangle {
                 y: 26px + (root.all-day.length > 0 ? 24px : 0px);
                 height: root.hours * root.hour-h;
-                Rectangle { x: grid.day-x(root.today); width: grid.day-w(root.today); background: #17181b; }
+                if root.today >= 0: Rectangle { x: grid.day-x(root.today); width: grid.day-w(root.today); background: #17181b; }
                 for h[i] in root.hours: Rectangle {
                     y: i * root.hour-h;
                     height: root.hour-h;
@@ -151,6 +168,15 @@ export component CalendarPage inherits Rectangle {
                 spacing: 6px;
                 Rectangle { width: 10px; height: 10px; y: 4px; border-radius: 3px; background: k.c; }
                 Sub { text: k.n; font-size: 12px; }
+            }
+            if root.today < 0: back := Text {
+                text: "Back to this week";
+                color: T.ink;
+                font-size: 12px;
+                accessible-role: button;
+                accessible-label: self.text;
+                accessible-action-default => { root.move-week(0); }
+                TouchArea { mouse-cursor: pointer; clicked => { root.move-week(0); } }
             }
         }
     }
