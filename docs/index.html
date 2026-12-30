@@ -208,7 +208,7 @@
     <p class="sub">Music, meetings, tasks and your AI agents, one glance away.</p>
     <div class="cta">
       <a class="pill big dl" href="https://github.com/Ic3krem/kaito/releases/latest">Download for Windows</a>
-      <small>Free and open source · Windows 10 and 11 (x64)</small>
+      <small>Free and open source · Windows 10 and 11 (x64)<span id="mac" hidden> · <a href="https://github.com/Ic3krem/kaito/releases/latest">Mac (macOS 14 or later)</a></span></small>
     </div>
   </div>
   <video class="film" id="film" src="img/kaito-intro.mp4" poster="img/kaito-intro.jpg" autoplay muted loop playsinline controls aria-label="Kaito intro video, 41 seconds: music with lyrics, calendar, tasks, chat and moving the notch to any edge"></video>
@@ -236,11 +236,19 @@
       <div class="stage" style="--a:#f4e6e0;--b:#ecd0cb"><img class="shot win" width="880" height="560" loading="lazy" src="img/menu-controls.png" alt="Kaito's Controls page"></div>
     </div>
     <div class="feat">
-      <div class="txt"><h3>Ask your agents</h3><p>Press Ctrl+Alt+K and type. A small team of agents works in your project folder with your own Claude or Codex sign-in, asks before it acts, and keeps what it learns as notes you can read. Optional, and off by default.</p></div>
+      <div class="txt"><h3>Ask your agents</h3><p>Press Ctrl+Alt+K and type. A small team of agents works in your project folder with your own Claude, ChatGPT or Gemini sign-in, asks before it acts, and keeps what it learns as notes you can read. Optional, and off by default.</p></div>
       <div class="stage" style="--a:#e2ecf5;--b:#c6d8ec"><img class="shot cut" width="582" height="308" loading="lazy" src="img/notch-top-approval.png" alt="The Kaito notch on its Chat tab, asking to allow or deny a command"></div>
     </div>
     <div class="feat">
-      <div class="txt"><span class="tag">NEW IN 2.2</span><h3>Workflow API</h3><p>A script on your PC can ask a project's agents over HTTP with a key, and listen to the answer. It answers on this PC only.</p></div>
+      <div class="txt"><span class="tag">NEW IN 3</span><h3>A team, ready to go</h3><p>New to AI agents? Kaito suggests a team from what you are signed in to: one leads and builds, one plans, one researches, one takes the small jobs. They come with shared rules and starter skills. Change any of it when you want to.</p></div>
+      <div class="stage" style="--a:#e6e3f7;--b:#c9cdf0"><img class="shot win" width="1284" height="761" loading="lazy" src="img/menu-team.png" alt="Kaito's Agents page with the suggested team: Main, Planner, Researcher and Quick helper"></div>
+    </div>
+    <div class="feat">
+      <div class="txt"><span class="tag">NEW IN 3</span><h3>"Done" is only a claim</h3><p>So Kaito shows what it saw: files changed, tests run, or a tool that has gone quiet. Claude Code and Codex sessions in your terminal are on the board too. A job counts as checked only when you say so.</p></div>
+      <div class="stage" style="--a:#f3efdf;--b:#e6dcc0"><img class="shot win" width="880" height="560" loading="lazy" src="img/menu-board.png" alt="Kaito's agent board with the columns To do, Working, Needs you, Says done and Checked"></div>
+    </div>
+    <div class="feat">
+      <div class="txt"><h3>Workflow API</h3><p>A script on your PC can ask a project's agents over HTTP with a key, and listen to the answer. It answers on this PC only.</p></div>
       <div class="stage" style="--a:#e1f3ea;--b:#bfe6d2"><img class="shot win" width="880" height="560" loading="lazy" src="img/menu-api.png" alt="Kaito's Agents page on the API tab, with the address and two keys"></div>
     </div>
   </div>
@@ -754,11 +762,13 @@ fromGithub.then(({ releases, repo: g }) => {
   if (!releases) throw new Error('no releases');
   const rels = releases.filter(x => !x.draft).map(x => ({
     tag: x.tag_name, pre: x.prerelease, count: x.assets.reduce((s, a) => s + a.download_count, 0),
+    dmg: x.assets.find(a => /\.dmg$/i.test(a.name))?.browser_download_url,
     setup: (x.assets.find(a => /Setup\.exe$/i.test(a.name)) || x.assets[0] || {}).browser_download_url,
   }));
   const top = rels.find(x => !x.pre) || rels[0];
   $('total').textContent = rels.reduce((s, x) => s + x.count, 0).toLocaleString('en-US');
   if (top) {
+    if (top.dmg) { $('mac').hidden = false; $('mac').querySelector('a').href = top.dmg; }
     demoData.repo = { tag: top.tag, count: top.count }; if (cur.show === 'github') draw();
     if (top.setup) document.querySelectorAll('a.dl').forEach(a => { a.href = top.setup; if (a.classList.contains('big')) a.textContent = 'Download Kaito ' + top.tag.replace(/^v/, ''); });
   }
@@ -767,7 +777,7 @@ fromGithub.then(({ releases, repo: g }) => {
 
 // --- visits and download clicks, counted by Vercel without cookies. A click shows up as the page "/download".
 window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
-document.querySelectorAll('a.dl').forEach(a => a.addEventListener('click', () => va('pageview', { route: '/download', path: '/download' })));
+document.querySelectorAll('a.dl, #mac a').forEach(a => a.addEventListener('click', () => va('pageview', { route: '/download', path: '/download' })));
 </script>
 <script defer src="/_vercel/insights/script.js"></script>
 <script defer src="/_vercel/speed-insights/script.js"></script>
