@@ -271,10 +271,10 @@
     <ul class="stats">
       <li class="stat"><b>&lt; 0.3%</b><span>of the memory in an 8 GB PC, under 20 MB</span><i class="meter" style="--v:.3%" aria-hidden="true"></i></li>
       <li class="stat"><b>&lt; 1%</b><span>of the processor while it waits</span><i class="meter" style="--v:1%" aria-hidden="true"></i></li>
-      <li class="stat"><b>&lt; 0.1 s</b><span>to open the menu</span></li>
+      <li class="stat"><b id="total">–</b><span>downloads so far</span></li>
       <li class="stat"><b>67 MB</b><span>on your disk</span></li>
     </ul>
-    <p class="mute" style="margin-top:14px;font-size:14px">Measured on Kaito 2.2 with AI off, on a Windows 11 laptop with a Ryzen 7 4800H. Your PC may differ, and AI agents use more while they are on.</p>
+    <p class="mute" style="margin-top:14px;font-size:14px">Downloads are counted by GitHub. The rest was measured on Kaito 2.2 with AI off, on a Windows 11 laptop with a Ryzen 7 4800H. Your PC may differ, and AI agents use more while they are on.</p>
   </div>
 </section>
 </main>
@@ -742,7 +742,7 @@ const frame0 = frame;
 frame = function () { frame0(); flip(); demoStep(); rise(); };
 frame();
 
-// --- the newest release: the direct download link, and the numbers in the demo's GitHub tab.
+// --- the newest release: the direct download link, the download count, and the numbers in the demo's GitHub tab.
 const api = 'https://api.github.com/repos/Ic3krem/kaito';
 const gh = path => fetch(api + path).then(r => r.ok ? r.json() : null);
 // the site's own cached copy first; straight from GitHub where there is none
@@ -757,6 +757,7 @@ fromGithub.then(({ releases, repo: g }) => {
     setup: (x.assets.find(a => /Setup\.exe$/i.test(a.name)) || x.assets[0] || {}).browser_download_url,
   }));
   const top = rels.find(x => !x.pre) || rels[0];
+  $('total').textContent = rels.reduce((s, x) => s + x.count, 0).toLocaleString('en-US');
   if (top) {
     demoData.repo = { tag: top.tag, count: top.count }; if (cur.show === 'github') draw();
     if (top.setup) document.querySelectorAll('a.dl').forEach(a => { a.href = top.setup; if (a.classList.contains('big')) a.textContent = 'Download Kaito ' + top.tag.replace(/^v/, ''); });
