@@ -1,12 +1,11 @@
 //! Paired Bluetooth devices from their device nodes (one PnP query, ~50 ms; the association-endpoint query takes ~30 s):
 //! BTHENUM\DEV_* / BTHLE\DEV_* are the devices, DEVPKEY_Device_IsConnected says connected, and DEVPKEY_Bluetooth_Battery
 //! sits on a child node of the same container when the device reports it. Blocking: call off the UI thread.
+use super::BtDevice;
 use windows::core::{Interface, GUID, HSTRING};
 use windows::Devices::Enumeration::{DeviceInformation, DeviceInformationKind};
 use windows::Foundation::IReference;
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct BtDevice { pub name: String, pub connected: bool, pub battery: Option<u8> }
 
 const BATTERY: &str = "{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2";
 const CONNECTED: &str = "{83DA6326-97A6-4088-9453-A1923F573B29} 15";

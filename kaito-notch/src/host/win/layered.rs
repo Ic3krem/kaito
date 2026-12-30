@@ -1,6 +1,6 @@
 //! One layered window: Skia draws in stage DIP, UpdateLayeredWindow shows it with per-pixel alpha
 //! (fully transparent pixels let clicks through to the windows below).
-use super::screen::Display;
+use crate::host::Display;
 use crate::notch::RectF;
 use skia_safe::{surfaces, AlphaType, Canvas, Color, ColorType, ImageInfo};
 use windows::Win32::{

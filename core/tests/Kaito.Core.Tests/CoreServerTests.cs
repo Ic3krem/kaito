@@ -118,6 +118,20 @@ public sealed class CoreServerTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Quit_IsAskedByTheNotch_NotByAgents()
+    {
+        var asked = 0;
+        _server.QuitAsked = () => asked++;
+        await using var agents = await TestClient.Connect(_server);
+        await agents.Ask("hello", """{"role":"agents"}""");
+        Assert.Equal("bad_request", (await agents.Ask("core.quit")).GetProperty("error").GetString());
+        Assert.Equal(0, asked);
+        await using var ui = await TestClient.Connect(_server);
+        Assert.True((await ui.Ask("core.quit")).GetProperty("ok").GetBoolean());
+        Assert.Equal(1, asked);
+    }
+
+    [Fact]
     public async Task SetAi_PushesSettingsChangedToAllClients()
     {
         await using var a = await TestClient.Connect(_server);
@@ -220,6 +234,14 @@ public sealed class CoreServerTests : IAsyncLifetime
         await using var ui = await TestClient.Connect(_server);
         foreach (var t in new[] { "chat.send", "agents.list", "projects.list", "approval.answer" })
             Assert.Equal("ai_off", (await ui.Ask(t)).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task Relay_says_when_node_is_missing()
+    {
+        _server.NodeMissing = () => true;
+        await using var ui = await TestClient.Connect(_server);
+        Assert.Equal("node_missing", (await ui.Ask("chat.send")).GetProperty("error").GetString());
     }
 
     [Fact]
@@ -353,7 +375,7 @@ public sealed class CoreServerTests : IAsyncLifetime
     {
         var reply = await RawHandshake(
             "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
-            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nOrigin: https://kaito-chat.example\r\n\r\n");
+            "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n" + $"Origin: {CoreServer.ChatOrigin}\r\n\r\n");
         Assert.StartsWith("HTTP/1.1 101", reply);
     }
 

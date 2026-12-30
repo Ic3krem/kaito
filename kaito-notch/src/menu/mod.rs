@@ -1,9 +1,14 @@
 //! The full menu window (Slint): which pages show, where it opens, when it closes. The window itself is in `ui`.
 pub mod ai;
+pub mod board;
 pub mod brain;
+#[cfg(target_os = "macos")]
+mod mac;
 pub mod ui;
+#[cfg(windows)]
+mod win;
 
-pub use ai::{agent_form_fields, validate_agent, AgentRow, Field, KeyRow, ProjectRow};
+pub use ai::{agent_form_fields, validate_agent, AgentRow, Field, KeyRow, ProjectRow, SkillRow};
 
 use crate::calendar::{iso_ms, local_ms, ms_iso, next_card, wall_ms, CalEvent, NextCard};
 use crate::signals::MediaSession;
@@ -16,20 +21,19 @@ pub const H: f32 = 560.0;
 /// Gap between the island and the menu, and the menu and the work-area border.
 const GAP: f32 = 12.0;
 const MARGIN: f32 = 8.0;
-/// No input for this long closes the menu.
-pub const IDLE_MS: u64 = 60_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Page { Home, Media, Controls, Calendar, Tasks, Connections, Brain, Agents, Automations, Scheduler, Settings }
+pub enum Page { Home, Chat, Media, Controls, Calendar, Tasks, Team, Skills, Sessions, Brain, Connections, Automations, Scheduler, Settings }
 
 impl Page {
-    pub const ALL: [Page; 11] = [Page::Home, Page::Media, Page::Controls, Page::Calendar, Page::Tasks,
-        Page::Connections, Page::Brain, Page::Agents, Page::Automations, Page::Scheduler, Page::Settings];
+    pub const ALL: [Page; 14] = [Page::Home, Page::Media, Page::Controls, Page::Calendar, Page::Tasks, Page::Chat,
+        Page::Team, Page::Skills, Page::Sessions, Page::Brain, Page::Connections, Page::Automations, Page::Scheduler, Page::Settings];
 
     pub fn id(self) -> &'static str {
         match self {
-            Page::Home => "home", Page::Media => "media", Page::Controls => "controls", Page::Calendar => "calendar",
-            Page::Tasks => "tasks", Page::Connections => "connections", Page::Brain => "brain", Page::Agents => "agents",
+            Page::Home => "home", Page::Chat => "chat", Page::Media => "media", Page::Controls => "controls", Page::Calendar => "calendar",
+            Page::Tasks => "tasks", Page::Connections => "connections", Page::Brain => "brain", Page::Team => "team",
+            Page::Skills => "skills", Page::Sessions => "sessions",
             Page::Automations => "automations", Page::Scheduler => "scheduler", Page::Settings => "settings",
         }
     }
@@ -37,10 +41,10 @@ impl Page {
     pub fn from_id(id: &str) -> Option<Page> { Page::ALL.into_iter().find(|p| p.id() == id) }
 
     /// Pages that only exist while the AI layer is on.
-    pub fn ai(self) -> bool { matches!(self, Page::Connections | Page::Brain | Page::Agents | Page::Automations | Page::Scheduler) }
+    pub fn ai(self) -> bool { matches!(self, Page::Chat | Page::Team | Page::Skills | Page::Sessions | Page::Brain | Page::Connections | Page::Automations | Page::Scheduler) }
 
     /// Sample-only pages, hidden until they are built.
-    pub fn preview(self) -> bool { matches!(self, Page::Automations | Page::Scheduler) || (matches!(self, Page::Agents | Page::Brain) && !crate::AGENTS_READY) }
+    pub fn preview(self) -> bool { matches!(self, Page::Automations | Page::Scheduler) || (matches!(self, Page::Team | Page::Skills | Page::Sessions | Page::Brain) && !crate::AGENTS_READY) }
 }
 
 /// Sidebar order (artifact renderNav): base pages, the AI group when on, Settings last.
@@ -71,8 +75,6 @@ pub fn menu_rect(island: RectF, work: RectF, edge: Edge) -> RectF {
     }
 }
 
-pub fn idle_expired(last_input: u64, now: u64) -> bool { now.saturating_sub(last_input) >= IDLE_MS }
-
 /// One kanban card; `idx` is its index in the island's task list.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Card { pub idx: usize, pub title: String, pub tag: String, pub due: String }
@@ -80,6 +82,8 @@ pub struct Card { pub idx: usize, pub title: String, pub tag: String, pub due: S
 /// What the menu shows, taken from the island after every change.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct View {
+    /// Kaito sits around a camera notch.
+    pub camera: bool,
     pub ai: bool,
     pub offline: bool,
     pub columns: [Vec<Card>; 3],
@@ -89,9 +93,11 @@ pub struct View {
     pub next: Option<NextCard>,
     pub week: Week,
     pub media: Media,
-    /// The island's approval queue (who, what) and agent jobs (name, status, busy).
-    pub approvals: Vec<(String, String)>,
+    /// The island's approval queue (id, who, what) and agent jobs (name, status, busy).
+    pub approvals: Vec<(String, String, String)>,
     pub jobs: Vec<(String, String, bool)>,
+    /// Claude Code and Codex sessions (name, tool, status, state).
+    pub ai_sessions: Vec<(String, String, String, String)>,
     /// AI plan limits and the wall clock (Unix ms) their ages are measured against.
     pub limits: Vec<crate::limits::AiLimit>,
     pub now_ms: i64,
@@ -105,6 +111,10 @@ pub struct View {
     pub api_keys: Vec<ai::ApiKeyRow>,
     pub api_status: String,
     pub api_address: String,
+    /// Kaito's suggested team (Simple), not the owner's own list; the starter skills; the agents' board.
+    pub team_simple: bool,
+    pub skills: Vec<SkillRow>,
+    pub board: [Vec<board::Card>; 5],
 }
 
 /// The Media page and the Sound card. `sessions` has one chip per app Windows lists.
@@ -121,6 +131,8 @@ pub struct Media {
     pub output: usize,
     pub sessions: Vec<MediaSession>,
     pub live: bool,
+    /// Kaito cannot read what plays on this system version.
+    pub off: bool,
 }
 
 /// One timed event in the week grid: hours from the grid's first hour, and its slot among overlapping events.
@@ -184,6 +196,9 @@ pub fn event_span(monday: i64, day: usize, time: &str, length: usize) -> Result<
 
 pub fn hm(local: i64) -> String { let m = local.rem_euclid(DAY) / 60_000; format!("{}:{:02}", m / 60, m % 60) }
 
+/// An event is drawn at least 20 px high (calendar.slint, 36 px an hour), so it takes up this long beside the next one.
+const MIN_SHOWN: i64 = 35 * 60_000;
+
 /// The week grid for `events` around `now_local` (local ms). `local` maps Unix ms to local ms.
 pub fn week(events: &[CalEvent], now_local: i64, local: impl Fn(i64) -> i64) -> Week {
     let today_day = now_local.div_euclid(DAY);
@@ -221,8 +236,9 @@ pub fn week(events: &[CalEvent], now_local: i64, local: impl Fn(i64) -> i64) -> 
     for (day, sm, em, e) in timed {
         if day != cluster_day || sm >= cluster_end { close(&mut out, &mut cluster, &mut ends); cluster_end = i64::MIN; cluster_day = day; }
         let col = ends.iter().position(|&x| x <= sm).unwrap_or(ends.len());
-        if col == ends.len() { ends.push(em) } else { ends[col] = em }
-        cluster_end = cluster_end.max(em);
+        let shown = em.max(sm + MIN_SHOWN);
+        if col == ends.len() { ends.push(shown) } else { ends[col] = shown }
+        cluster_end = cluster_end.max(shown);
         cluster.push(out.len());
         let h = |m: i64| m as f32 / 3_600_000.0 - first_h as f32;
         out.push(WeekEv { id: e.id.clone(), day, top: h(sm), len: (em - sm) as f32 / 3_600_000.0, col, cols: 1, title: e.title.clone(), time: hm(sm), kind: match e.provider.as_str() { "microsoft" => "m", "google" => "g", "local" => "l", _ => "i" }, local: e.provider == "local" });
@@ -253,16 +269,24 @@ pub fn conn_rows(v: &View, pending: &std::collections::HashMap<String, i64>) -> 
     }).collect()
 }
 
-/// The Home card: Claude's 5-hour use, or why it is unknown.
-pub fn claude_card(v: &View) -> (String, String) {
+/// Why the Home card has no Claude limits to show; empty when it has.
+pub fn claude_note(v: &View) -> String {
     match v.limits.iter().find(|l| l.id == "claude") {
-        Some(l) if !l.bars.is_empty() => {
-            let b = &l.bars[0];
-            (format!("{}%", b.pct), format!("{} window{}", b.label, crate::limits::resets_in(b.resets, v.now_ms).map(|r| format!(" · {r}")).unwrap_or_default()))
-        }
-        Some(l) => ("—".into(), if l.note.is_empty() { "Not available".into() } else { l.note.clone() }),
-        None => ("—".into(), "Not read yet".into()),
+        Some(l) if !l.bars.is_empty() => String::new(),
+        Some(l) if !l.note.is_empty() => l.note.clone(),
+        Some(_) => "Not available".into(),
+        None => "Not read yet".into(),
     }
+}
+
+/// Home's "Agents now" (name, status, dot): jobs and terminal sessions at work, the ones that need a look first. Three fit.
+pub fn agents_now(v: &View) -> Vec<(String, String, &'static str)> {
+    let jobs = v.jobs.iter().filter(|j| j.2 || j.1.contains("waiting")).map(|(n, t, _)| (n.clone(), t.clone(), if t.contains("waiting") { "w" } else { "ok" }));
+    let sessions = v.ai_sessions.iter().filter_map(|(n, _, line, st)| Some((n.clone(), line.clone(), match st.as_str() { "waiting" => "r", "quiet" => "w", "working" => "ok", _ => return None })));
+    let mut out: Vec<_> = jobs.chain(sessions).collect();
+    out.sort_by_key(|x| match x.2 { "r" => 0, "w" => 1, _ => 2 });
+    out.truncate(3);
+    out
 }
 
 /// The Home Focus card: the notch's running Pomodoro.
@@ -279,7 +303,7 @@ impl View {
         let (wall, now_local) = (wall_ms(), local_ms(wall_ms()));
         let events = isl.events();
         let s = &isl.s;
-        let t = s.tracks.get(s.mus.i);
+        let t = s.tracks.get(s.mus.i).filter(|_| !isl.media_live || isl.np.is_some()); // nothing plays: no sample song
         let media = Media {
             title: t.map(|t| t.t.clone()).unwrap_or_default(),
             artist: t.map(|t| t.a.clone()).unwrap_or_default(),
@@ -294,15 +318,21 @@ impl View {
                 s.tracks.iter().enumerate().map(|(i, t)| MediaSession { app: t.app.clone(), title: t.t.clone(), playing: i == s.mus.i && s.mus.play, current: i == s.mus.i }).collect()
             },
             live: isl.media_live,
+            off: isl.media_off,
         };
+        let ai_sessions: Vec<_> = isl.ai_sessions.iter().flatten().map(|s| (s.name.clone(), s.tool.clone(), s.line(wall), s.state.clone())).collect();
         View {
+            board: board::columns(&isl.board, &ai_sessions),
+            team_simple: isl.team["mode"] == "simple", skills: ai::skill_rows(&isl.skills),
+            camera: isl.camera.is_some(),
             ai: isl.ai(), offline: isl.live == Some(false), columns: task_columns(&s.tasks, &today), due_today: due_today(&s.tasks, &today),
             date: long_date(now_local),
             next: events.and_then(|e| next_card(e, wall, local_ms)),
             week: week(events.unwrap_or(&[]), now_local, local_ms),
             media,
-            approvals: s.apps.iter().map(|a| (a.who.clone(), a.what())).collect(),
+            approvals: s.apps.iter().map(|a| (a.id.clone().unwrap_or_default(), a.who.clone(), a.what())).collect(),
             jobs: s.agents.iter().map(|a| (a.n.clone(), a.t.clone(), a.busy)).collect(),
+            ai_sessions,
             limits: isl.limits.clone(),
             now_ms: wall,
             pomo: s.pomo.run.then_some((s.pomo.focus, s.pomo.left)),
@@ -310,6 +340,11 @@ impl View {
             api_keys: ai::api_key_rows(&isl.api_keys, &ai::project_rows(&isl.projects), local_ms), api_status: ai::api_status(&isl.api), api_address: ai::api_address(&isl.api),
         }
     }
+}
+
+impl View {
+    /// Shows the same: all but the clock that ages are measured against.
+    pub fn same(&self, o: &View) -> bool { *self == View { now_ms: self.now_ms, ..o.clone() } }
 }
 
 /// "Thursday, December 10"
@@ -355,18 +390,15 @@ mod tests {
     #[test]
     fn nav_ai_off_hides_ai_pages() {
         assert_eq!(visible_pages(false), [Page::Home, Page::Media, Page::Controls, Page::Calendar, Page::Tasks, Page::Settings]);
-        assert_eq!(resolve(Page::Agents, false), Page::Home);
+        assert_eq!(resolve(Page::Sessions, false), Page::Home);
     }
 
     #[test]
     fn nav_ai_on_shows_ai_pages() {
         let v = visible_pages(true);
-        assert_eq!(v.len(), 9, "automations and scheduler are not built yet");
-        assert_eq!(v[5], Page::Connections);
-        assert_eq!(v[6], Page::Brain);
-        assert_eq!(v[7], Page::Agents);
-        assert_eq!(v[8], Page::Settings);
-        assert_eq!(resolve(Page::Agents, true), Page::Agents);
+        assert_eq!(v.len(), 12, "automations and scheduler are not built yet");
+        assert_eq!(v[5..], [Page::Chat, Page::Team, Page::Skills, Page::Sessions, Page::Brain, Page::Connections, Page::Settings]);
+        assert_eq!(resolve(Page::Team, true), Page::Team);
         assert_eq!(resolve(Page::Scheduler, true), Page::Home);
         assert!(Page::ALL.iter().all(|p| Page::from_id(p.id()) == Some(*p)));
     }
@@ -448,6 +480,13 @@ mod tests {
     }
 
     #[test]
+    fn only_the_clock_moving_is_the_same_view() {
+        let a = View { now_ms: 1, ..Default::default() };
+        assert!(a.same(&View { now_ms: 66, ..Default::default() }));
+        assert!(!a.same(&View { now_ms: 1, due_today: 1, ..Default::default() }));
+    }
+
+    #[test]
     fn media_page_lists_one_chip_per_session() {
         let mut isl = Island::sample();
         let v = View::of(&isl);
@@ -460,6 +499,7 @@ mod tests {
         assert!(v.media.live);
         assert_eq!(v.media.sessions.iter().map(|s| s.app.as_str()).collect::<Vec<_>>(), ["Spotify", "Chrome"]);
         assert_eq!(v.media.vol, 40);
+        assert_eq!(v.media.title, "", "nothing plays: no sample song");
     }
 
     #[test]
@@ -475,12 +515,6 @@ mod tests {
         assert_eq!(event_span(mon, 3, "9:30", 1), Ok((mon + 3 * DAY + 570 * 60_000, mon + 3 * DAY + 600 * 60_000, false)));
         assert_eq!(event_span(mon, 6, "", 6), Ok((mon + 6 * DAY, mon + 7 * DAY, true)));
         assert!(event_span(mon, 0, "later", 0).is_err());
-    }
-
-    #[test]
-    fn idle_60s_closes() {
-        assert!(!idle_expired(1_000, 60_999));
-        assert!(idle_expired(1_000, 61_000));
     }
 
     #[test]
@@ -508,7 +542,23 @@ mod tests {
         assert_eq!(r[2].meta, "Not connected");
         pending.insert("claude".to_string(), now - 200_000);
         assert!(!conn_rows(&v, &pending)[0].busy, "a newer read arrived");
-        assert_eq!(claude_card(&v), ("21%".to_string(), "5-hour window · resets in 45 min".to_string()));
-        assert_eq!(claude_card(&View::default()).1, "Not read yet");
+        assert_eq!(claude_note(&v), "", "it has bars");
+        assert_eq!(claude_note(&View::default()), "Not read yet");
+    }
+
+    #[test]
+    fn agents_now_puts_what_needs_a_look_first() {
+        let ses = |n: &str, st: &str| (n.to_string(), "Claude".to_string(), format!("{n} line"), st.to_string());
+        let v = View { jobs: vec![("Build".into(), "Running".into(), true), ("Old".into(), "Finished".into(), false)],
+            ai_sessions: vec![ses("fix", "working"), ses("site", "done"), ses("report", "quiet"), ses("ask", "waiting")], ..Default::default() };
+        assert_eq!(agents_now(&v).iter().map(|x| (x.0.as_str(), x.2)).collect::<Vec<_>>(), [("ask", "r"), ("report", "w"), ("Build", "ok")], "finished work is left out, three at most");
+        assert!(agents_now(&View::default()).is_empty());
+    }
+
+    #[test]
+    fn short_events_do_not_cover_the_next_one() {
+        let now = iso_ms("2026-12-10T12:00:00Z").unwrap();
+        let w = week(&[ev("a", "2026-12-10T09:00:00Z", "2026-12-10T09:15:00Z", "local"), ev("b", "2026-12-10T09:15:00Z", "2026-12-10T10:00:00Z", "local"), ev("c", "2026-12-10T10:00:00Z", "2026-12-10T11:00:00Z", "local")], now, |t| t);
+        assert_eq!(w.events.iter().map(|e| (e.col, e.cols)).collect::<Vec<_>>(), [(0, 2), (1, 2), (0, 1)]);
     }
 }

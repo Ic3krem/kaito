@@ -1,9 +1,15 @@
-//! Live Windows signals for the island: the current media session, master volume + outputs, battery.
+//! Live system signals for the island: the current media session, master volume + outputs, battery.
 //! Media and volume live on one MTA thread (`thread`), battery is read on demand (`battery::read`).
+#[cfg_attr(target_os = "macos", path = "mac/battery.rs")]
 pub mod battery;
+#[cfg_attr(target_os = "macos", path = "mac/thread.rs")]
 mod thread;
+#[cfg(any(test, target_os = "macos"))]
+mod nowplaying;
 
 pub use thread::{start, SignalsHandle};
+#[cfg(target_os = "macos")]
+pub use thread::stop;
 use std::time::Instant;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -45,6 +51,8 @@ pub struct Power { pub percent: u8, pub charging: bool, pub on_ac: bool }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Signal {
     Media(Option<NowPlaying>),
+    /// The Mac's music helper no longer works on this macOS version.
+    NoMedia,
     /// `user_change`: not caused by our own slider (so the toast only shows for keys / other apps).
     Volume { level: u8, muted: bool, user_change: bool },
     Outputs(Vec<Output>),

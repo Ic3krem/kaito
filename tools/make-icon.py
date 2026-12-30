@@ -1,4 +1,4 @@
-"""Draws assets/kaito.ico + kaito.png: the notch's bump eyes (two 5x10 white pills, 5 apart) on a black head."""
+"""Draws assets/kaito.ico + kaito.png + kaito.icns: the notch's bump eyes (two 5x10 white pills, 5 apart) on a black head."""
 from PIL import Image, ImageDraw
 
 S = 1024  # draw big, downsample for clean edges
@@ -15,3 +15,8 @@ for i in range(2):
 big = img.resize((256, 256), Image.LANCZOS)
 big.save("assets/kaito.png")
 big.save("assets/kaito.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+# Mac icons keep a clear margin: an 824 px shape on a 1024 px canvas
+mac = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+head = img.crop((32, 32, S - 32, S - 32)).resize((824, 824), Image.LANCZOS)
+mac.paste(head, (100, 100))
+mac.save("assets/kaito.icns")

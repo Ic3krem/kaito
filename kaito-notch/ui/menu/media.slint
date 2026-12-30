@@ -29,6 +29,7 @@ component RoundBtn inherits Rectangle {
 
 export component MediaPage inherits Rectangle {
     in property <string> title;
+    in property <bool> off;
     in property <string> artist;
     in property <string> app;
     in property <string> pos;
@@ -49,7 +50,7 @@ export component MediaPage inherits Rectangle {
     VerticalLayout {
         spacing: 14px;
         alignment: start;
-        if root.title == "": Sub { text: "Nothing playing. Start music or a video in any app and it shows here."; font-size: 14px; wrap: word-wrap; }
+        if root.title == "": Sub { text: root.off ? "Music is not available on this macOS version." : "Nothing playing. Start music or a video in any app and it shows here."; font-size: 14px; wrap: word-wrap; }
         if root.title != "": HorizontalLayout {
             spacing: 18px;
             // .art: gradient cover (ponytail: the real cover art stays on the notch for now)
@@ -71,7 +72,7 @@ export component MediaPage inherits Rectangle {
                 Rectangle {
                     height: 14px;
                     Rectangle { y: 5px; height: 4px; border-radius: 2px; background: #2c2d31; }
-                    Rectangle { y: 5px; height: 4px; width: parent.width * clamp(root.progress, 0, 1); border-radius: 2px; background: T.on; }
+                    Rectangle { x: 0; y: 5px; height: 4px; width: parent.width * clamp(root.progress, 0, 1); border-radius: 2px; background: T.on; }
                 }
                 HorizontalLayout {
                     Sub { text: root.pos; font-size: 12px; }
@@ -91,7 +92,7 @@ export component MediaPage inherits Rectangle {
                 }
             }
         }
-        if root.sessions.length > 0: Heading { text: "Playing on this PC"; font-size: 16px; }
+        if root.sessions.length > 0: Heading { text: "Playing on this " + T.pc; font-size: 16px; }
         if root.sessions.length > 0: HorizontalLayout {
             spacing: 8px;
             alignment: start;
@@ -120,6 +121,6 @@ export component MediaPage inherits Rectangle {
             set-volume(v) => { root.set-volume(v); }
             set-output(i) => { root.set-output(i); }
         }
-        Sub { text: "Windows shares what each app is playing, with play and skip for the one the notch follows. Queues, likes and lyrics stay inside the app."; font-size: 12px; wrap: word-wrap; }
+        Sub { text: (T.mac ? "macOS shares what one app is playing, the one your media keys control." : "Windows shares what each app is playing, with play and skip for the one the notch follows.") + " Queues, likes and lyrics stay inside the app."; font-size: 12px; wrap: word-wrap; }
     }
 }

@@ -208,7 +208,7 @@
     <p class="sub">Music, meetings, tasks and your AI agents, one glance away.</p>
     <div class="cta">
       <a class="pill big dl" href="https://github.com/Ic3krem/kaito/releases/latest">Download for Windows</a>
-      <small>Free and open source · Windows 10 and 11 (x64)</small>
+      <small>Free and open source · Windows 10 and 11 (x64)<span id="mac" hidden> · <a href="https://github.com/Ic3krem/kaito/releases/latest">Mac (macOS 14 or later)</a></span></small>
     </div>
   </div>
   <video class="film" id="film" src="img/kaito-intro.mp4" poster="img/kaito-intro.jpg" autoplay muted loop playsinline controls aria-label="Kaito intro video, 41 seconds: music with lyrics, calendar, tasks, chat and moving the notch to any edge"></video>
@@ -228,20 +228,28 @@
       <div class="stage" style="--a:#e4efe2;--b:#c8dccb"><img class="shot cut" width="582" height="287" loading="lazy" src="img/notch-top-calendar.png" alt="The Kaito notch open on its Calendar tab"></div>
     </div>
     <div class="feat">
-      <div class="txt"><h3>One home page</h3><p>The next meeting, tasks due today, your focus timer and how much of your Claude limit is left.</p></div>
-      <div class="stage" style="--a:#f3efdf;--b:#e6dcc0"><img class="shot win" width="880" height="560" loading="lazy" src="img/menu-home.png" alt="Kaito's Home page with next meeting, tasks, focus and Claude limits"></div>
+      <div class="txt"><h3>One home page</h3><p>What is waiting for your yes, the next meeting, tasks due today, your focus timer, the agents at work and how much of your Claude limit is left.</p></div>
+      <div class="stage" style="--a:#f3efdf;--b:#e6dcc0"><img class="shot win" width="880" height="560" loading="lazy" src="img/menu-home.png" alt="Kaito's Home page with what waits for you, the next meeting, tasks, focus, the agents at work and Claude limits"></div>
     </div>
     <div class="feat">
       <div class="txt"><h3>The system, quietly</h3><p>Quick tiles, sound, capture, timers and live system stats. Under 20 MB of RAM and near-zero CPU when idle.</p></div>
       <div class="stage" style="--a:#f4e6e0;--b:#ecd0cb"><img class="shot win" width="880" height="560" loading="lazy" src="img/menu-controls.png" alt="Kaito's Controls page"></div>
     </div>
     <div class="feat">
-      <div class="txt"><h3>Ask your agents</h3><p>Press Ctrl+Alt+K and type. A small team of agents works in your project folder with your own Claude or Codex sign-in, asks before it acts, and keeps what it learns as notes you can read. Optional, and off by default.</p></div>
+      <div class="txt"><h3>Ask your agents</h3><p>Press Ctrl+Alt+K and type. A small team of agents works in your project folder with your own Claude, ChatGPT or Gemini sign-in, asks before it acts, and keeps what it learns as notes you can read. Optional, and off by default.</p></div>
       <div class="stage" style="--a:#e2ecf5;--b:#c6d8ec"><img class="shot cut" width="582" height="308" loading="lazy" src="img/notch-top-approval.png" alt="The Kaito notch on its Chat tab, asking to allow or deny a command"></div>
     </div>
     <div class="feat">
-      <div class="txt"><span class="tag">NEW IN 2.2</span><h3>Workflow API</h3><p>A script on your PC can ask a project's agents over HTTP with a key, and listen to the answer. It answers on this PC only.</p></div>
-      <div class="stage" style="--a:#e1f3ea;--b:#bfe6d2"><img class="shot win" width="880" height="560" loading="lazy" src="img/menu-api.png" alt="Kaito's Agents page on the API tab, with the address and two keys"></div>
+      <div class="txt"><span class="tag">NEW IN 3</span><h3>A team, ready to go</h3><p>New to AI agents? Kaito suggests a team from what you are signed in to: one leads and builds, one plans, one researches, one takes the small jobs. They come with shared rules and starter skills. Change any of it when you want to.</p></div>
+      <div class="stage" style="--a:#e6e3f7;--b:#c9cdf0"><img class="shot win" width="880" height="560" loading="lazy" src="img/menu-team.png" alt="Kaito's Team page with the suggested team: Main, Planner, Researcher and Quick helper"></div>
+    </div>
+    <div class="feat">
+      <div class="txt"><span class="tag">NEW IN 3</span><h3>"Done" is only a claim</h3><p>So Kaito shows what it saw: files changed, tests run, or a tool that has gone quiet. Claude Code and Codex sessions in your terminal are on the board too. A job counts as checked only when you say so.</p></div>
+      <div class="stage" style="--a:#f3efdf;--b:#e6dcc0"><img class="shot win" width="880" height="560" loading="lazy" src="img/menu-board.png" alt="Kaito's agent board with the columns To do, Working, Needs you and Says done"></div>
+    </div>
+    <div class="feat">
+      <div class="txt"><h3>Workflow API</h3><p>A script on your PC can ask a project's agents over HTTP with a key, and listen to the answer. It answers on this PC only.</p></div>
+      <div class="stage" style="--a:#e1f3ea;--b:#bfe6d2"><img class="shot win" width="880" height="560" loading="lazy" src="img/menu-api.png" alt="The workflow API on Kaito's AI connections page, with the address and two keys"></div>
     </div>
   </div>
 </section>
@@ -271,10 +279,10 @@
     <ul class="stats">
       <li class="stat"><b>&lt; 0.3%</b><span>of the memory in an 8 GB PC, under 20 MB</span><i class="meter" style="--v:.3%" aria-hidden="true"></i></li>
       <li class="stat"><b>&lt; 1%</b><span>of the processor while it waits</span><i class="meter" style="--v:1%" aria-hidden="true"></i></li>
-      <li class="stat"><b>&lt; 0.1 s</b><span>to open the menu</span></li>
+      <li class="stat"><b id="total">–</b><span>downloads so far</span></li>
       <li class="stat"><b>67 MB</b><span>on your disk</span></li>
     </ul>
-    <p class="mute" style="margin-top:14px;font-size:14px">Measured on Kaito 2.2 with AI off, on a Windows 11 laptop with a Ryzen 7 4800H. Your PC may differ, and AI agents use more while they are on.</p>
+    <p class="mute" style="margin-top:14px;font-size:14px">Downloads are counted by GitHub. The rest was measured on Kaito 3 with AI off, on a Windows 11 laptop with a Ryzen 7 4800H. Your PC may differ, and AI agents use more while they are on.</p>
   </div>
 </section>
 </main>
@@ -742,7 +750,7 @@ const frame0 = frame;
 frame = function () { frame0(); flip(); demoStep(); rise(); };
 frame();
 
-// --- the newest release: the direct download link, and the numbers in the demo's GitHub tab.
+// --- the newest release: the direct download link, the download count, and the numbers in the demo's GitHub tab.
 const api = 'https://api.github.com/repos/Ic3krem/kaito';
 const gh = path => fetch(api + path).then(r => r.ok ? r.json() : null);
 // the site's own cached copy first; straight from GitHub where there is none
@@ -754,10 +762,13 @@ fromGithub.then(({ releases, repo: g }) => {
   if (!releases) throw new Error('no releases');
   const rels = releases.filter(x => !x.draft).map(x => ({
     tag: x.tag_name, pre: x.prerelease, count: x.assets.reduce((s, a) => s + a.download_count, 0),
+    dmg: x.assets.find(a => /\.dmg$/i.test(a.name))?.browser_download_url,
     setup: (x.assets.find(a => /Setup\.exe$/i.test(a.name)) || x.assets[0] || {}).browser_download_url,
   }));
   const top = rels.find(x => !x.pre) || rels[0];
+  $('total').textContent = rels.reduce((s, x) => s + x.count, 0).toLocaleString('en-US');
   if (top) {
+    if (top.dmg) { $('mac').hidden = false; $('mac').querySelector('a').href = top.dmg; }
     demoData.repo = { tag: top.tag, count: top.count }; if (cur.show === 'github') draw();
     if (top.setup) document.querySelectorAll('a.dl').forEach(a => { a.href = top.setup; if (a.classList.contains('big')) a.textContent = 'Download Kaito ' + top.tag.replace(/^v/, ''); });
   }
@@ -766,7 +777,7 @@ fromGithub.then(({ releases, repo: g }) => {
 
 // --- visits and download clicks, counted by Vercel without cookies. A click shows up as the page "/download".
 window.va = window.va || function () { (window.vaq = window.vaq || []).push(arguments); };
-document.querySelectorAll('a.dl').forEach(a => a.addEventListener('click', () => va('pageview', { route: '/download', path: '/download' })));
+document.querySelectorAll('a.dl, #mac a').forEach(a => a.addEventListener('click', () => va('pageview', { route: '/download', path: '/download' })));
 </script>
 <script defer src="/_vercel/insights/script.js"></script>
 <script defer src="/_vercel/speed-insights/script.js"></script>

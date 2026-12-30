@@ -1,27 +1,50 @@
-// Home page (.cards): next meeting, tasks, focus (the notch Pomodoro); with AI on, Claude limits.
+// Home page: what waits for you, the day (next meeting, tasks, the notch's Pomodoro), and with AI on the agents and Claude's limits.
 import { T, Heading, Sub, Card } from "theme.slint";
+import { WaitingCard, JobRow, Bar, Approval, Job, ConnBar } from "ai.slint";
 
 component HomeCard inherits Card {
     in property <string> title;
     in property <string> big;
     in property <string> note;
+    in property <bool> opens: true; // a click opens a page
     callback clicked;
-    min-height: 108px;
+    min-height: max(104px, l.min-height);
+    preferred-width: 0px;
+    horizontal-stretch: 1;
+    background: root.opens && ta.has-hover ? #1f2024 : T.card;
     accessible-role: groupbox;
     accessible-label: title;
-    VerticalLayout {
+    l := VerticalLayout {
         padding: 14px;
         spacing: 4px;
         alignment: start;
         Heading { text: root.title; font-size: 14px; }
-        Heading { text: root.big; font-size: 24px; font-weight: 600; wrap: word-wrap; }
+        Heading { text: root.big; font-size: 24px; wrap: word-wrap; }
         Sub { text: root.note; font-size: 12px; wrap: word-wrap; }
     }
-    TouchArea { clicked => { root.clicked(); } }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+// A card with a list in it that opens a page.
+component ListCard inherits Card {
+    in property <string> title;
+    callback clicked;
+    preferred-width: 0px;
+    background: ta.has-hover ? #1f2024 : T.card;
+    accessible-role: groupbox;
+    accessible-label: title;
+    ta := TouchArea { clicked => { root.clicked(); } }
+    VerticalLayout {
+        padding: 14px;
+        padding-bottom: 8px;
+        alignment: start;
+        spacing: 4px;
+        Heading { text: root.title; font-size: 14px; }
+        @children
+    }
 }
 
 export component HomePage inherits Rectangle {
-    in property <string> date;
     in property <string> next-title;
     in property <string> next-note;
     in property <int> due;
@@ -30,23 +53,38 @@ export component HomePage inherits Rectangle {
     in property <string> focus-big;
     in property <string> focus-note;
     in property <bool> ai;
-    in property <string> claude-big;
-    in property <string> claude-note;
+    in property <[Approval]> approvals;
+    callback decide(string, bool);
+    in property <[Job]> now; // agents and sessions at work, the ones that need a look first
+    in property <[ConnBar]> claude-bars;
+    in property <string> claude-note; // why there are no bars
     callback go(string);
 
     VerticalLayout {
-        spacing: 14px;
+        spacing: 10px;
         alignment: start;
-        Sub { text: root.date; font-size: 14px; }
-        GridLayout {
+        if root.ai && root.approvals.length > 0: WaitingCard { approvals: root.approvals; decide(id, ok) => { root.decide(id, ok); } }
+        HorizontalLayout {
             spacing: 10px;
-            Row {
-                HomeCard { title: "Next meeting"; big: root.next-title; note: root.next-note; clicked => { root.go("calendar"); } }
-                HomeCard { title: "Tasks"; big: root.due + " due today"; note: root.doing + " in progress · " + root.done + " done"; clicked => { root.go("tasks"); } }
-                HomeCard { title: "Focus"; big: root.focus-big; note: root.focus-note; }
+            HomeCard { title: "Next meeting"; big: root.next-title; note: root.next-note; clicked => { root.go("calendar"); } }
+            HomeCard { title: "Tasks"; big: root.due + " due today"; note: root.doing + " in progress · " + root.done + " done"; clicked => { root.go("tasks"); } }
+            HomeCard { title: "Focus"; opens: false; big: root.focus-big; note: root.focus-note; }
+        }
+        if root.ai: HorizontalLayout {
+            spacing: 10px;
+            ListCard {
+                horizontal-stretch: 3;
+                title: "Agents now";
+                clicked => { root.go("sessions"); }
+                if root.now.length == 0: Sub { text: "Nobody is working. Start a job in Chat."; font-size: 13px; height: 34px; }
+                for j[i] in root.now: JobRow { job: j; stacked: true; last: i == root.now.length - 1; }
             }
-            if root.ai: Row {
-                HomeCard { title: "Claude limits"; big: root.claude-big; note: root.claude-note; clicked => { root.go("connections"); } }
+            ListCard {
+                horizontal-stretch: 2;
+                title: "Claude limits";
+                clicked => { root.go("connections"); }
+                if root.claude-bars.length == 0: Sub { text: root.claude-note; font-size: 13px; wrap: word-wrap; }
+                for b in root.claude-bars: VerticalLayout { padding-top: 6px; Bar { name: b.label; used: b.pct; note: b.note; } }
             }
         }
     }

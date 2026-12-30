@@ -17,6 +17,16 @@ function tail(events) {
   }));
 }
 
+// A core message holds 1 MB (CoreServer.MaxMessage), so a long chat goes out in parts, newest first.
+const PART = 700 * 1024;
+
+/** The newest events before index `end` that fit one message (at least one), and where they start. */
+function part(events, end = events.length) {
+  let from = end;
+  for (let size = 0; from > 0; from--) if ((size += Buffer.byteLength(JSON.stringify(events[from - 1]))) > PART && from < end) break;
+  return { events: events.slice(from, end), from };
+}
+
 function latest({ store, orchestrator }) {
   const chat = store.chats.latest();
   if (!chat) return { chatId: null, project: '', events: [], runId: null };
@@ -40,8 +50,9 @@ async function ask({ chatId, text, fresh }, { store, orchestrator }) {
   return { chatId: id, project: store.projects.get(projectId).name, ...await orchestrator.send(id, text) };
 }
 
-export async function handle(type, data = {}, { store, approvals, orchestrator, api }) {
+export async function handle(type, data = {}, { store, approvals, orchestrator, api, sessions, team, skills, board }) {
   switch (type) {
+    case 'agents.sessions': return { aiSessions: sessions.read() };
     case 'projects.list': return { projects: store.projects.list() };
     case 'projects.save': return { project: store.projects.save(data) };
     case 'projects.remove': store.projects.remove(data.id); if (api) { api.keys.removeProject(data.id); await api.sync(); } return {};
@@ -49,7 +60,12 @@ export async function handle(type, data = {}, { store, approvals, orchestrator, 
     case 'projects.keys.list': return { apiKeys: api.keys.list(), api: api.status() };
     case 'projects.keys.create': { const created = api.keys.create(data); return { created, api: await api.sync() }; }
     case 'projects.keys.revoke': api.keys.revoke(data.id); return { api: await api.sync() };
-    case 'agents.list': return { agents: store.agents.list() };
+    case 'agents.list': return team.reply();
+    case 'agents.setTeam': store.team.setMode(data.mode, team.suggested()); return team.reply();
+    case 'agents.skills': if (data.id) skills.set(data.id, data.on); return { skills: skills.list() };
+    case 'agents.board': return { board: board.list() };
+    case 'agents.board.check': board.check(data.id, data.on ?? true); return {};
+    case 'agents.board.clear': board.clear(); return {};
     case 'agents.save': return { agent: store.agents.save(data) };
     case 'agents.remove': store.agents.remove(data.id); return {};
     case 'chat.list': return { chats: store.chats.list(data.projectId) };
@@ -59,7 +75,9 @@ export async function handle(type, data = {}, { store, approvals, orchestrator, 
       if (!chat) throw new RpcError('not_found');
       const project = store.projects.list().find(p => p.id === chat.projectId);
       const reason = !project ? 'project_missing' : !folderOk(project.folder) ? 'folder_missing' : null;
-      return { chat, project: project ?? null, events: store.chats.read(data.chatId), readonly: !!reason, ...(reason ? { reason } : {}) };
+      const all = store.chats.read(data.chatId);
+      const before = Number.isInteger(data.before) ? Math.min(Math.max(data.before, 0), all.length) : all.length;
+      return { chat, project: project ?? null, ...part(all, before), brain: all.findLast(e => e.kind === 'brain')?.brain ?? null, ...(project && orchestrator ? { lead: orchestrator.brainOf(data.chatId, project) } : {}), readonly: !!reason, ...(reason ? { reason } : {}) };
     }
     case 'chat.latest': return latest({ store, orchestrator });
     case 'chat.ask': return await ask(data, { store, orchestrator });

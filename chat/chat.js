@@ -1,4 +1,5 @@
 // Chat window: talks to kaito-core over its WebSocket (port + token from the URL hash, put there by kaito.exe).
+import { errorText } from './errors.mjs';
 import { escape, markdown, renderMessage, renderStep, mentionMatches } from './render.mjs';
 
 const hash = new URLSearchParams(location.hash.slice(1));
@@ -8,13 +9,8 @@ const BRAINS = {
   openai: { runtime: 'http', provider: 'openai' }, gemini: { runtime: 'http', provider: 'gemini' },
   openrouter: { runtime: 'http', provider: 'openrouter' }, ollama: { runtime: 'http', provider: 'ollama' },
 };
-const ERRORS = {
-  ai_off: 'AI is off. Switch it on in the Kaito menu.', needs_key: 'This model needs an API key (menu → Connections).',
-  not_installed: 'That tool is not installed on this PC.', unreachable: "Can't reach the model.",
-  folder_missing: 'The project folder is missing.', project_missing: 'This chat\'s project was removed.',
-};
 
-let ws, seq = 0, agents = [], projects = [], chatId = null, running = false, readonly = false, pick = 0, sent = null;
+let ws, seq = 0, agents = [], projects = [], chatId = null, running = false, readonly = false, pick = 0, sent = null, fresh = false; // fresh: no project yet
 const pending = new Map();
 const live = { text: '', el: null }; // the streaming brain answer of the current run
 
@@ -28,7 +24,7 @@ function call(type, data = {}) {
 }
 
 function status(text) { $('status').textContent = text ?? ''; $('status').hidden = !text; }
-const why = e => ERRORS[e?.message] ?? e?.message ?? String(e);
+const why = e => errorText(e?.message ?? e);
 
 function connect() {
   ws = new WebSocket(`ws://127.0.0.1:${Number(hash.get('port'))}/`);
@@ -55,7 +51,8 @@ async function load() {
   [{ projects }, { agents }] = await Promise.all([call('projects.list'), call('agents.list')]);
   const sel = $('project');
   sel.innerHTML = projects.map(p => `<option value="${escape(p.id)}">${escape(p.name)}</option>`).join('');
-  if (!projects.length) { status('No projects yet. Add one in the Kaito menu (Agents → Projects).'); setRunning(false); return; }
+  fresh = !projects.length;
+  if (fresh) { chatId = null; status('Type to start: Kaito makes a project called General and asks before it acts. Or add your own under Team → Projects.'); setRunning(false); return; }
   const last = localStorage.getItem('project');
   sel.value = projects.some(p => p.id === last) ? last : projects[0].id;
   const want = hash.get('chat'); // the chat the notch was showing
@@ -94,22 +91,37 @@ async function openProject(id) {
 async function openChat() {
   const r = await call('chat.open', { chatId });
   readonly = r.readonly;
-  const brain = r.events.filter(e => e.kind === 'brain').at(-1)?.brain ?? r.project?.brain ?? { runtime: 'claude' };
+  const brain = r.lead ?? r.brain ?? r.project?.brain ?? { runtime: 'claude' };
   $('brain').value = Object.keys(BRAINS).find(k => BRAINS[k].runtime === brain.runtime && (BRAINS[k].provider ?? '') === (brain.provider ?? (brain.runtime === 'http' ? 'openai' : ''))) ?? 'claude';
   $('model').value = brain.model ?? '';
-  $('log').innerHTML = r.events.map(renderMessage).join('');
+  $('log').innerHTML = earlier(r.from) + r.events.map(renderMessage).join('');
   live.el = null;
   const { running: runs } = await call('chat.running');
   setRunning(runs.some(x => x.chatId === chatId));
-  status(readonly ? ERRORS[r.reason] + ' This chat is read-only.' : null);
+  status(readonly ? errorText(r.reason) + ' This chat is read-only.' : null);
   scroll(true);
+}
+
+// a long chat arrives in parts: this button at the top loads the one before
+const earlier = from => from ? `<button id="earlier" data-before="${Number(from)}">Show earlier messages</button>` : '';
+async function showEarlier(b) {
+  b.disabled = true;
+  const id = chatId, l = $('log');
+  try {
+    const r = await call('chat.open', { chatId: id, before: Number(b.dataset.before) });
+    if (id !== chatId) return; // another chat was opened meanwhile
+    const below = l.scrollHeight - l.scrollTop;
+    b.outerHTML = earlier(r.from) + r.events.map(renderMessage).join('');
+    l.scrollTop = l.scrollHeight - below; // keep the message being read in place
+  } catch (e) { b.disabled = false; status(why(e)); }
 }
 
 function setRunning(on) {
   running = on;
   $('stop').hidden = !on;
-  $('send').disabled = on || readonly || !chatId;
-  $('text').disabled = readonly || !chatId;
+  $('send').disabled = on || readonly || !(chatId || fresh);
+  $('text').disabled = readonly || !(chatId || fresh);
+  for (const id of ['newchat', 'brain', 'model']) $(id).disabled = fresh; // they need a project
 }
 
 function scroll(force) {
@@ -120,7 +132,7 @@ function scroll(force) {
 function append(html) { $('log').insertAdjacentHTML('beforeend', html); scroll(); }
 
 function onEvent(name, d) {
-  if (name === 'settings.changed' && d.ai === false) { status(ERRORS.ai_off); setRunning(false); return; }
+  if (name === 'settings.changed' && d.ai === false) { status(errorText('ai_off')); setRunning(false); return; }
   if (name === 'settings.changed' && d.ai === true) { setTimeout(() => load().catch(e => status(why(e))), 1500); return; }
   if (name.startsWith('approval.')) return approvals(name, d);
   if (d.chatId !== chatId) return;
@@ -147,7 +159,7 @@ function onEvent(name, d) {
     case 'chat.assistant':
       if (live.el) { live.el.outerHTML = renderMessage({ kind: 'assistant', text: d.text }); live.el = null; } else append(renderMessage({ kind: 'assistant', ...d }));
       break;
-    case 'chat.error': append(renderMessage({ kind: 'error', ...d, error: ERRORS[d.error] ?? d.error })); break;
+    case 'chat.error': append(renderMessage({ kind: 'error', ...d })); break;
     case 'chat.done': live.el = null; setRunning(false); break;
   }
 }
@@ -162,12 +174,21 @@ function approvals(name, d) {
 
 async function send() {
   const text = $('text').value.trim();
-  if (!text || running || readonly || !chatId) return;
+  if (!text || running || readonly || !(chatId || fresh)) return;
   $('text').value = ''; hideMentions();
   append(renderMessage({ kind: 'user', text }));
   setRunning(true); scroll(true);
+  if (fresh) return sendFirst(text);
   sent = text;
   try { await call('chat.send', { chatId, text }); } catch (e) { sent = null; append(renderMessage({ kind: 'error', error: why(e) })); setRunning(false); }
+}
+
+// The first message ever: kaito-agents makes the project and the chat (rpc.mjs ask), as it does for the notch.
+async function sendFirst(text) {
+  try {
+    hash.set('chat', (await call('chat.ask', { text })).chatId);
+    await load(); // shows that chat, with the message and what came since
+  } catch (e) { $('log').innerHTML = ''; $('text').value = text; setRunning(false); status(why(e)); } finally { hash.delete('chat'); }
 }
 
 // @ autocomplete
@@ -193,6 +214,7 @@ $('model').onchange = setBrain;
 $('send').onclick = send;
 $('stop').onclick = () => call('chat.cancel', { chatId }).catch(e => status(why(e)));
 $('log').onclick = e => {
+  if (e.target.id === 'earlier') return void showEarlier(e.target);
   const b = e.target.closest('[data-allow]'), ap = e.target.closest('[data-ap]');
   if (b && ap) call('approval.answer', { id: ap.dataset.ap, allow: b.dataset.allow === '1' }).then(() => ap.remove(), err => status(why(err)));
 };
@@ -206,11 +228,13 @@ $('text').onkeydown = e => {
   else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
 };
 
-// While the window is open kaito.exe posts here (src/chat/mod.rs): text to send, or {chat} to show
-window.chrome?.webview?.addEventListener('message', e => {
-  if (e.data?.chat) return void showChat(e.data.chat);
-  if (typeof e.data === 'string' && e.data.trim()) { $('text').value = e.data; send(); }
-});
+// While the window is open Kaito posts here (src/chat/win.rs, mac.rs): text to send, or {chat} to show
+const message = m => {
+  if (m?.chat) return void showChat(m.chat);
+  if (typeof m === 'string' && m.trim()) { $('text').value = m; send(); }
+};
+window.chrome?.webview?.addEventListener('message', e => message(e.data));
+window.kaitoMessage = message;
 
 setRunning(false);
 connect();

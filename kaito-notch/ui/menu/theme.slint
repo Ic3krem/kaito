@@ -1,3 +1,4 @@
+import { ScrollView } from "std-widgets.slint";
 // Colours, type and small widgets from the HTML prototype menu (its :root variables and classes).
 import "../fonts/Inter-400.ttf";
 import "../fonts/Inter-500.ttf";
@@ -20,6 +21,9 @@ export global T {
     out property <color> field: #0f1012;
     out property <string> head: "Space Grotesk";
     out property <string> body: "Inter";
+    out property <bool> mac: Platform.os == OperatingSystemType.macos;
+    // for "on this PC"
+    out property <string> pc: mac ? "Mac" : "PC";
 }
 
 // .h1/.h2/.h3: Space Grotesk, tight
@@ -81,34 +85,39 @@ export component Btn inherits Rectangle {
     }
 }
 
-// .sw: 42 × 24 switch, mint when on
+// .sw: 42 × 24 switch, mint when on. `checked` stays bound to the live state: a click shows at once, and when Kaito has
+// not followed it 3 s later (refused, or it asks first) the switch shows what is true again.
 export component Switch inherits Rectangle {
-    in-out property <bool> checked;
+    in property <bool> checked;
     in property <string> label;
     callback toggled(bool);
+    property <int> held: -1; // the clicked state: 1 on, 0 off, -1 none
+    property <bool> shown: held < 0 ? checked : held == 1;
+    changed checked => { root.held = -1; }
+    Timer { interval: 3s; running: root.held >= 0; triggered => { root.held = -1; } }
     width: 42px;
     height: 24px;
     border-radius: 12px;
-    background: checked ? T.on : #2c2d31;
+    background: shown ? T.on : #2c2d31;
     accessible-role: switch;
-    accessible-checked: checked;
+    accessible-checked: shown;
     accessible-label: label;
     accessible-action-default => { ta.clicked(); }
     animate background { duration: 200ms; }
     knob := Rectangle {
-        x: root.checked ? 21px : 3px;
+        x: root.shown ? 21px : 3px;
         y: 3px;
         width: 18px;
         height: 18px;
         border-radius: 9px;
-        background: root.checked ? #0b2a1d : white;
+        background: root.shown ? #0b2a1d : white;
         animate x { duration: 200ms; }
     }
     ta := TouchArea {
         mouse-cursor: pointer;
         clicked => {
-            root.checked = !root.checked;
-            root.toggled(root.checked);
+            root.held = root.shown ? 0 : 1;
+            root.toggled(root.held == 1);
         }
     }
 }
@@ -147,7 +156,7 @@ export component Field inherits Rectangle {
         x: 8px;
         text: root.placeholder;
         visible: ti.text == "";
-        color: #6b6c70;
+        color: #85868b; // 5.2:1 on the field
         font-size: 14px;
         vertical-alignment: center;
         height: parent.height;
@@ -170,10 +179,12 @@ export component Field inherits Rectangle {
 export component SetRow inherits Rectangle {
     in property <string> label;
     in property <string> note;
-    min-height: 44px;
-    HorizontalLayout {
-        padding-top: 10px;
-        padding-bottom: 10px;
+    in property <bool> last; // no line under the last row of a card
+    // never below its content: a plain `min-height` replaces the layout's own minimum
+    min-height: max(50px, l.min-height);
+    l := HorizontalLayout {
+        padding-top: 9px;
+        padding-bottom: 9px;
         spacing: 16px;
         VerticalLayout {
             alignment: center;
@@ -186,5 +197,166 @@ export component SetRow inherits Rectangle {
             VerticalLayout { alignment: center; @children }
         }
     }
-    Rectangle { y: parent.height - 1px; height: 1px; background: T.line; }
+    if !root.last: Rectangle { y: parent.height - 1px; height: 1px; background: T.line; }
+}
+
+// A fixed-height control inside a taller row, centred. Directly in the row it would cap the row at its own height.
+export component Mid inherits VerticalLayout { alignment: center; @children }
+
+// Two or more views of one page, side by side: the open one is raised.
+export component Seg inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    callback picked(int);
+    height: 34px;
+    border-radius: 10px;
+    background: T.side;
+    HorizontalLayout {
+        padding: 3px;
+        for o[i] in root.options: Rectangle {
+            width: t.preferred-width + 28px;
+            border-radius: 8px;
+            background: i == root.current ? #2a2c31 : ta.has-hover ? T.field : transparent;
+            accessible-role: button;
+            accessible-label: o + " tab";
+            accessible-checkable: true;
+            accessible-checked: i == root.current;
+            accessible-action-default => { root.picked(i); }
+            t := Text { text: o; color: i == root.current ? T.ink : T.mute; font-size: 13px; font-weight: i == root.current ? 600 : 400; }
+            ta := TouchArea { mouse-cursor: pointer; clicked => { root.picked(i); } }
+        }
+    }
+}
+
+// A dropdown. Up and Down change the choice without opening it, Space and Enter open it.
+export component Pick inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index;
+    in property <string> label;
+    callback selected();
+    height: 32px;
+    min-width: 90px;
+    horizontal-stretch: 1;
+    border-radius: 8px;
+    background: T.field;
+    border-width: 1px;
+    border-color: fs.has-focus ? T.on : ta.has-hover ? #3a3b40 : #303237;
+    accessible-role: combobox;
+    accessible-label: root.label;
+    accessible-value: root.model[root.current-index];
+    accessible-expandable: true;
+    accessible-action-default => { popup.show(); }
+    accessible-action-expand => { popup.show(); }
+    forward-focus: fs;
+    function pick(i: int) {
+        if i >= 0 && i < root.model.length && i != root.current-index { root.current-index = i; root.selected(); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 6px;
+        Text { text: root.model[root.current-index]; color: T.ink; font-size: 14px; vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; overflow: elide; }
+        Mid { Icon { d: "M6 9l6 6 6-6"; tint: T.mute; width: 14px; height: 14px; } }
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.UpArrow { root.pick(root.current-index - 1); return accept; }
+            if e.text == Key.DownArrow { root.pick(root.current-index + 1); return accept; }
+            if e.text == Key.Return || e.text == " " { popup.show(); return accept; }
+            reject
+        }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { fs.focus(); popup.show(); } }
+    popup := PopupWindow {
+        y: root.height + 4px;
+        width: root.width;
+        height: min(root.model.length, 7) * 30px + 8px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: #1f2024;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: #3a3b40;
+            ScrollView {
+                x: 4px;
+                y: 4px;
+                width: parent.width - 8px;
+                height: parent.height - 8px;
+                VerticalLayout {
+                    alignment: start;
+                    for o[i] in root.model: Rectangle {
+                        height: 30px;
+                        border-radius: 6px;
+                        background: ita.has-hover ? #2f3136 : transparent;
+                        accessible-role: list-item;
+                        accessible-label: o;
+                        accessible-action-default => { root.pick(i); popup.close(); }
+                        Text { x: 8px; width: parent.width - 16px; height: parent.height; text: o; color: i == root.current-index ? T.on : T.ink; font-size: 13px; vertical-alignment: center; overflow: elide; }
+                        ita := TouchArea { mouse-cursor: pointer; clicked => { root.pick(i); popup.close(); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A 0 to 100 slider. `value` stays bound to the live level: a drag shows its own position until a new level comes in, or
+// for 3 s when none does (refused).
+export component Slide inherits Rectangle {
+    in property <float> value;
+    in property <string> label;
+    callback moved(float); // while dragging
+    callback released(float);
+    property <float> held: -1;
+    property <float> shown: max(0, min(100, held >= 0 ? held : value));
+    changed value => { if !ta.pressed { root.held = -1; } }
+    Timer { interval: 3s; running: root.held >= 0 && !ta.pressed; triggered => { root.held = -1; } }
+    height: 32px;
+    min-width: 80px;
+    horizontal-stretch: 1;
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-value: round(root.shown);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-value-step: 5;
+    accessible-action-increment => { root.step(5); }
+    accessible-action-decrement => { root.step(-5); }
+    accessible-action-set-value(v) => { if v.is-float() { root.step(v.to-float() - root.shown); } }
+    forward-focus: fs;
+    function step(by: float) {
+        root.held = max(0, min(100, root.shown + by));
+        root.moved(root.held);
+        root.released(root.held);
+    }
+    function drag() {
+        root.held = max(0, min(100, 100 * (ta.mouse-x - 8px) / (root.width - 16px)));
+        root.moved(root.held);
+    }
+    Rectangle { x: 8px; width: parent.width - 16px; height: 4px; border-radius: 2px; background: #2c2d31; }
+    Rectangle { x: 8px; width: (parent.width - 16px) * root.shown / 100; height: 4px; border-radius: 2px; background: T.on; }
+    Rectangle {
+        x: (parent.width - 16px) * root.shown / 100;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: T.ink;
+        border-width: fs.has-focus ? 2px : 0px;
+        border-color: T.on;
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.LeftArrow || e.text == Key.DownArrow { root.step(-5); return accept; }
+            if e.text == Key.RightArrow || e.text == Key.UpArrow { root.step(5); return accept; }
+            reject
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        moved => { if self.pressed { root.drag(); } }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { fs.focus(); root.drag(); }
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up { root.released(root.held); }
+        }
+    }
 }

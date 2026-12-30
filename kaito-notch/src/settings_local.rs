@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
 pub fn path() -> PathBuf {
-    PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("Kaito").join("notch.json")
+    crate::paths::data().join("notch.json")
 }
 
 /// One key; None = never set (or no file).
@@ -38,6 +38,10 @@ pub fn edge(p: &Path) -> Option<crate::ink::Edge> {
     let v = get(p, "edge")?;
     EDGES.iter().find(|(_, id)| v.as_str() == Some(id)).map(|(e, _)| *e)
 }
+/// Kaito's eyes stay beside the camera notch. Default on.
+pub fn camera_eyes(p: &Path) -> bool { get(p, "cameraEyes").and_then(|v| v.as_bool()).unwrap_or(true) }
+/// The two-note sounds when AI work ends or needs you. Default on.
+pub fn sounds(p: &Path) -> bool { get(p, "sounds").and_then(|v| v.as_bool()).unwrap_or(true) }
 /// What a full-screen app does to Kaito: "stats" shows CPU/GPU/RAM, anything else hides it.
 pub fn game(p: &Path) -> crate::notch::GameMode {
     if get(p, "game").and_then(|v| v.as_str().map(str::to_owned)).as_deref() == Some("stats") { crate::notch::GameMode::Stats } else { crate::notch::GameMode::Hide }
@@ -62,8 +66,12 @@ mod tests {
         let _ = std::fs::remove_file(&p);
         assert_eq!(super::long_press(&p), Some(500));
         assert_eq!(super::edge(&p), None);
+        assert!(super::camera_eyes(&p));
+        assert!(super::sounds(&p));
         assert_eq!(super::game(&p), crate::notch::GameMode::Hide);
         super::set(&p, "longPress", serde_json::json!(0)).unwrap();
+        super::set(&p, "cameraEyes", serde_json::json!(false)).unwrap();
+        assert!(!super::camera_eyes(&p));
         super::set(&p, "edge", serde_json::json!("left")).unwrap();
         super::set(&p, "game", serde_json::json!("stats")).unwrap();
         assert_eq!(super::long_press(&p), None);

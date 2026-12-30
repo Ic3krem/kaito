@@ -1,0 +1,71 @@
+name: test
+on:
+  push: { branches: [main, mac] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  agents:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --omit=optional
+        working-directory: agents
+      - run: node --test agents/*.test.mjs agents/runtimes/*.test.mjs chat/*.test.mjs
+        shell: bash
+  core:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet test core/Kaito.sln
+  notch:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked --no-fail-fast --manifest-path kaito-notch/Cargo.toml
+  notch-mac:
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-26, macos-26-intel] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    # nearer to the speed people get than a plain debug build, without the long release link
+    env: { CARGO_PROFILE_DEV_OPT_LEVEL: 1 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            kaito-notch/target
+          key: ${{ matrix.os }}-o1-${{ hashFiles('kaito-notch/Cargo.lock') }}
+      - run: cargo build --locked --manifest-path kaito-notch/Cargo.toml
+      - run: bash tools/mac-media.sh
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - run: dotnet publish core/src/Kaito.Core -c Release -r osx-$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64) -o out/core-pub
+      - run: dotnet test core/Kaito.sln
+        if: always()
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: (cd agents && npm ci --omit=optional) && node --test agents/*.test.mjs agents/runtimes/*.test.mjs chat/*.test.mjs
+        if: always()
+      - name: use the app and take pictures
+        run: bash tools/mac-shot.sh kaito-notch/target/debug/kaito pictures/own-notch
+      - name: the same with a pretend camera notch
+        if: always()
+        run: |
+          KAITO_FAKE_NOTCH=185x32 bash tools/mac-shot.sh kaito-notch/target/debug/kaito pictures/camera-185x32
+      - run: cargo test --locked --no-fail-fast --manifest-path kaito-notch/Cargo.toml
+        if: always()
+        env: { KAITO_CAMERA_PNG: "${{ github.workspace }}/pictures/every-look" }
+      - name: what the battery, volume and music code says about this Mac
+        if: always()
+        continue-on-error: true
+        run: cargo test --locked --manifest-path kaito-notch/Cargo.toml --test signals_live reports -- --ignored --nocapture
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "pictures-${{ matrix.os }}", path: pictures }

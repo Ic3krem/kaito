@@ -4,8 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { RpcError } from './store.mjs';
+import { RULES } from './rules.mjs';
 
-export const CAPS = { memory: 8192, spec: 8192, notes: 8192, skills: 2048 };
+export const CAPS = { memory: 8192, spec: 8192, notes: 8192, skills: 2048, rules: 8192 };
 const HEAD = 2048;
 const CUT = '\n…(cut)…\n';
 const LOGS_IN_CONTEXT = 10;
@@ -40,6 +41,7 @@ export function openBrain(root) {
   function init() {
     for (const d of ['skills', 'logs', 'projects', '.obsidian']) fs.mkdirSync(path.join(root, d), { recursive: true });
     writeNew(path.join(root, 'memory.md'), STARTER.memory);
+    writeNew(path.join(root, 'rules.md'), RULES);
     writeNew(path.join(root, 'skills', 'README.md'), STARTER.skills);
     const appFile = path.join(root, '.obsidian', 'app.json');
     let app = {};
@@ -155,5 +157,8 @@ export function openBrain(root) {
     return file;
   }
 
-  return { root, init, projectDir, ensureProject, context, read, search, remember, writeLog, notes };
+  /** The shared rules; a missing or empty file means Kaito's own. */
+  const rules = () => capText(readText(path.join(root, 'rules.md')).trim() || RULES, CAPS.rules);
+
+  return { root, rules, init, projectDir, ensureProject, context, read, search, remember, writeLog, notes };
 }

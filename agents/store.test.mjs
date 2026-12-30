@@ -188,3 +188,20 @@ test('ask_follows_the_last_used_chat_and_fresh_starts_another', async () => {
   fs.rmSync(p0.folder, { recursive: true }); fs.rmSync(p1.folder, { recursive: true });
   assert.equal(s.store.chats.latest(), null, 'chats of missing folders are skipped');
 });
+
+test('chat_open_sends_a_long_chat_in_parts_that_fit_a_core_message', async () => {
+  const s = openStore(tmp());
+  const p = s.projects.save({ name: 'p', folder: tmp(), mode: 'readonly' });
+  const chatId = s.chats.create(p.id);
+  s.chats.append(chatId, { kind: 'brain', brain: { runtime: 'codex', model: '' } });
+  for (let i = 0; i < 40; i++) s.chats.append(chatId, { kind: 'step', stepId: `${i}`, text: '\u00e9"'.repeat(25e3) });
+  const got = [];
+  for (let before, n = 0; n < 50; n++) {
+    const r = await handle('chat.open', { chatId, before }, { store: s });
+    assert.ok(Buffer.byteLength(JSON.stringify(r)) < 1000 * 1024);
+    assert.equal(r.brain.runtime, 'codex'); // even when its event is not in this part
+    got.unshift(...r.events); before = r.from;
+    if (!r.from) break;
+  }
+  assert.deepEqual(got.map(e => e.stepId), [undefined, ...Array.from({ length: 40 }, (_, i) => `${i}`)]);
+});

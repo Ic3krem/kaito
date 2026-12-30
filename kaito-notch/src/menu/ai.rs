@@ -4,7 +4,17 @@ use serde_json::{json, Value};
 
 /// One agent (agents/store.mjs). `tools` is comma-separated for the form; `mode` "" = the project's mode.
 #[derive(Clone, Debug, PartialEq, Default)]
-pub struct AgentRow { pub id: String, pub name: String, pub slug: String, pub good_at: String, pub runtime: String, pub provider: String, pub model: String, pub auth: String, pub instructions: String, pub tools: String, pub mode: String }
+pub struct AgentRow { pub id: String, pub name: String, pub slug: String, pub good_at: String, pub runtime: String, pub provider: String, pub model: String, pub auth: String, pub instructions: String, pub tools: String, pub mode: String,
+    /// The suggested team only (agents/team.mjs): the model in words, why it was picked, and whether it stands in for another.
+    pub label: String, pub note: String, pub standin: bool }
+
+/// One starter skill (agents/skills.mjs). `url` = a link instead of a switch.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct SkillRow { pub id: String, pub name: String, pub about: String, pub from: String, pub on: bool, pub url: String }
+
+pub fn skill_rows(v: &Value) -> Vec<SkillRow> {
+    v.as_array().into_iter().flatten().map(|k| SkillRow { id: S(k, "id"), name: S(k, "name"), about: S(k, "about"), from: S(k, "from"), on: k["on"] == true, url: S(k, "url") }).collect()
+}
 
 /// One project. `brain` is a chat-window brain id (claude, codex, openai, gemini, openrouter, ollama).
 /// `slug` = its folder in the brain (projects\<slug>); an empty `folder` on save = work in the brain.
@@ -61,6 +71,7 @@ pub fn agent_form_fields(runtime: &str) -> &'static [Field] {
     match runtime {
         "claude" => &[Model, Auth, Instructions, Tools, Mode],
         "codex" => &[Model, Auth, Instructions, Mode],
+        "agy" => &[Model, Instructions], // Gemini by sign-in only looks
         _ => &[Provider, Model, Instructions],
     }
 }
@@ -83,7 +94,7 @@ const S: fn(&Value, &str) -> String = |v, k| v[k].as_str().unwrap_or_default().t
 pub fn agent_rows(v: &Value) -> Vec<AgentRow> {
     v.as_array().into_iter().flatten().map(|a| AgentRow {
         id: S(a, "id"), name: S(a, "name"), slug: S(a, "slug"), good_at: S(a, "goodAt"), runtime: S(a, "runtime"), provider: S(a, "provider"), model: S(a, "model"),
-        auth: S(a, "auth"), instructions: S(a, "instructions"), mode: S(a, "mode"),
+        auth: S(a, "auth"), instructions: S(a, "instructions"), mode: S(a, "mode"), label: S(a, "label"), note: S(a, "note"), standin: a["standin"] == true,
         tools: a["tools"].as_array().into_iter().flatten().filter_map(|t| t.as_str()).collect::<Vec<_>>().join(", "),
     }).collect()
 }
@@ -108,7 +119,8 @@ pub fn agent_json(a: &AgentRow) -> Value {
         "tools": a.tools.split(',').map(str::trim).filter(|t| !t.is_empty()).collect::<Vec<_>>() });
     if !a.id.is_empty() { j["id"] = json!(a.id); }
     if a.runtime == "http" { j["provider"] = json!(a.provider); j["auth"] = json!("key"); } else if !a.auth.is_empty() { j["auth"] = json!(a.auth); }
-    if !a.mode.is_empty() && a.runtime != "http" { j["mode"] = json!(a.mode); }
+    if a.runtime == "agy" { j["mode"] = json!("readonly"); j["auth"] = json!("signin"); }
+    else if !a.mode.is_empty() && a.runtime != "http" { j["mode"] = json!(a.mode); }
     j
 }
 
@@ -135,17 +147,24 @@ pub fn key_rows(keys: &Value) -> Vec<KeyRow> {
 
 pub fn project_note(mode: &str) -> &'static str {
     match mode {
-        "autonomous" => "Go ahead — not confined: agents edit, run commands and install without asking, anywhere on this PC.",
+        "autonomous" => "Go ahead — not confined: agents edit, run commands and install without asking, anywhere on this computer.",
         "readonly" => "Look only: agents only read the project. They can still add what they learn to the brain.",
         _ => "Agents ask in the notch before the ticked kinds of action (Advanced).",
     }
+}
+
+/// A request that changes something the menu shows: its refusal is said in the menu. Lists fail quietly (AI may be off).
+pub fn is_write(kind: &str, data: &Value) -> bool {
+    kind.ends_with(".save") || kind.ends_with(".remove") || (kind == "agents.skills" && data["id"].is_string())
+        || matches!(kind, "keys.set" | "projects.keys.create" | "projects.keys.revoke" | "agents.setTeam" | "agents.board.check" | "agents.board.clear")
 }
 
 /// A refused save, in words.
 pub fn refusal(code: &str) -> String {
     match code {
         "folder_missing" => "That folder does not exist.".into(),
-        "ai_off" => "Switch AI on first.".into(),
+        "ai_off" => "Kaito's agents are not running. Check that AI agents is on, then try again.".into(),
+        "node_missing" => "Install Node.js 20 or newer from nodejs.org, then switch AI off and on.".into(),
         "not_found" => "It was removed meanwhile.".into(),
         "bad_request" => "Kaito could not save that: check the fields.".into(),
         c => format!("Kaito could not save that ({c})."),
@@ -157,6 +176,13 @@ mod tests {
     use super::*;
 
     fn agent(id: &str, name: &str) -> AgentRow { AgentRow { id: id.into(), name: name.into(), runtime: "claude".into(), ..Default::default() } }
+
+    #[test]
+    fn refused_changes_are_said_and_refused_lists_are_not() {
+        for k in ["agents.save", "projects.remove", "keys.remove", "projects.keys.create", "agents.setTeam", "agents.board.check", "agents.board.clear"] { assert!(is_write(k, &json!({})), "{k}"); }
+        for k in ["agents.list", "projects.keys.list", "agents.skills", "agents.board", "ai.limits"] { assert!(!is_write(k, &json!({})), "{k}"); }
+        assert!(is_write("agents.skills", &json!({"id": "plan", "on": false})));
+    }
 
     #[test]
     fn fields_differ_by_runtime() {

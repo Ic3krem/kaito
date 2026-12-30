@@ -220,6 +220,7 @@ public sealed class CredentialStoreTests
     [Fact]
     public void RoundTrip_RealCredentialManager()
     {
+        if (!OperatingSystem.IsWindows()) return; // the Mac has KeychainStore (MacTests)
         var store = new CredentialStore();
         var target = $"Kaito/test/{Guid.NewGuid():N}";
         var secret = new string('x', 1800) + "é✓";

@@ -1,8 +1,76 @@
 // Tasks page: the artifact's kanban (.kan .col .tk), live from kaito-core. Drag a card to another column, or use →.
-import { T, Btn, Sub, Heading, Field } from "theme.slint";
+import { T, Btn, Sub, Heading, Field, Dot, Mid, Seg } from "theme.slint";
 
 export struct TaskRow { idx: int, title: string, tag: string, due: string }
 export struct TaskColumn { key: string, name: string, items: [TaskRow] }
+// One hand-off to an agent, or a terminal session (id "").
+export struct BoardCard { id: string, chat: string, title: string, who: string, line: string, dot: string }
+export struct BoardColumn { name: string, items: [BoardCard] }
+
+// One column of the agents' board; `at` is its place in menu/board.rs COLUMNS.
+component BoardCol inherits Rectangle {
+    in property <BoardColumn> column;
+    in property <int> at;
+    callback check(string, bool);
+    callback open-chat(string);
+    background: #16171a;
+    border-radius: 12px;
+    horizontal-stretch: 1;
+    preferred-width: 0px;
+    min-width: 0px;
+    VerticalLayout {
+        alignment: start;
+        padding: 8px;
+        spacing: 8px;
+        HorizontalLayout {
+            padding-left: 4px;
+            padding-right: 4px;
+            Heading { text: root.column.name; font-size: 14px; horizontal-stretch: 1; overflow: elide; }
+            Sub { text: root.column.items.length; horizontal-alignment: right; }
+        }
+        for t in root.column.items: Rectangle {
+            background: T.card;
+            border-radius: 10px;
+            border-width: root.at == 2 ? 1px : 0px;
+            border-color: #6a3634;
+            min-height: lay.preferred-height;
+            accessible-role: list-item;
+            accessible-label: t.title + ", " + t.who + ", " + t.line;
+            lay := VerticalLayout {
+                padding: 10px;
+                spacing: 6px;
+                Text { text: t.title; color: T.ink; font-size: 14px; font-weight: 500; wrap: word-wrap; }
+                Sub { text: t.who; font-size: 12px; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 7px;
+                    if t.dot != "": VerticalLayout { alignment: start; padding-top: 4px; Dot { kind: t.dot; } }
+                    Sub { text: t.line; font-size: 12px; wrap: word-wrap; color: t.dot == "r" || t.dot == "w" ? T.amber : #c6c7ca; horizontal-stretch: 1; }
+                }
+                if t.id != "" && root.at == 3: Btn { text: "I checked it"; small: true; label: "Mark as checked: " + t.title; clicked => { root.check(t.id, true); } }
+                if t.id != "" && root.at == 4: HorizontalLayout { alignment: start; Btn { text: "Undo"; small: true; label: "Not checked: " + t.title; clicked => { root.check(t.id, false); } } }
+                if t.id != "" && t.chat != "" && root.at >= 1 && root.at <= 3: Btn { text: "Open chat"; small: true; primary: root.at == 2; label: "Open the chat of " + t.title; clicked => { root.open-chat(t.chat); } }
+            }
+        }
+        if root.column.items.length == 0: Sub { text: "Nothing here"; font-size: 12px; height: 26px; horizontal-alignment: center; }
+    }
+}
+
+// The agents' board: Kaito moves the cards by what really happens; only you mark one as checked. Checked work has its
+// own view, so the four columns that matter now get the room.
+component Board inherits VerticalLayout {
+    in property <[BoardColumn]> columns;
+    in property <bool> checked;
+    callback check(string, bool);
+    callback open-chat(string);
+    spacing: 10px;
+    if !root.checked: HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: 8px;
+        for i in 4: BoardCol { column: root.columns[i]; at: i; check(id, on) => { root.check(id, on); } open-chat(c) => { root.open-chat(c); } }
+    }
+    if root.checked: BoardCol { vertical-stretch: 1; column: root.columns[4]; at: 4; check(id, on) => { root.check(id, on); } }
+    Sub { vertical-stretch: 0; text: root.checked ? "Work you looked at. Undo puts a card back under Says done." : "\"Says done\" is the agent's word. Look at the result, then mark it as checked."; font-size: 12px; wrap: word-wrap; }
+}
 
 export component TasksPage inherits Rectangle {
     in property <[TaskColumn]> columns;
@@ -10,12 +78,18 @@ export component TasksPage inherits Rectangle {
     in property <string> offline-text;
     callback add(string);
     callback move(int, string);
-    callback touched();
+    in property <bool> ai;
+    in property <[BoardColumn]> board;
+    callback check(string, bool);
+    callback open-chat(string);
+    callback clear-board;
+    in-out property <int> tab; // 0 yours, 1 the agents'
+    property <bool> show-checked;
 
     // drag state: the card's index, the pointer x inside the board, and the column under it
     property <int> drag-idx: -1;
     property <length> drag-x;
-    property <int> over: drag-idx < 0 ? -1 : max(0, min(2, floor(drag-x / (kan.width / 3))));
+    property <int> over: drag-idx < 0 ? -1 : max(0, min(2, floor(drag-x / (root.width / 3))));
 
     function drop() {
         if (drag-idx >= 0 && over >= 0) { move(drag-idx, columns[over].key); }
@@ -23,9 +97,24 @@ export component TasksPage inherits Rectangle {
     }
 
     VerticalLayout {
-        spacing: 12px;
-        if root.offline: Sub { text: root.offline-text; font-size: 14px; }
-        kan := HorizontalLayout {
+        spacing: 10px;
+        if root.ai: HorizontalLayout {
+            spacing: 8px;
+            Seg { options: ["Mine", "Agents"]; current: root.tab; picked(i) => { root.tab = i; } }
+            Rectangle { horizontal-stretch: 1; }
+            if root.tab == 1: Mid { Btn { text: root.show-checked ? "Back to the board" : "Checked · " + root.board[4].items.length; small: true; clicked => { root.show-checked = !root.show-checked; } } }
+            if root.tab == 1: Mid { Btn { text: "Clear finished"; small: true; clicked => { root.clear-board(); } } }
+        }
+        if root.ai && root.tab == 1: Board {
+            vertical-stretch: 1;
+            columns: root.board;
+            checked: root.show-checked;
+            check(id, on) => { root.check(id, on); }
+            open-chat(c) => { root.open-chat(c); }
+        }
+        if root.offline && !(root.ai && root.tab == 1): Sub { text: root.offline-text; font-size: 14px; }
+        if !(root.ai && root.tab == 1): kan := HorizontalLayout {
+            vertical-stretch: 1;
             spacing: 12px;
             alignment: stretch;
             for col[ci] in root.columns: Rectangle {
@@ -63,7 +152,6 @@ export component TasksPage inherits Rectangle {
                             pointer-event(e) => {
                                 if (e.kind == PointerEventKind.up && root.drag-idx == t.idx) { root.drop(); }
                                 if (e.kind == PointerEventKind.cancel) { root.drag-idx = -1; }
-                                root.touched();
                             }
                         }
                         lay := VerticalLayout {
@@ -101,6 +189,6 @@ export component TasksPage inherits Rectangle {
                 }
             }
         }
-        Sub { text: "Drag cards between columns, or use →. Tasks due today show on the notch Today tab."; font-size: 12px; wrap: word-wrap; }
+        if !(root.ai && root.tab == 1): Sub { vertical-stretch: 0; text: "Drag cards between columns, or use →. Tasks due today show on the notch Today tab."; font-size: 12px; wrap: word-wrap; }
     }
 }

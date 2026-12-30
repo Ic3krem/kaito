@@ -1,5 +1,6 @@
 //! Controls page quick tiles and display brightness, on this PC. `read()` and the setters block (WinRT, WMI, DDC/CI):
 //! call them off the UI thread. Each value is None when Windows does not offer it here, so the tile says so.
+use super::{Display, Radio as Kind, Tiles};
 use windows::core::{BSTR, GUID, HSTRING};
 use windows::Devices::Radios::{Radio, RadioKind, RadioState};
 use windows::Networking::Connectivity::NetworkInformation;
@@ -24,29 +25,6 @@ const MODE_GUIDS: [GUID; 3] = [
 ];
 windows_core::link!("powrprof.dll" "system" fn PowerGetActualOverlayScheme(overlay: *mut GUID) -> u32);
 windows_core::link!("powrprof.dll" "system" fn PowerSetActiveOverlayScheme(overlay: GUID) -> u32);
-
-/// One brightness slider: the built-in screen (WMI) or an external monitor that answers DDC/CI.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Display { pub name: String, pub pct: u8, pub internal: bool }
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Tiles {
-    pub wifi: Option<bool>,
-    /// Connected network's profile name ("" when not connected).
-    pub wifi_name: String,
-    pub bt: Option<bool>,
-    pub mic_muted: Option<bool>,
-    pub mode: Option<usize>,
-    pub displays: Vec<Display>,
-    pub bt_devices: Vec<super::bt::BtDevice>,
-}
-
-impl Tiles {
-    /// Airplane = every radio this PC has is off (there is no public airplane switch; the tile turns them all off).
-    pub fn airplane(&self) -> Option<bool> {
-        match (self.wifi, self.bt) { (None, None) => None, (w, b) => Some(!w.unwrap_or(false) && !b.unwrap_or(false)) }
-    }
-}
 
 fn com() { unsafe { let _ = CoInitializeEx(None, COINIT_MULTITHREADED); } }
 
@@ -79,7 +57,8 @@ fn wifi_name() -> Option<String> {
 }
 
 /// Turn the Wi-Fi or Bluetooth radio on/off (`kind` None = both: the airplane tile).
-pub fn set_radio(kind: Option<RadioKind>, on: bool) -> Result<(), String> {
+pub fn set_radio(kind: Option<Kind>, on: bool) -> Result<(), String> {
+    let kind = kind.map(|k| match k { Kind::Wifi => RadioKind::WiFi, Kind::Bluetooth => RadioKind::Bluetooth });
     com();
     let access = Radio::RequestAccessAsync().and_then(|o| o.join()).map_err(|e| e.message())?;
     if access != windows::Devices::Radios::RadioAccessStatus::Allowed { return Err("Windows did not allow Kaito to change radios".into()); }

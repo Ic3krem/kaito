@@ -181,3 +181,4 @@ export async function readOpenCode() {
 }
 
 export const READERS = { claude: readClaude, codex: readCodex, antigravity: readAntigravity, opencode: readOpenCode };
+if (process.platform === 'darwin') delete READERS.antigravity; // not in the first Mac version

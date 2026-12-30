@@ -1,15 +1,7 @@
 //! Lock, sleep, restart, shut down. The menu asks first; these act at once.
+use super::Action;
 use windows::Win32::System::Power::SetSuspendState;
 use windows::Win32::System::Shutdown::LockWorkStation;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Action { Lock, Sleep, Restart, ShutDown }
-
-impl Action {
-    pub fn from_id(id: &str) -> Option<Action> {
-        Some(match id { "lock" => Action::Lock, "sleep" => Action::Sleep, "restart" => Action::Restart, "shutdown" => Action::ShutDown, _ => return None })
-    }
-}
 
 /// Err = text for a toast.
 pub fn run(a: Action) -> Result<(), String> {

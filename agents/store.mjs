@@ -7,7 +7,8 @@ export const CAP = 64 * 1024; // longest text kept per event (step output, logs)
 export const MODES = ['readonly', 'approvals', 'autonomous']; // Look only / Ask me first / Go ahead
 export const AGENT_MODES = MODES;
 export const CLASSES = ['edit', 'command', 'install', 'git', 'outside', 'network'];
-export const RUNTIMES = ['claude', 'codex', 'http'];
+export const RUNTIMES = ['claude', 'codex', 'http', 'agy'];
+export const LEADS = ['claude', 'codex', 'http']; // agy (Gemini by sign-in) takes no hand-off tools
 
 export class RpcError extends Error {
   constructor(code, message = code) { super(message); this.code = code; }
@@ -80,7 +81,7 @@ export function openStore(dir, brain = null) {
         folder: given ? path.resolve(given) : path.join(brain.ensureProject(slug, name), 'work'),
         mode: MODES.includes(d.mode) ? d.mode : bad('mode'),
         approve: Array.isArray(d.approve ?? []) && (d.approve ?? []).every(c => CLASSES.includes(c)) ? [...new Set(d.approve ?? [])] : bad('approve'),
-        brain: { runtime: RUNTIMES.includes(d.brain?.runtime ?? 'claude') ? d.brain?.runtime ?? 'claude' : bad('brain'), model: str(d.brain?.model, 'model', false), ...(d.brain?.provider ? { provider: str(d.brain.provider, 'provider') } : {}) },
+        brain: { runtime: LEADS.includes(d.brain?.runtime ?? 'claude') ? d.brain?.runtime ?? 'claude' : bad('brain'), model: str(d.brain?.model, 'model', false), ...(d.brain?.provider ? { provider: str(d.brain.provider, 'provider') } : {}) },
       };
       if (!isDir(p.folder)) throw new RpcError('folder_missing');
       if (brain) brain.ensureProject(slug, name);
@@ -139,6 +140,20 @@ export function openStore(dir, brain = null) {
     };
   }
 
+  // simple = Kaito's suggested team (team.mjs), advanced = the list above. Whoever changed that list starts in advanced.
+  const tFile = path.join(dir, 'team.json');
+  const plain = all => JSON.stringify(all.map(a => [a.name, a.goodAt, a.runtime, a.model, a.instructions, a.mode ?? '', a.auth, a.tools?.length ?? 0]));
+  const untouched = () => !fs.existsSync(aFile) || plain(readJson(aFile, [])) === plain(DEFAULT_AGENTS.reduce((all, a) => [...all, build(a, all)], []));
+  const team = {
+    mode: () => readJson(tFile, {}).mode ?? (untouched() ? 'simple' : 'advanced'),
+    /** Advanced starts from the suggested team unless the owner has a list of their own. */
+    setMode(mode, suggested = []) {
+      if (!['simple', 'advanced'].includes(mode)) bad('team mode');
+      if (mode === 'advanced' && untouched() && suggested.length) writeJson(aFile, suggested.reduce((all, a) => [...all, build(a, all)], []));
+      writeJson(tFile, { mode });
+    },
+  };
+
   const chats = {
     meta(id) {
       const line = fs.readFileSync(chatFile(id), 'utf8').split('\n', 1)[0];
@@ -183,5 +198,5 @@ export function openStore(dir, brain = null) {
     },
   };
 
-  return { dir, projects, agents, chats };
+  return { dir, projects, agents, chats, team };
 }

@@ -1,0 +1,34 @@
+# Builds the Mac installer and tries the app inside it. Keeps the .dmg as a download of this run; publishes nothing.
+name: mac-app
+on:
+  push: { branches: [mac] }
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  dmg:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            kaito-notch/target
+          key: mac-app-${{ hashFiles('kaito-notch/Cargo.lock') }}
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 10.0.x }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: bash tools/pack-mac.sh 3.0.0
+      - uses: actions/upload-artifact@v4
+        with: { name: Kaito-dmg, path: out/release/*.dmg }
+      - name: install from the .dmg and use it
+        run: |
+          at=$(hdiutil attach -nobrowse -readonly out/release/Kaito-3.0.0.dmg | sed -n 's/.*\(\/Volumes\/.*\)/\1/p')
+          cp -R "$at/Kaito.app" /Applications/; hdiutil detach "$at"
+          mkdir -p out/core-pub; ln -sf /Applications/Kaito.app/Contents/Resources/Kaito.Core out/core-pub/Kaito.Core
+          KAITO_FAKE_NOTCH=185x32 bash tools/mac-shot.sh /Applications/Kaito.app/Contents/MacOS/Kaito pictures/app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: pictures-app, path: pictures }

@@ -1,6 +1,5 @@
 // Controls page (.tiles + .duo cards): every control acts on this PC (src/system).
-import { Slider } from "std-widgets.slint";
-import { T, Heading, Sub, Btn, Card, Dot } from "theme.slint";
+import { T, Heading, Sub, Btn, Card, Dot, Slide } from "theme.slint";
 import { SoundCard } from "sound.slint";
 
 // state: 1 on, 0 off, -1 not available on this PC. A click asks for the other state; Rust answers by re-reading.
@@ -132,7 +131,8 @@ export component ControlsPage inherits Rectangle {
     VerticalLayout {
         spacing: 10px;
         alignment: start;
-        HorizontalLayout {
+        // not in the first Mac version: quick tiles, brightness, Bluetooth, the colour picker, GPU
+        if !T.mac: HorizontalLayout {
             spacing: 8px;
             Tile { name: "Wi-Fi"; state: root.wifi; on-text: root.wifi-text; off-text: "Off"; toggled(on) => { root.tile("wifi", on); } }
             Tile { name: "Bluetooth"; state: root.bt; on-text: "On"; off-text: "Off"; toggled(on) => { root.tile("bt", on); } }
@@ -160,7 +160,7 @@ export component ControlsPage inherits Rectangle {
                     set-volume(v) => { root.set-volume(v); }
                     set-output(i) => { root.set-output(i); }
                 }
-                Card {
+                if !T.mac: Card {
                     VerticalLayout {
                         padding: 14px;
                         spacing: 8px;
@@ -169,7 +169,7 @@ export component ControlsPage inherits Rectangle {
                         for d[i] in root.displays: HorizontalLayout {
                             spacing: 8px;
                             Text { text: d.name; color: T.ink; font-size: 14px; width: 120px; vertical-alignment: center; overflow: elide; }
-                            Slider { minimum: 0; maximum: 100; value: d.pct; accessible-label: d.name; released(v) => { root.set-brightness(i, round(v)); } }
+                            Slide { value: d.pct; label: d.name; released(v) => { root.set-brightness(i, round(v)); } }
                         }
                         Sub { text: "External monitors change over DDC/CI when the monitor allows it."; font-size: 12px; wrap: word-wrap; }
                     }
@@ -196,6 +196,7 @@ export component ControlsPage inherits Rectangle {
                             Btn { text: root.running ? "Pause" : "Start"; primary: true; clicked => { root.running = !root.running; } }
                             Btn { text: "Reset"; clicked => { root.running = false; root.left = root.timer-base[root.timer-mode]; } }
                         }
+                        Sub { text: "Runs while this page is open. The notch's Focus timer keeps going."; font-size: 12px; wrap: word-wrap; }
                     }
                 }
             }
@@ -203,7 +204,7 @@ export component ControlsPage inherits Rectangle {
                 spacing: 10px;
                 alignment: start;
                 horizontal-stretch: 1;
-                Card {
+                if !T.mac: Card {
                     VerticalLayout {
                         padding: 14px;
                         spacing: 6px;
@@ -234,9 +235,9 @@ export component ControlsPage inherits Rectangle {
                         HorizontalLayout {
                             spacing: 6px;
                             alignment: start;
-                            for c in [{ id: "screenshot", t: "Screenshot" }, { id: "record", t: "Record clip" }, { id: "colour", t: "Colour picker" }]: Btn { text: c.t; small: true; clicked => { root.tool(c.id); } }
+                            for c in [{ id: "screenshot", t: "Screenshot" }, { id: "record", t: "Record clip" }, { id: "colour", t: "Colour picker" }]: Btn { visible: !T.mac || c.id != "colour"; text: c.t; small: true; clicked => { root.tool(c.id); } }
                         }
-                        Sub { text: "Colour picker: point at any colour; after 3 seconds its hex code is copied."; font-size: 12px; wrap: word-wrap; }
+                        if !T.mac: Sub { text: "Colour picker: point at any colour; after 3 seconds its hex code is copied."; font-size: 12px; wrap: word-wrap; }
                     }
                 }
                 Card {
@@ -245,9 +246,9 @@ export component ControlsPage inherits Rectangle {
                         spacing: 6px;
                         Heading { text: "System"; font-size: 14px; }
                         Stat { name: "CPU"; value: root.cpu; unit: "%"; }
-                        Stat { name: "GPU"; value: root.gpu; unit: "%"; }
+                        if !T.mac: Stat { name: "GPU"; value: root.gpu; unit: "%"; }
                         Stat { name: "RAM"; value: root.ram; unit: "%"; }
-                        Stat { name: "Disk C:"; value: root.disk; unit: "% full"; }
+                        Stat { name: T.mac ? "Disk" : "Disk C:"; value: root.disk; unit: "% full"; }
                         Stat { name: "Network"; value: root.net; unit: " MB/s"; scale: 10; decimals: 1; }
                     }
                 }
@@ -268,7 +269,7 @@ export component ControlsPage inherits Rectangle {
                         if root.confirm != "": VerticalLayout {
                             spacing: 8px;
                             Sub {
-                                text: root.confirm == "sleep" ? "Put the PC to sleep now?" : (root.confirm == "restart" ? "Restart now?" : "Shut down now?") + " Apps get the usual request to close; unsaved work may ask first.";
+                                text: root.confirm == "sleep" ? "Put the " + T.pc + " to sleep now?" : (root.confirm == "restart" ? "Restart now?" : "Shut down now?") + " Apps get the usual request to close; unsaved work may ask first.";
                                 font-size: 13px;
                                 wrap: word-wrap;
                             }
@@ -288,6 +289,6 @@ export component ControlsPage inherits Rectangle {
                 }
             }
         }
-        Sub { text: "Everything here acts on this PC. Tiles refresh every 5 seconds while this page is open."; font-size: 12px; wrap: word-wrap; }
+        Sub { text: T.mac ? "Everything here acts on this Mac." : "Everything here acts on this PC. Tiles refresh every 5 seconds while this page is open."; font-size: 12px; wrap: word-wrap; }
     }
 }

@@ -8,8 +8,10 @@ use crate::lyrics::{self, Lyrics, Query};
 use crate::signals::{MediaCmd, MediaSession, NowPlaying, Signal};
 use super::text_input::TextInput;
 use super::thread::Thread;
+use crate::camera::{ROW, WING};
 use crate::ink::{Edge, OPEN_SIDE, OPEN_WIDE};
 use crate::notch::{GameMode, RectF};
+use crate::sound::Sound;
 use skia_safe::{Canvas, Paint, PaintStyle};
 use std::{cell::RefCell, time::Instant};
 
@@ -67,7 +69,7 @@ const APPROVAL_SIDE: f32 = 2.0 * 54.0 + 38.0;
 const DAY_MS: i64 = 86_400_000;
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const WD: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const PLACE_AI: &str = "Ask Kaito…   Ctrl+Alt+K";
+const PLACE_AI: &str = if cfg!(target_os = "macos") { "Ask Kaito…   Ctrl+Option+K" } else { "Ask Kaito…   Ctrl+Alt+K" };
 const PLACE_QUICK: &str = "Quick add: task, reminder or event…";
 
 /// What the chat window opens with: text to send, or the chat to show.
@@ -76,6 +78,8 @@ pub struct ChatOpen { pub ask: String, pub chat: Option<String> }
 
 pub struct Island {
     pub s: State,
+    /// (width, height) of the camera notch the island is wrapped around; the host sets it for the top edge only.
+    pub camera: Option<(f32, f32)>,
     pub tab: Tab,
     ai: bool,
     pub ask: TextInput,
@@ -99,16 +103,26 @@ pub struct Island {
     /// kaito-agents' agents and projects lists and kaito-core's `{provider: bool}` key status, as replied (menu pages).
     pub ai_agents: serde_json::Value,
     pub projects: serde_json::Value,
+    /// Which team is used ({mode}), the starter skills and the agents' board (agents/team.mjs, skills.mjs, board.mjs).
+    pub team: serde_json::Value,
+    pub skills: serde_json::Value,
+    pub board: serde_json::Value,
     pub keys: serde_json::Value,
     /// kaito-agents' workflow API: its keys (no secrets) and `{active, port}`.
     pub api_keys: serde_json::Value,
     pub api: serde_json::Value,
     /// AI plan limits relayed by kaito-core (empty until kaito-agents publishes).
     pub limits: Vec<crate::limits::AiLimit>,
+    /// Claude Code and Codex sessions; None = no list yet, so the first one raises nothing.
+    pub ai_sessions: Option<Vec<crate::sessions::Session>>,
+    /// A sound to play, drained by the host.
+    pub sound_out: Option<Sound>,
     /// Music/volume/battery come from Windows (signals) instead of the sample.
     pub media_live: bool,
+    /// `Signal::NoMedia` came.
+    pub media_off: bool,
     battery_live: bool,
-    np: Option<NowPlaying>,
+    pub np: Option<NowPlaying>,
     /// Live media sessions for the menu's Media chips (empty = sample or none).
     pub sessions: Vec<MediaSession>,
     /// The drop zone under a dragged file.
@@ -143,8 +157,8 @@ pub struct Island {
 impl Island {
     pub fn sample() -> Self {
         Island {
-            s: State::sample(), tab: Tab::Today, ai: true, ask: TextInput::new(500), add: TextInput::new(500), add_open: false,
-            focus: None, clock: String::new(), live: None, core_out: Vec::new(), chat_out: None, thread: Thread::default(), open: false, unread: false, git: Default::default(), git_new: false, ai_agents: serde_json::Value::Null, projects: serde_json::Value::Null, keys: serde_json::Value::Null, api_keys: serde_json::Value::Null, api: serde_json::Value::Null, limits: Vec::new(), media_live: false, battery_live: false, np: None, sessions: Vec::new(), hot: None, cover: None, media_out: Vec::new(), lyrics_pref: None, lyrics_out: Vec::new(), pref_out: None, lyrics: None, lyrics_asked: String::new(), lyrics_view: false, sent_until: 0, cal: None, cal_view: None, cal_sel: None, cal_week_on: false, meet_skip: None, cal_err: false, runs: Vec::new(), ai_off_ask: None, fade: [0.0; 3], hits: RefCell::new(Vec::new()),
+            s: State::sample(), camera: None, tab: Tab::Today, ai: true, ask: TextInput::new(500), add: TextInput::new(500), add_open: false,
+            focus: None, clock: String::new(), live: None, core_out: Vec::new(), chat_out: None, thread: Thread::default(), open: false, unread: false, git: Default::default(), git_new: false, ai_agents: serde_json::Value::Null, projects: serde_json::Value::Null, team: serde_json::Value::Null, skills: serde_json::Value::Null, board: serde_json::Value::Null, keys: serde_json::Value::Null, api_keys: serde_json::Value::Null, api: serde_json::Value::Null, limits: Vec::new(), ai_sessions: None, sound_out: None, media_live: false, media_off: false, battery_live: false, np: None, sessions: Vec::new(), hot: None, cover: None, media_out: Vec::new(), lyrics_pref: None, lyrics_out: Vec::new(), pref_out: None, lyrics: None, lyrics_asked: String::new(), lyrics_view: false, sent_until: 0, cal: None, cal_view: None, cal_sel: None, cal_week_on: false, meet_skip: None, cal_err: false, runs: Vec::new(), ai_off_ask: None, fade: [0.0; 3], hits: RefCell::new(Vec::new()),
         }
     }
 
@@ -158,6 +172,7 @@ impl Island {
             self.s.apps.retain(|a| a.id.is_none());
             for a in &mut self.s.agents { a.busy = false; }
             self.runs.clear();
+            self.ai_sessions = None;
             self.ai_off_ask = None;
             self.thread = Thread::default();
             self.unread = false;
@@ -221,6 +236,7 @@ impl Island {
         let s = &self.s;
         let line = |kind, text: String| TopLine { kind, text, act: None, music: false };
         if s.game == Some(GameMode::Stats) {
+            if cfg!(target_os = "macos") { return line(TopKind::Stats, format!("CPU {:>2}% · RAM {:.1} GB", s.stats.0, s.stats.2)); }
             return line(TopKind::Stats, format!("CPU {:>2}% · GPU {:>2}% · RAM {:.1} GB", s.stats.0, s.stats.1, s.stats.2));
         }
         if let Some(t) = s.toast.as_ref().filter(|t| t.kind == TopKind::Vol) { return line(TopKind::Vol, t.text.clone()); }
@@ -259,7 +275,7 @@ impl Island {
         let mut v = Vec::new();
         if !stats { v.push((Item::Eyes, 15.0)); }
         if t.music && !stats { v.push((Item::Eq, 10.0)); }
-        if !matches!(t.kind, TopKind::None | TopKind::Stats) { v.push((Item::Ico, if t.kind == TopKind::Chg { 24.0 } else { 14.0 })); }
+        if !matches!(t.kind, TopKind::None | TopKind::Stats) { v.push((Item::Ico, if t.kind == TopKind::Chg || self.camera.is_some() && t.kind == TopKind::Low { 24.0 } else { 14.0 })); }
         let f = font(W::Regular, 12.5);
         // With synced lyrics the width is fixed per song, so the pill does not resize on every line.
         let tw = if t.music && self.synced().is_some() { width(&self.s.tracks[self.s.mus.i].t, &f).max(320.0) } else { width(&t.text, &f) };
@@ -274,15 +290,62 @@ impl Island {
 
     /// measure(): (pill width, open height) for this edge. Pill width is capped at the open width.
     pub fn measure(&self, edge: Edge) -> (f32, f32) {
+        let shelf = if self.s.shelf.is_empty() { 0.0 } else { SHELF_ROW };
+        let open_h = self.head() + self.pane_h(edge.is_side()) + FOOT + shelf;
+        if let Some((cw, _)) = self.camera { return (self.row_w().max(cw + 2.0 * self.wing()).min(self.wide()), open_h); }
         let items = self.pill_items();
         let w = 22.0 + items.iter().map(|i| i.1).sum::<f32>() + 10.0 * (items.len().saturating_sub(1)) as f32;
-        let shelf = if self.s.shelf.is_empty() { 0.0 } else { SHELF_ROW };
-        (w.min(OPEN_WIDE), HEAD + self.pane_h(edge.is_side()) + FOOT + shelf)
+        (w.min(OPEN_WIDE), open_h)
+    }
+
+    /// Height of the row with the tabs: as tall as the camera when there is one.
+    fn head(&self) -> f32 { self.camera.map_or(HEAD, |(_, h)| HEAD.max(h)) }
+
+    /// Nothing to tell but the time.
+    pub fn idle(&self) -> bool {
+        let t = self.top_line(0);
+        t.kind == TopKind::None && t.text == self.clock && !self.s.mic && !self.s.cam
+    }
+
+    /// Items beside the camera (left: eyes and sign; right: dots and count) and in the row under it.
+    fn beside(i: Item) -> bool { !matches!(i, Item::Text | Item::VBar | Item::Pact) }
+
+    /// Width of each wing: 40, or what the fuller side needs (padding 8, gap 6).
+    fn wing(&self) -> f32 {
+        let side = |left: bool| {
+            let w: Vec<f32> = self.pill_items().iter().filter(|(i, _)| Self::beside(*i) && matches!(i, Item::Eyes | Item::Eq | Item::Ico) == left).map(|i| i.1).collect();
+            16.0 + w.iter().sum::<f32>() + 6.0 * w.len().saturating_sub(1) as f32
+        };
+        WING.max(side(true)).max(side(false))
+    }
+
+    /// Width of the row under the camera (padding 14, gap 10).
+    fn row_w(&self) -> f32 {
+        let w: Vec<f32> = self.pill_items().iter().filter(|(i, _)| !Self::beside(*i)).map(|i| i.1).collect();
+        28.0 + w.iter().sum::<f32>() + 10.0 * w.len().saturating_sub(1) as f32
+    }
+
+    /// Width of the open island on the top and bottom edges: 560, or more when the tabs need it beside the camera.
+    pub fn wide(&self) -> f32 {
+        let Some((cw, _)) = self.camera else { return OPEN_WIDE };
+        let (_, l, r) = self.split_tabs();
+        OPEN_WIDE.max(cw + 2.0 * l.max(r))
+    }
+
+    fn tab_w(&self, t: Tab, f: &skia_safe::Font) -> f32 { width(tab_label(t, false), f) + 16.0 + if t == Tab::Chat && self.warn() { 19.0 } else { 0.0 } }
+
+    /// How many tabs go left of the camera, and the width each side needs with eyes left and gear right.
+    // ponytail: the island widens until both fit; a second row is needed only on a screen under ~700 pt, and no notched Mac has one
+    fn split_tabs(&self) -> (usize, f32, f32) {
+        let f = font(W::Semibold, 11.0);
+        let w: Vec<f32> = self.tabs().iter().map(|t| self.tab_w(*t, &f) + 2.0).collect();
+        (0..=w.len()).map(|n| (n, 11.0 + 15.0 + 8.0 + w[..n].iter().sum::<f32>() + 6.0, 6.0 + w[n..].iter().sum::<f32>() + 29.0 + 11.0))
+            .min_by(|a, b| a.1.max(a.2).total_cmp(&b.1.max(b.2))).unwrap()
     }
 
     fn pane_h(&self, side: bool) -> f32 {
         (if side { self.side_pane_h() } else {
-            match self.tab { Tab::Calendar => CAL_PANE, Tab::Chat => self.chat_h(OPEN_WIDE, CHAT_PANE), Tab::Github => GIT_PANE, _ => PANE }
+            match self.tab { Tab::Calendar => CAL_PANE, Tab::Chat => self.chat_h(self.wide(), CHAT_PANE), Tab::Github => GIT_PANE, _ => PANE }
         }) + if self.lyrics_asking() { LYR_ASK } else { 0.0 }
     }
 
@@ -424,8 +487,8 @@ impl Island {
                     let url = m.and_then(|m| m.join);
                     return url.map(Action::OpenUrl).unwrap_or(Action::Relayout);
                 }
-                self.s.toast = None;
-                Action::Relayout
+                let open = self.s.toast.take().and_then(|t| t.act).as_deref() == Some("Open");
+                if open { Action::OpenMenuPage("sessions") } else { Action::Relayout }
             }
             Hit::PPlay => { s.pomo.run = !s.pomo.run; if !s.pomo.run { self.release_held(now); } Action::Relayout }
             Hit::PReset => { s.pomo.run = false; s.pomo.left = s.pomo.len; self.release_held(now); Action::Relayout }
@@ -465,14 +528,8 @@ impl Island {
                 if self.media_live { self.media_out.push(MediaCmd::SetVolume(self.s.vol)); }
                 Action::None
             }
-            Hit::Allow | Hit::Deny if s.apps.first().is_some_and(|a| a.id.is_some()) => {
-                let a = s.apps.remove(0);
-                self.core_out.push(("approval.answer".into(), serde_json::json!({ "id": a.id, "allow": h == Hit::Allow })));
-                Action::Relayout
-            }
             Hit::Allow | Hit::Deny => {
-                if !s.apps.is_empty() { s.apps.remove(0); }
-                if let Some(a) = s.agents.get_mut(1) { a.t = if h == Hit::Allow { "running tests" } else { "replanning" }.into(); }
+                if let Some(a) = s.apps.first() { let id = a.id.clone().unwrap_or_default(); self.answer(&id, h == Hit::Allow); }
                 Action::Relayout
             }
             Hit::Input(id) => { self.focus = Some(id); Action::Focus(id) }
@@ -550,6 +607,7 @@ impl Island {
                 self.s.vol = level;
                 user_change && self.toast(TopKind::Vol, &if muted { "Muted".to_string() } else { format!("{level}%") }, 1800, None, now)
             }
+            Signal::NoMedia => { self.media_off = true; false }
             Signal::Sessions(s) => { self.sessions = s; false }
             Signal::Outputs(outs) => {
                 if outs.is_empty() { return false; }
@@ -652,7 +710,15 @@ impl Island {
         if self.s.apps.iter().any(|a| a.id.as_deref() == Some(id)) { return false; }
         let str_of = |k: &str| r[k].as_str().unwrap_or_default().to_string();
         self.s.apps.push(App { who: str_of("agent"), cmd: str_of("detail"), id: Some(id.into()), cls: str_of("cls") });
+        self.chime(Sound::Ask);
         true
+    }
+
+    /// Allow or deny one waiting request, by id: the queue may have moved since the menu drew it. "" = the first sample request.
+    pub fn answer(&mut self, id: &str, allow: bool) {
+        let Some(i) = self.s.apps.iter().position(|a| a.id.as_deref().unwrap_or_default() == id) else { return };
+        if self.s.apps.remove(i).id.is_some() { self.core_out.push(("approval.answer".into(), serde_json::json!({ "id": id, "allow": allow }))); }
+        else if let Some(a) = self.s.agents.get_mut(1) { a.t = if allow { "running tests" } else { "replanning" }.into(); }
     }
 
     /// approval.cleared: answered here, in the chat window, or denied by a cancel.
@@ -687,8 +753,39 @@ impl Island {
                 a.busy = true;
                 if let Some(t) = st["task"].as_str() { a.t = short(t); } else if let Some(t) = st["tool"].as_str() { a.t = format!("using {t}"); }
             }
-            other => { a.busy = false; a.t = match other { "done" => "done", "failed" => "failed", _ => "stopped" }.into(); }
+            other => {
+                a.busy = false;
+                a.t = match (other, st["files"].as_array().map_or(0, Vec::len)) {
+                    ("done", 0) => "says done".into(),
+                    ("done", n) => format!("says done · {n} changed file{} in the project", if n == 1 { "" } else { "s" }),
+                    ("failed", _) => "failed".into(),
+                    _ => "stopped".into(),
+                };
+            }
         }
+    }
+
+    /// Silent in focus time and over a full-screen app.
+    fn chime(&mut self, s: Sound) {
+        if !(self.s.pomo.run && self.s.pomo.focus) && self.s.game.is_none() { self.sound_out = Some(s); }
+    }
+
+    /// The sessions list. True when it raised a toast that should wake the pill.
+    pub fn apply_sessions(&mut self, v: &serde_json::Value, now: u64) -> bool {
+        if !self.ai { return false; }
+        let new = crate::sessions::parse(v);
+        let old = self.ai_sessions.replace(new.clone());
+        let (ask, done) = crate::sessions::changes(old.as_deref().unwrap_or(&new), &new);
+        let (kind, sound, text) = match (&ask[..], &done[..]) {
+            ([s], _) if s.state == "quiet" => (TopKind::None, Sound::Ask, format!("{} has gone quiet", s.name)),
+            ([s], _) => (TopKind::None, Sound::Ask, format!("{} needs you", s.name)),
+            ([_, ..], _) => (TopKind::None, Sound::Ask, format!("{} sessions need you", ask.len())),
+            ([], [s]) => (TopKind::Done, Sound::Done, format!("{} says it is done", s.name)),
+            ([], [_, ..]) => (TopKind::Done, Sound::Done, format!("{} sessions say they are done", done.len())),
+            _ => return false,
+        };
+        self.chime(sound);
+        self.toast(kind, &text, 6000, Some("Open"), now)
     }
 
     /// chat.done. True when it raised a toast that should wake the pill (your own Stop shows nothing).
@@ -697,6 +794,7 @@ impl Island {
         let mine = d["chatId"].is_string() && d["chatId"].as_str() == self.thread.chat.as_deref();
         if mine && self.chat_on_screen() { return false; } // you are looking at it
         if d["ok"].as_bool() == Some(true) {
+            self.chime(Sound::Done);
             let answer = if mine { self.unread = true; self.thread.headline() } else { None };
             let text = answer.map_or("Kaito finished".into(), |a| format!("Kaito: {a}"));
             return self.toast(TopKind::Done, &text, 5000, None, now);
@@ -708,8 +806,10 @@ impl Island {
             "not_installed" => "tool not installed",
             "unreachable" => "can't reach the model",
             "folder_missing" => "project folder missing",
-            other => other,
-        }.to_string();
+            "claude_error" => "Claude had an error",
+            "codex_error" => "Codex had an error",
+            _ => "something went wrong",
+        };
         self.toast(TopKind::Low, &format!("Kaito stopped: {why}"), 4000, None, now)
     }
 
@@ -864,7 +964,7 @@ impl Island {
         cv.clip_rect(kit::rect(geo), None, true);
         let side = edge.is_side();
         if self.fade[2] > 0.0 { layer(cv, self.fade[2], |cv| self.paint_bump(cv, geo, side, pose, now)); }
-        let iw = if self.fade[1] > 0.0 { if side { OPEN_SIDE } else { OPEN_WIDE } } else { pill_w };
+        let iw = if self.fade[1] > 0.0 { if side { OPEN_SIDE } else { self.wide() } } else { pill_w };
         let top = if edge == Edge::Bottom && self.fade[1] == 0.0 { (geo.h - HEAD).max(0.0) } else { 0.0 };
         let b = RectF { x: geo.x + (geo.w - iw) / 2.0, y: geo.y + top, w: iw, h: open_h };
         if self.fade[0] > 0.0 && self.fade[1] < 1.0 { layer(cv, self.fade[0] * (1.0 - self.fade[1]), |cv| self.paint_pill_head(cv, b, now)); }
@@ -890,6 +990,12 @@ impl Island {
     }
 
     fn paint_bump(&self, cv: &Canvas, geo: RectF, side: bool, p: EyePose, now: u64) {
+        let (mid, n) = (geo.x + geo.w / 2.0, self.s.mic as u8 + self.s.cam as u8);
+        // around a camera: eyes in the left wing, dots in the right one
+        let (geo, dots) = match self.camera {
+            Some((cw, _)) => (RectF { x: mid - cw / 2.0 - WING, w: WING, ..geo }, mid + cw / 2.0 + WING / 2.0 - 7.0 * (n as f32 - 1.0)),
+            None => (geo, mid + 17.0),
+        };
         let (cx, cy) = (geo.x + geo.w / 2.0, geo.y + geo.h / 2.0);
         let h = if p.sleepy { 2.0 } else if p.happy { 6.0 } else { self.eye_h() * blink(now) };
         let gap = if side { 4.0 } else { 5.0 };
@@ -899,12 +1005,11 @@ impl Island {
             let (ex, ey) = (cx + off - 2.5, cy - h / 2.0);
             rrect(cv, RectF { x: ex + p.dx, y: ey + p.dy, w: 5.0, h }, 2.5_f32.min(h / 2.0), self.eye_color());
         }
-        let n = self.s.mic as u8 + self.s.cam as u8;
         if n > 0 {
             let mut k = 0.0;
             for (on, c) in [(self.s.mic, 0xff9f0a), (self.s.cam, 0x30d158)] {
                 if !on { continue; }
-                let (x, y) = if side { (cx, cy + 14.0 + k) } else { (cx + 17.0 + k, cy) };
+                let (x, y) = if side { (cx, cy + 14.0 + k) } else { (dots + k, cy) };
                 circle(cv, x, y, 4.0, rgba(c, 1.0));
                 k += 14.0;
             }
@@ -913,10 +1018,24 @@ impl Island {
 
     fn paint_pill_head(&self, cv: &Canvas, b: RectF, now: u64) {
         let t = self.top_line(now);
-        let cy = b.y + HEAD / 2.0;
-        let mut x = b.x + 11.0;
+        let (mut cy, mut x) = (b.y + HEAD / 2.0, b.x + 11.0);
         let max_text = b.w - 22.0 - self.pill_items().iter().filter(|i| i.0 != Item::Text).map(|i| i.1 + 10.0).sum::<f32>();
+        // around a camera: where the next thing goes in the right wing and in the centred row under it
+        let max_text = if self.camera.is_some() { b.w - 28.0 - self.pill_items().iter().filter(|i| matches!(i.0, Item::VBar | Item::Pact)).map(|i| i.1 + 10.0).sum::<f32>() } else { max_text };
+        let mut row = b.x + (b.w - self.row_w().min(b.w)) / 2.0 + 14.0;
+        let mut right = b.x + b.w / 2.0 + self.camera.map_or(0.0, |c| c.0 / 2.0) + 8.0;
         for (item, w) in self.pill_items() {
+            let mut gap = 10.0;
+            if let Some((cw, ch)) = self.camera {
+                let mid = b.x + b.w / 2.0;
+                (cy, x, gap) = match item {
+                    Item::Eyes => (ch / 2.0, mid - cw / 2.0 - self.wing() + 8.0, 6.0),
+                    Item::Eq | Item::Ico => (ch / 2.0, x, 6.0),
+                    Item::SDots | Item::Ind => (ch / 2.0, right, 6.0),
+                    _ => (ch + ROW / 2.0 - 2.0, row, 10.0),
+                };
+                match item { Item::SDots | Item::Ind => right += w + gap, i if !Self::beside(i) => row += w.min(max_text.max(20.0)) + gap, _ => {} }
+            }
             match item {
                 Item::Eyes => self.paint_eyes(cv, x, cy, now),
                 Item::Eq => {
@@ -948,22 +1067,23 @@ impl Island {
                     self.push(r, Hit::Pact);
                 }
                 Item::Ind => {
-                    let r = RectF { x: b.x + b.w - 11.0 - w, y: cy - 9.0, w, h: 18.0 };
+                    let r = RectF { x: if self.camera.is_some() { x } else { b.x + b.w - 11.0 - w }, y: cy - 9.0, w, h: 18.0 };
                     rrect(cv, r, 9.0, rgba(0xffb020, 1.0));
                     text_center(cv, &self.s.apps.len().to_string(), r, &font(W::Bold, 10.5), rgba(0x1d1300, 1.0));
                 }
             }
-            x += w + 10.0;
+            x += w + gap;
         }
     }
 
     fn paint_open(&self, cv: &Canvas, b: RectF, side: bool, now: u64) {
-        let cy = b.y + HEAD / 2.0;
+        let cy = b.y + self.head() / 2.0;
         self.paint_eyes(cv, b.x + 11.0, cy, now);
         // right group first (.hbat, .hclk; top edges only), then .tabs (flex:1, centred, gear last) between
         // the eyes and that group: head padding 11, gap 10.
         let mut right = b.x + b.w - 11.0;
-        if !side {
+        // the Mac's own menu bar shows both, right beside the camera
+        if !side && self.camera.is_none() {
             right -= text_right(cv, &self.clock, right, cy, &font(W::Regular, 12.0), white(0.6)) + 10.0;
             if let Some(bat) = self.s.bat {
                 let pct = format!("{}%", bat.pct);
@@ -974,19 +1094,24 @@ impl Island {
         }
         let f = font(W::Semibold, if side { 10.5 } else { 11.0 });
         let tabs = self.tabs();
-        let label = |t: Tab| match t { Tab::Today => "Today", Tab::Calendar => "Calendar", Tab::Agents => "Agents", Tab::Music => "Music", Tab::Chat => "Chat", Tab::Github => if side { "Git" } else { "GitHub" } };
+        let label = |t: Tab| tab_label(t, side);
         let (pad, gap): (f32, f32) = if side { (7.0, 1.0) } else { (10.0, 2.0) };
         // a side edge has no room for the count: the label turns amber (like the eyes)
         let badge = self.warn() && !side;
         // never push the gear out: tighter tabs when there are many
         let left = b.x + 11.0 + 15.0 + if side { 6.0 } else { 10.0 };
         let fixed = tabs.iter().map(|t| width(label(*t), &f)).sum::<f32>() + 13.0 + gap * tabs.len() as f32 + if badge { 19.0 } else { 0.0 };
-        let pad = pad.min((right - left - fixed) / (2.0 * (tabs.len() + 1) as f32)).max(1.0);
+        let pad = if self.camera.is_some() { 8.0 } else { pad.min((right - left - fixed) / (2.0 * (tabs.len() + 1) as f32)).max(1.0) };
         let tw: Vec<f32> = tabs.iter().map(|t| width(label(*t), &f) + 2.0 * pad + if *t == Tab::Chat && badge { 19.0 } else { 0.0 }).collect();
         let gear_w = 13.0 + 2.0 * pad;
         let total = tw.iter().sum::<f32>() + gear_w + gap * tabs.len() as f32;
         let mut x = left + ((right - left - total) / 2.0).max(0.0);
-        for (t, w) in tabs.iter().zip(&tw) {
+        // around a camera: the first tabs end at its left side, the rest and the gear start at its right side
+        let mid = b.x + b.w / 2.0;
+        let around = self.camera.map(|(cw, _)| { let n = self.split_tabs().0; (n, mid + cw / 2.0 + 6.0, mid - cw / 2.0 - 4.0 - tw[..n].iter().map(|w| w + gap).sum::<f32>()) });
+        if let Some((_, _, l)) = around { x = l; }
+        for (i, (t, w)) in tabs.iter().zip(&tw).enumerate() {
+            if let Some((n, r, _)) = around { if i == n { x = r; } }
             let r = RectF { x, y: cy - 11.0, w: *w, h: 22.0 };
             let on = *t == self.tab;
             if on { rrect(cv, r, 11.0, white(0.14)); }
@@ -994,16 +1119,17 @@ impl Island {
             if *t == Tab::Chat && badge {
                 let c = RectF { x: x + w - pad - 14.0, y: cy - 7.0, w: 14.0, h: 14.0 };
                 rrect(cv, c, 7.0, rgba(0xffb020, 1.0));
-                text_center(cv, &self.s.apps.len().to_string(), c, &font(W::Bold, 9.5), rgba(0x1d1300, 1.0));
+                text_center(cv, &self.s.apps.len().to_string(), c, &font(W::Bold, 10.0), rgba(0x1d1300, 1.0));
             }
             self.push(r, Hit::Tab(*t));
             x += w + gap;
         }
+        if let Some((n, r, _)) = around { if n == tabs.len() { x = r; } }
         let g = RectF { x, y: cy - 11.0, w: gear_w, h: 22.0 };
         gear(cv, g.x + gear_w / 2.0, cy);
         self.push(g, Hit::Gear);
         // panes
-        let more = RectF { x: b.x + 10.0, y: b.y + HEAD, w: b.w - 20.0, h: self.pane_h(side) };
+        let more = RectF { x: b.x + 10.0, y: b.y + self.head(), w: b.w - 20.0, h: self.pane_h(side) };
         if self.s.dropping { self.drop_zones(cv, more, side); } else { match self.tab {
             Tab::Today => self.pane_today(cv, more, side, now),
             Tab::Calendar => self.pane_calendar(cv, more, side),
@@ -1055,7 +1181,7 @@ impl Island {
         let f = font(W::Regular, size);
         let cy = r.y + r.h / 2.0;
         if t.is_empty() {
-            text(cv, placeholder, r.x + pad, cy, &f, white(0.42), r.w - 2.0 * pad);
+            text(cv, placeholder, r.x + pad, cy, &f, white(0.55), r.w - 2.0 * pad);
         } else {
             if let Some((s, e)) = t.selection() {
                 let (x0, x1) = (width(&t.prefix(s), &f), width(&t.prefix(e), &f));
@@ -1122,7 +1248,7 @@ impl Island {
         let cw = (g.w - 12.0) / 7.0;
         let wy = g.y + 30.0;
         for (i, wd) in WD.iter().enumerate() {
-            text_center(cv, &wd[..1], RectF { x: g.x + 6.0 + i as f32 * cw, y: wy, w: cw, h: 12.0 }, &font(W::Regular, 9.5), white(0.4));
+            text_center(cv, &wd[..1], RectF { x: g.x + 6.0 + i as f32 * cw, y: wy, w: cw, h: 12.0 }, &font(W::Regular, 10.0), white(0.55));
         }
         let y0 = wy + 14.0;
         let ch = (g.y + g.h - 6.0 - y0) / 6.0;
@@ -1186,7 +1312,7 @@ impl Island {
         }
         let day_evs = on_day(sel);
         if day_evs.is_empty() {
-            text(cv, "Nothing on this day.", l.x + 12.0, top + row_h / 2.0, &rf, white(0.45), l.w - 24.0);
+            text(cv, "Nothing on this day.", l.x + 12.0, top + row_h / 2.0, &rf, white(0.55), l.w - 24.0);
             return;
         }
         let now = cal::wall_ms();
@@ -1202,7 +1328,7 @@ impl Island {
             if e.join.is_some() {
                 let b = RectF { x: l.x + l.w - 44.0, y: cy - 8.0, w: 34.0, h: 16.0 };
                 rrect(cv, b, 8.0, rgba(0x8fe8bf, 0.9));
-                text_center(cv, "Join", b, &font(W::Semibold, 9.5), rgba(0x0d1a14, 1.0));
+                text_center(cv, "Join", b, &font(W::Semibold, 10.0), rgba(0x0d1a14, 1.0));
                 self.push(b, Hit::CalJoin(*idx));
                 tw -= 40.0;
             }
@@ -1236,7 +1362,7 @@ impl Island {
             (fc.x + fc.w - 10.0 - 48.0, fc.y + fc.h / 2.0 - 11.0)
         } else {
             text_center(cv, &pv, RectF { x: fc.x, y: rcy + 20.0 + 3.0, w: fc.w, h: 20.0 }, &font(W::Semibold, 15.0), white(1.0));
-            if !dnd.is_empty() { text_center(cv, &dnd, RectF { x: fc.x, y: rcy + 20.0 + 3.0 + 16.0, w: fc.w, h: 10.0 }, &font(W::Semibold, 9.5), rgba(0xb69cff, 1.0)); }
+            if !dnd.is_empty() { text_center(cv, &dnd, RectF { x: fc.x, y: rcy + 20.0 + 3.0 + 16.0, w: fc.w, h: 10.0 }, &font(W::Semibold, 10.0), rgba(0xb69cff, 1.0)); }
             (fc.x + fc.w / 2.0 - 24.0, fc.y + fc.h - 8.0 - 22.0)
         };
         let play = RectF { x: bx, y: by, w: 22.0, h: 22.0 };
@@ -1337,6 +1463,7 @@ impl Island {
         self.card(cv, wc);
         let busy: Vec<_> = self.s.agents.iter().filter(|a| a.busy).collect();
         let mut y = self.lab(cv, wc, "Working", &if self.live == Some(true) { "Open chat ›".to_string() } else { format!("{} busy", busy.len()) });
+        let now = cal::wall_ms();
         if self.live == Some(true) { self.push(RectF { y: wc.y, h: 26.0, ..wc }, Hit::Tab(Tab::Chat)); }
         for a in busy.iter().take(3) {
             let cy = y + 10.0;
@@ -1344,6 +1471,13 @@ impl Island {
             let mw = text_right(cv, &a.m, wc.x + wc.w - 10.0, cy, &font(W::Regular, 11.0), white(0.5));
             let nw = text(cv, &a.n, wc.x + 24.0, cy, &font(W::Regular, 12.0), white(1.0), wc.w - 44.0 - mw);
             text(cv, &a.t, wc.x + 24.0 + nw + 5.0, cy, &font(W::Regular, 11.0), white(0.5), (wc.w - 44.0 - mw - nw - 5.0).max(0.0));
+            y += 20.0;
+        }
+        for s in self.ai_sessions.iter().flatten().take(3usize.saturating_sub(busy.len())) {
+            let cy = y + 10.0;
+            circle(cv, wc.x + 13.5, cy, 3.5, match s.state.as_str() { "waiting" => rgba(0xff6b5e, 1.0), "quiet" => rgba(0xffb020, 1.0), "working" => rgba(0x3ee08f, 1.0), _ => white(0.35) });
+            let nw = text(cv, &s.name, wc.x + 24.0, cy, &font(W::Regular, 12.0), white(1.0), (wc.w - 34.0) * 0.45);
+            text(cv, &s.line(now), wc.x + 24.0 + nw + 5.0, cy, &font(W::Regular, 11.0), white(0.5), (wc.w - 39.0 - nw).max(0.0));
             y += 20.0;
         }
         let lc = r[1];
@@ -1433,7 +1567,7 @@ impl Island {
         if ask { self.lyrics_ask(cv, RectF { y: c.y + c.h + 6.0, h: LYR_ASK - 6.0, ..c }); }
         self.card(cv, c);
         if self.media_live && self.np.is_none() {
-            text_center(cv, "Nothing playing", c, &font(W::Regular, 12.0), white(0.6));
+            text_center(cv, if self.media_off { "Music is not available on this macOS version" } else { "Nothing playing" }, c, &font(W::Regular, 12.0), white(0.6));
             return;
         }
         let tr = &self.s.tracks[self.s.mus.i];
@@ -1614,10 +1748,11 @@ impl Island {
         text(cv, &format!("{} wants to {}{more}", app.who, app.verb()), r.x + 10.0, r.y + 12.0, &font(W::Semibold, 11.0), rgba(0xffb020, 1.0), tw);
         for (i, l) in lines.iter().enumerate() { text(cv, l, r.x + 10.0, r.y + 27.0 + i as f32 * 14.0, &mf, white(0.9), tw + 2.0); }
         let y = r.y + (r.h - 26.0) / 2.0;
-        for (label, hit, color, x) in [("Deny", Hit::Deny, 0xd6455a, r.x + r.w - 8.0 - bw), ("Allow", Hit::Allow, 0x2fb874, r.x + r.w - 14.0 - 2.0 * bw)] {
+        // label colours: 7.4:1 on the green, 5.2:1 on the red
+        for (label, hit, color, ink, x) in [("Deny", Hit::Deny, 0xc4384c, 0xffffff, r.x + r.w - 8.0 - bw), ("Allow", Hit::Allow, 0x2fb874, 0x04140c, r.x + r.w - 14.0 - 2.0 * bw)] {
             let b = RectF { x, y, w: bw, h: 26.0 };
             rrect(cv, b, 8.0, rgba(color, 1.0));
-            text_center(cv, label, b, &font(W::Semibold, 11.5), white(1.0));
+            text_center(cv, label, b, &font(W::Semibold, 11.5), rgba(ink, 1.0));
             self.push(b, hit);
         }
     }
@@ -1625,6 +1760,10 @@ impl Island {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Item { Eyes, Eq, Ico, Text, VBar, SDots, Pact, Ind }
+
+fn tab_label(t: Tab, side: bool) -> &'static str {
+    match t { Tab::Today => "Today", Tab::Calendar => "Calendar", Tab::Agents => "Agents", Tab::Music => "Music", Tab::Chat => "Chat", Tab::Github => if side { "Git" } else { "GitHub" } }
+}
 
 /// Eye height factor for the 5 s blink (scaleY .1 between 94% and 100% of the cycle).
 fn blink(now: u64) -> f32 {

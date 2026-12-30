@@ -1,7 +1,7 @@
 //! The brain folder (%APPDATA%\Kaito\brain, made by kaito-agents): where its notes are, opening them.
 use std::path::{Path, PathBuf};
 
-pub fn root() -> PathBuf { PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("Kaito").join("brain") }
+pub fn root() -> PathBuf { crate::paths::data().join("brain") }
 
 /// What a project's "Brain" chip opens. None for an unknown chip or a slug that isn't one of ours.
 pub fn project_target(root: &Path, slug: &str, what: &str) -> Option<PathBuf> {
@@ -17,11 +17,8 @@ pub fn project_target(root: &Path, slug: &str, what: &str) -> Option<PathBuf> {
 
 /// Opens a file or folder Kaito built the path of (never user text) with its default app.
 pub fn open(target: &Path) -> Result<(), String> {
-    use windows::core::{w, HSTRING};
-    use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
     if !target.exists() { return Err("Not made yet: switch AI on once so Kaito sets up the brain.".into()); }
-    let r = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(target.as_os_str()), None, None, SW_SHOWNORMAL) };
-    if r.0 as isize > 32 { Ok(()) } else { Err("Windows could not open it.".into()) }
+    if crate::system::shell(target.as_os_str()) { Ok(()) } else { Err(format!("{} could not open it.", crate::system::OS)) }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,11 +191,8 @@ pub fn new_note(root: &Path) -> std::io::Result<PathBuf> {
 
 /// obsidian://open?path=<root>, percent-encoded; Err when Obsidian isn't installed (then the caller opens the folder).
 pub fn open_in_obsidian(root: &Path) -> Result<(), String> {
-    use windows::core::{w, HSTRING};
-    use windows::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
     let enc: String = root.to_string_lossy().bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
-    let r = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(format!("obsidian://open?path={enc}")), None, None, SW_SHOWNORMAL) };
-    if r.0 as isize > 32 { Ok(()) } else { Err("Obsidian is not installed".into()) }
+    if crate::system::shell(format!("obsidian://open?path={enc}").as_ref()) { Ok(()) } else { Err("Obsidian is not installed".into()) }
 }
 
 #[cfg(test)]
@@ -286,9 +280,9 @@ mod tests {
 
     #[test]
     fn chips_open_inside_the_brain_only() {
-        let r = Path::new(r"C:\b");
-        assert_eq!(project_target(r, "my-app", "spec"), Some(PathBuf::from(r"C:\b\projects\my-app\spec.md")));
-        assert_eq!(project_target(r, "my-app", "logs"), Some(PathBuf::from(r"C:\b\logs")));
+        let r = Path::new("b");
+        assert_eq!(project_target(r, "my-app", "spec"), Some(r.join("projects").join("my-app").join("spec.md")));
+        assert_eq!(project_target(r, "my-app", "logs"), Some(r.join("logs")));
         assert_eq!(project_target(r, "..", "spec"), None);
         assert_eq!(project_target(r, r"a\..\..", "notes"), None);
         assert_eq!(project_target(r, "app", "other"), None);

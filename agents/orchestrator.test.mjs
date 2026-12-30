@@ -228,3 +228,24 @@ test('log_written_after_run', async () => {
   assert.match(body, /please build the thing/); assert.match(body, /brain says hi/);
   assert.match(body, new RegExp(`project: ${s.project.slug}`));
 });
+
+test('api_run_refuses_what_an_ask_first_agent_would_ask', async () => {
+  let back, allowed;
+  const s = setup({ brain: async o => { back = await callTool(o, 'delegate_coder', { task: 't' }); return { text: 'ok', resumeId: null }; },
+    agent: async o => { allowed = await o.ask({ cls: 'command', detail: 'npm test' }); return { text: 'stopped', resumeId: null, files: [] }; } });
+  s.store.agents.save({ ...s.store.agents.list().find(a => a.slug === 'coder'), mode: 'approvals' });
+  const { runId } = await s.orch.send(s.chatId, 'go', { auto: true });
+  await s.until(() => s.doneFor(runId));
+  assert.equal(allowed, false);
+  assert.deepEqual(s.approvals.list(), []);
+  assert.match(back, /refused.*npm test/s);
+  assert.match(s.events.findLast(([n]) => n === 'chat.step')[1].text, /refused.*npm test/s);
+});
+
+test('history_keeps_the_newest_messages_that_fit', async () => {
+  const s = setup();
+  for (let i = 0; i < 6; i++) s.store.chats.append(s.chatId, { kind: 'user', runId: 'old', text: `${i}`.repeat(60e3) });
+  const { runId } = await s.orch.send(s.chatId, 'now');
+  await s.until(() => s.doneFor(runId));
+  assert.deepEqual(s.runs[0].o.history.map(h => h.content[0]), ['3', '4', '5']);
+});

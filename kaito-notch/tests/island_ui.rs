@@ -30,7 +30,7 @@ fn top_line_priority_matches_artifact() {
     i.s.toast = Some(Toast { kind: TopKind::Vol, text: "70%".into(), act: None, until: 10_000 });
     assert_eq!(i.top_line(0).kind, TopKind::Vol);
     i.s.game = Some(kaito_notch::notch::GameMode::Stats);
-    assert_eq!(i.top_line(0).text, "CPU 34% · GPU 71% · RAM 9.8 GB");
+    assert_eq!(i.top_line(0).text, if cfg!(target_os = "macos") { "CPU 34% · RAM 9.8 GB" } else { "CPU 34% · GPU 71% · RAM 9.8 GB" });
 }
 
 #[test]
@@ -71,7 +71,8 @@ fn ai_off_hides_agent_tabs() {
 fn tell_kaito_with_ai_quick_add_without() {
     let mut i = island();
     // AI on: the box is the chat, with Chat (approvals too) and Agents tabs
-    assert_eq!(i.ask_placeholder(), "Ask Kaito…   Ctrl+Alt+K");
+    let keys = if cfg!(target_os = "macos") { "Ctrl+Option+K" } else { "Ctrl+Alt+K" };
+    assert_eq!(i.ask_placeholder(), format!("Ask Kaito…   {keys}"));
     assert_eq!(i.tabs(), vec![Tab::Today, Tab::Chat, Tab::Agents, Tab::Music]);
     i.set_ai(false);
     assert_eq!(i.ask_placeholder(), "Quick add: task, reminder or event…");
@@ -554,6 +555,19 @@ fn allow_returns_answer_action_and_removes_on_cleared() {
 }
 
 #[test]
+fn the_menu_answers_the_request_it_shows() {
+    let mut i = live_ai();
+    i.apply_approval(&json!({"id":"a1","agent":"Coder","cls":"command","detail":"npm test"}));
+    i.apply_approval(&json!({"id":"a2","agent":"Coder","cls":"git","detail":"git push"}));
+    i.answer("a2", true);
+    assert_eq!(i.core_out, vec![("approval.answer".to_string(), json!({"id":"a2","allow":true}))]);
+    assert_eq!(i.s.apps[0].id.as_deref(), Some("a1"));
+    i.answer("a2", true); // gone already: nobody else gets that yes
+    i.answer("", true);
+    assert_eq!((i.core_out.len(), i.s.apps.len()), (1, 1));
+}
+
+#[test]
 fn approval_list_replaces_live_queue() {
     let mut i = live_ai();
     i.apply_approval(&json!({"id":"old","agent":"A","cls":"git","detail":"x"}));
@@ -574,8 +588,42 @@ fn running_step_text_in_pill() {
     assert_eq!(i.top_line(0).text, "2 agents working");
     i.apply_step(&json!({"chatId":"c1","runId":"r1","stepId":"s1","agent":"Coder","status":"done","text":"ok","files":[]}));
     i.apply_step(&json!({"chatId":"c1","runId":"r1","stepId":"s2","agent":"Reviewer","status":"done"}));
+    assert_eq!(i.s.agents.iter().find(|a| a.n == "Coder").unwrap().t, "says done");
     assert!(i.s.agents.iter().all(|a| !a.busy));
     assert_eq!(i.running_chats(), 1, "the chat runs until chat.done");
+}
+
+fn ses(id: &str, state: &str, took: i64) -> serde_json::Value { json!({"id":id,"tool":"Claude","name":format!("Job {id}"),"state":state,"text":"t","since":0,"took":took}) }
+
+#[test]
+fn sessions_alert_once_with_open() {
+    use kaito_notch::sound::Sound;
+    let mut i = live_ai();
+    assert!(!i.apply_sessions(&json!([ses("a", "working", 0), ses("b", "waiting", 0)]), 0), "the first list is silent");
+    assert_eq!(i.sound_out, None);
+    assert!(i.apply_sessions(&json!([ses("a", "quiet", 0), ses("b", "waiting", 0)]), 1));
+    assert_eq!((i.top_line(1).text.as_str(), i.sound_out.take()), ("Job a has gone quiet", Some(Sound::Ask)));
+    assert!(!i.apply_sessions(&json!([ses("a", "quiet", 0), ses("b", "waiting", 0)]), 2), "said once");
+    assert!(i.apply_sessions(&json!([ses("a", "done", 60_000), ses("b", "waiting", 0)]), 3));
+    assert_eq!((i.top_line(3).text.as_str(), i.sound_out.take()), ("Job a says it is done", Some(Sound::Done)));
+    assert_eq!(i.click(Hit::Pact, 0.0, 3), Action::OpenMenuPage("sessions"));
+    i.apply_sessions(&json!([ses("a", "working", 0)]), 4);
+    assert!(!i.apply_sessions(&json!([ses("a", "done", 5_000)]), 5), "a short turn is not announced");
+    assert!(!i.apply_sessions(&json!([]), 6));
+}
+
+#[test]
+fn sessions_are_silent_in_focus_time_and_with_ai_off() {
+    let mut i = live_ai();
+    i.apply_sessions(&json!([ses("a", "working", 0)]), 0);
+    i.s.pomo.run = true;
+    i.s.pomo.focus = true;
+    assert!(!i.apply_sessions(&json!([ses("a", "done", 60_000)]), 1));
+    assert!(i.apply_sessions(&json!([ses("a", "waiting", 0)]), 2), "shown, without a sound");
+    assert_eq!(i.sound_out, None);
+    i.set_ai(false);
+    assert!(i.ai_sessions.is_none());
+    assert!(!i.apply_sessions(&json!([ses("a", "done", 60_000)]), 3));
 }
 
 #[test]
