@@ -173,7 +173,7 @@ component ProjectEditor inherits Card {
         Text { text: root.note(root.mode-ids[root.mode]); color: root.mode == 2 ? T.amber : T.mute; font-size: 12px; wrap: word-wrap; }
         HorizontalLayout {
             alignment: start;
-            Btn { text: root.advanced ? "Advanced ▾" : "Advanced ▸"; small: true; clicked => { root.advanced = !root.advanced; } }
+            Btn { text: root.advanced ? "Hide advanced" : "Advanced"; small: true; clicked => { root.advanced = !root.advanced; } }
         }
         if root.advanced: Labelled {
             label: "Lead model";
@@ -357,7 +357,7 @@ export component TeamPage inherits Rectangle {
             property <length> gap: 10px;
             property <int> per: root.simple ? 2 : 3;
             property <length> cw: (self.width - (self.per - 1) * self.gap) / self.per;
-            property <length> ch: root.simple ? 128px : 118px;
+            property <length> ch: root.simple ? 128px : 134px;
             height: ceil(root.agents.length / self.per) * (self.ch + self.gap) - (root.agents.length > 0 ? self.gap : 0px);
             for a[i] in root.agents: AgentCard {
                 x: mod(i, parent.per) * (parent.cw + parent.gap);
