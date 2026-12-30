@@ -10,7 +10,7 @@ const BRAINS = {
   openrouter: { runtime: 'http', provider: 'openrouter' }, ollama: { runtime: 'http', provider: 'ollama' },
 };
 
-let ws, seq = 0, agents = [], projects = [], chatId = null, running = false, readonly = false, pick = 0, sent = null;
+let ws, seq = 0, agents = [], projects = [], chatId = null, running = false, readonly = false, pick = 0, sent = null, fresh = false; // fresh: no project yet
 const pending = new Map();
 const live = { text: '', el: null }; // the streaming brain answer of the current run
 
@@ -51,7 +51,8 @@ async function load() {
   [{ projects }, { agents }] = await Promise.all([call('projects.list'), call('agents.list')]);
   const sel = $('project');
   sel.innerHTML = projects.map(p => `<option value="${escape(p.id)}">${escape(p.name)}</option>`).join('');
-  if (!projects.length) { status('No projects yet. Add one in the Kaito menu (Team → Projects).'); setRunning(false); return; }
+  fresh = !projects.length;
+  if (fresh) { chatId = null; status('Type to start: Kaito makes a project called General and asks before it acts. Or add your own under Team → Projects.'); setRunning(false); return; }
   const last = localStorage.getItem('project');
   sel.value = projects.some(p => p.id === last) ? last : projects[0].id;
   const want = hash.get('chat'); // the chat the notch was showing
@@ -118,8 +119,9 @@ async function showEarlier(b) {
 function setRunning(on) {
   running = on;
   $('stop').hidden = !on;
-  $('send').disabled = on || readonly || !chatId;
-  $('text').disabled = readonly || !chatId;
+  $('send').disabled = on || readonly || !(chatId || fresh);
+  $('text').disabled = readonly || !(chatId || fresh);
+  for (const id of ['newchat', 'brain', 'model']) $(id).disabled = fresh; // they need a project
 }
 
 function scroll(force) {
@@ -172,12 +174,21 @@ function approvals(name, d) {
 
 async function send() {
   const text = $('text').value.trim();
-  if (!text || running || readonly || !chatId) return;
+  if (!text || running || readonly || !(chatId || fresh)) return;
   $('text').value = ''; hideMentions();
   append(renderMessage({ kind: 'user', text }));
   setRunning(true); scroll(true);
+  if (fresh) return sendFirst(text);
   sent = text;
   try { await call('chat.send', { chatId, text }); } catch (e) { sent = null; append(renderMessage({ kind: 'error', error: why(e) })); setRunning(false); }
+}
+
+// The first message ever: kaito-agents makes the project and the chat (rpc.mjs ask), as it does for the notch.
+async function sendFirst(text) {
+  try {
+    hash.set('chat', (await call('chat.ask', { text })).chatId);
+    await load(); // shows that chat, with the message and what came since
+  } catch (e) { $('log').innerHTML = ''; $('text').value = text; setRunning(false); status(why(e)); } finally { hash.delete('chat'); }
 }
 
 // @ autocomplete
